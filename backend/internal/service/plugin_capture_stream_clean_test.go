@@ -12,7 +12,10 @@ func TestCleanCaptureStreamRedactsFragmentedKnownSecret(t *testing.T) {
 	if !ok {
 		t.Fatal("frames rejected")
 	}
-	cleaned := got.([]string)
+	cleaned, ok := got.([]string)
+	if !ok {
+		t.Fatalf("expected WebSocket frames, got %T", got)
+	}
 	joined := strings.Join(cleaned, "")
 	if strings.Contains(joined, "needle-secret") || !strings.Contains(joined, captureRedaction) {
 		t.Fatalf("fragmented secret remained: %#v", cleaned)
@@ -25,7 +28,10 @@ func TestCleanCaptureStreamRedactsFragmentedBrandAndToolArgs(t *testing.T) {
 	if !ok {
 		t.Fatal("tool argument frames rejected")
 	}
-	cleaned := got.([]string)
+	cleaned, ok := got.([]string)
+	if !ok {
+		t.Fatalf("expected WebSocket frames, got %T", got)
+	}
 	joined := strings.Join(cleaned, "")
 	if !strings.Contains(joined, "中转") || strings.Contains(joined, "dummycredential123") {
 		t.Fatalf("tool args retained sensitive value: %#v", cleaned)
@@ -38,7 +44,10 @@ func TestCleanCaptureStreamPreservesSSEEventAndCRLF(t *testing.T) {
 	if !ok {
 		t.Fatal("SSE rejected")
 	}
-	cleaned := got.(string)
+	cleaned, ok := got.(string)
+	if !ok {
+		t.Fatalf("expected SSE text, got %T", got)
+	}
 	if !strings.HasPrefix(cleaned, ": keep\r\nevent: message\r\ndata: ") || !strings.HasSuffix(cleaned, "\r\n\r\n") || strings.Contains(cleaned, "dummycredential123") {
 		t.Fatalf("bad SSE output %q", cleaned)
 	}
