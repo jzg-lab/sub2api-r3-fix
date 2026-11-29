@@ -705,7 +705,7 @@ func TestOpenAIUnauthorizedRecoveryFutureExpiry(t *testing.T) {
 	require.Equal(t, []string{a.Proxy.URL()}, upstream.routes)
 }
 
-func TestOpenAIUnauthorizedRecoveryCapturesOnlySuccessfulReplay(t *testing.T) {
+func TestOpenAIUnauthorizedRecoveryCapturesBothAttempts(t *testing.T) {
 	a, repo, _, gateway := newUnauthorizedRecoveryFixture()
 	repo.account.Credentials["access_token"] = "local-after"
 	var attempts atomic.Int32
@@ -714,10 +714,10 @@ func TestOpenAIUnauthorizedRecoveryCapturesOnlySuccessfulReplay(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Header.Get("Authorization") != "Bearer local-after" {
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = io.WriteString(w, `{"error":{"code":"invalid_token"}}`)
+			_, _ = io.WriteString(w, `{"error":{"code":"invalid_token","message":"rejected local-before"}}`)
 			return
 		}
-		_, _ = io.WriteString(w, `{"id":"ok","output":[]}`)
+		_, _ = io.WriteString(w, `{"id":"ok","output":[],"message":"accepted local-after"}`)
 	}))
 	defer server.Close()
 	gateway.httpUpstream = &unauthorizedRecoveryHTTP{client: server.Client()}
@@ -730,17 +730,31 @@ func TestOpenAIUnauthorizedRecoveryCapturesOnlySuccessfulReplay(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer local-before")
 	resp, err := gateway.doOpenAIUpstreamWithContext(ctx, req, a.Proxy.URL(), a)
 	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
+	require.JSONEq(t, `{"id":"ok","output":[],"message":"accepted local-after"}`, string(body))
 	finish(true)
 	require.EqualValues(t, 2, attempts.Load())
-	require.Len(t, manager.captureQueue, 1)
-	item := <-manager.captureQueue
-	defer item.release()
-	var record map[string]any
-	require.NoError(t, json.Unmarshal(item.request.RecordJson, &record))
-	require.Equal(t, string(body), record["response"])
-	require.NotContains(t, string(item.request.RecordJson), "local-before")
-	require.NotContains(t, string(item.request.RecordJson), "local-after")
+	require.Len(t, manager.captureQueue, 2)
+	for _, want := range []struct {
+		status int
+		body   string
+	}{
+		{http.StatusUnauthorized, `{"error":{"code":"invalid_token","message":"rejected [REDACTED]"}}`},
+		{http.StatusOK, `{"id":"ok","output":[],"message":"accepted [REDACTED]"}`},
+	} {
+		item := <-manager.captureQueue
+		defer item.release()
+		var record struct {
+			HTTPStatus int    `json:"http_status"`
+			Response   string `json:"response"`
+		}
+		require.NoError(t, json.Unmarshal(item.request.RecordJson, &record))
+		require.Equal(t, want.status, record.HTTPStatus)
+		require.JSONEq(t, want.body, record.Response)
+		require.NotContains(t, string(item.request.RecordJson), "local-before")
+		require.NotContains(t, string(item.request.RecordJson), "local-after")
+	}
 }
