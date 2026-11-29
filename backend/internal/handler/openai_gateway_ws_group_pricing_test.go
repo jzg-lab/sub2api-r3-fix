@@ -96,6 +96,19 @@ func newWSGroupPricingAPIKeyService(repo *wsGroupPricingAPIKeyRepoStub) *service
 	return service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, &config.Config{})
 }
 
+// Authenticate later turns against the same key that the fixture injected at the handshake.
+func wsTestBillingKeyService(key *service.APIKey) *service.APIKeyService {
+	if key.Key == "" {
+		key.Key = wsGroupPricingKey
+	}
+	key.UserID = key.User.ID
+	if key.Group == nil {
+		key.Group = &service.Group{ID: *key.GroupID, Platform: service.PlatformOpenAI, RateMultiplier: 1}
+	}
+	key.Group.Status, key.Group.Hydrated = service.StatusActive, true
+	return newWSGroupPricingAPIKeyService(&wsGroupPricingAPIKeyRepoStub{apiKey: *key, group: *key.Group})
+}
+
 func TestOpenAIResponsesWebSocket_GroupRateChangeAppliesToNextTurn(t *testing.T) {
 	for _, mode := range []string{service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeCtxPool} {
 		t.Run(mode, func(t *testing.T) {
@@ -143,48 +156,37 @@ func TestOpenAIResponsesWebSocket_GroupRateChangeReachesProfitGateOnNextTurn(t *
 	})
 }
 
-func TestOpenAIResponsesWebSocket_KeyMovedToAnotherGroupKeepsConnectionGroup(t *testing.T) {
-	repo := newWSGroupPricingAPIKeyRepoStub(3.0)
-	apiKeyService := newWSGroupPricingAPIKeyService(repo)
-	got := runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
-		firstPayload:     wsGroupPricingFirst,
-		secondPayload:    wsGroupPricingSecond,
-		apiKeyService:    apiKeyService,
-		apiKeyCredential: wsGroupPricingKey,
-		afterFirstUpstreamRequest: func(*service.ChannelService) error {
-			return repo.adminUpdate(apiKeyService, func(apiKey *service.APIKey, group *service.Group) {
-				other := wsGroupPricingGroupID + 1
-				apiKey.GroupID = &other
-				group.ID = other
-				group.RateMultiplier = 0.3
+func TestOpenAIResponsesWebSocket_BillingRefreshRequiresReconnect(t *testing.T) {
+	for _, mode := range []string{service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeCtxPool} {
+		for _, moved := range []bool{true, false} {
+			name := "lookup failure"
+			if moved {
+				name = "changed route and funding"
+			}
+			t.Run(mode+"/"+name, func(t *testing.T) {
+				repo := newWSGroupPricingAPIKeyRepoStub(3)
+				keys := newWSGroupPricingAPIKeyService(repo)
+				runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
+					firstPayload: wsGroupPricingFirst, secondPayload: wsGroupPricingSecond, ingressMode: mode,
+					apiKeyService: keys, apiKeyCredential: wsGroupPricingKey,
+					afterFirstUpstreamRequest: func(*service.ChannelService) error {
+						return repo.adminUpdate(keys, func(key *service.APIKey, group *service.Group) {
+							if moved {
+								id := group.ID + 1
+								key.GroupID, group.ID = &id, id
+								key.BillingSource = service.APIKeyBillingSubscription
+							} else {
+								repo.err = errors.New("auth store unavailable")
+							}
+						})
+					},
+					secondTurnCloseExpected: true,
+					closeReason:             "please reconnect",
+				})
+				require.GreaterOrEqual(t, repo.lookupCount(), 2)
 			})
-		},
-	})
-
-	require.Len(t, got.logs, 2)
-	require.InDelta(t, 3.0, got.logs[1].RateMultiplier, 1e-12,
-		"a key moved to another group keeps the connection's group: the connection was scheduled from it")
-}
-
-func TestOpenAIResponsesWebSocket_FailedKeyRefreshKeepsConnectionGroup(t *testing.T) {
-	repo := newWSGroupPricingAPIKeyRepoStub(3.0)
-	apiKeyService := newWSGroupPricingAPIKeyService(repo)
-	got := runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
-		firstPayload:     wsGroupPricingFirst,
-		secondPayload:    wsGroupPricingSecond,
-		apiKeyService:    apiKeyService,
-		apiKeyCredential: wsGroupPricingKey,
-		afterFirstUpstreamRequest: func(*service.ChannelService) error {
-			return repo.adminUpdate(apiKeyService, func(_ *service.APIKey, group *service.Group) {
-				group.RateMultiplier = 0.3
-				repo.err = errors.New("auth store unavailable")
-			})
-		},
-	})
-
-	require.Len(t, got.logs, 2)
-	require.InDelta(t, 3.0, got.logs[1].RateMultiplier, 1e-12, "a failed refresh keeps the connection snapshot")
-	require.GreaterOrEqual(t, repo.lookupCount(), 2, "the second turn must have attempted a refresh")
+		}
+	}
 }
 
 type wsTurnAPIKeyLookupFunc func(ctx context.Context, key string) (*service.APIKey, error)
@@ -229,7 +231,7 @@ func TestRefreshOpenAIWSTurnBillingAPIKey(t *testing.T) {
 		require.InDelta(t, 3.0, conn.Group.RateMultiplier, 1e-12, "the connection snapshot is never mutated")
 	})
 
-	keep := map[string]wsTurnAPIKeyLookupFunc{
+	invalid := map[string]wsTurnAPIKeyLookupFunc{
 		"lookup error": func(ctx context.Context, key string) (*service.APIKey, error) {
 			return nil, errors.New("boom")
 		},
@@ -253,13 +255,13 @@ func TestRefreshOpenAIWSTurnBillingAPIKey(t *testing.T) {
 			return latestWith(func(k *service.APIKey) { k.Group.SubscriptionType = service.SubscriptionTypeSubscription }), nil
 		},
 	}
-	for name, lookup := range keep {
-		t.Run(name+" keeps the connection snapshot", func(t *testing.T) {
-			require.Same(t, conn, refreshOpenAIWSTurnBillingAPIKey(context.Background(), lookup, conn))
+	for name, lookup := range invalid {
+		t.Run(name+" requires a reconnect", func(t *testing.T) {
+			require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(context.Background(), lookup, conn))
 		})
 	}
 
-	t.Run("no credential or no group skips the lookup", func(t *testing.T) {
+	t.Run("missing credential or inconsistent route requires reconnect", func(t *testing.T) {
 		called := false
 		lookup := wsTurnAPIKeyLookupFunc(func(ctx context.Context, key string) (*service.APIKey, error) {
 			called = true
@@ -267,13 +269,14 @@ func TestRefreshOpenAIWSTurnBillingAPIKey(t *testing.T) {
 		})
 		noKey := *conn
 		noKey.Key = ""
-		require.Same(t, &noKey, refreshOpenAIWSTurnBillingAPIKey(context.Background(), lookup, &noKey))
+		require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(context.Background(), lookup, &noKey))
 		noGroup := *conn
+		noGroup.GroupID = nil
 		noGroup.Group = nil
-		require.Same(t, &noGroup, refreshOpenAIWSTurnBillingAPIKey(context.Background(), lookup, &noGroup))
+		require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(context.Background(), lookup, &noGroup))
 		require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(context.Background(), lookup, nil))
-		require.Same(t, conn, refreshOpenAIWSTurnBillingAPIKey(context.Background(), nil, conn))
-		require.False(t, called)
+		require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(context.Background(), nil, conn))
+		require.True(t, called)
 	})
 }
 

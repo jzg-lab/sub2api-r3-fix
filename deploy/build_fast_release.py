@@ -27,6 +27,9 @@ REVIEWED_MIGRATIONS = {
     "276_group_force_openai_ultrafast.sql": "d78e605d4fc2038c57f620dff398022823a850ea8994b129b50774ac49e20af1",
     "277_group_usage_rollup_nonblocking_build.sql": "5b6e9b57f9b354a96c6870185c034db8adc7def944efcddf654e39cd97770718",
     "278_channel_pricing_ultrafast_multiplier.sql": "458752b3523254ee60ab4a821261ab64df9216a6f208c1960e7b816f8c7cfd1d",
+    "286_api_key_billing_source.sql": "238d057d33a682563454fcce8df2e36cf2b7dc1edac1712a4e8031664d7cccee",
+    "286_batch_daily_reset_generation.sql": "73cf088a6c11beea141b2d836ee5c164fc46808466a0a056621a1ed636329416",
+    "289_billing_source_auth_cache_invalidation.sql": "fe3d566f3dfe4b337281da697abec333e33828f61309c32d6c84f685426b1d4b",
 }
 REVIEWED_RUNNER_FILES = {
     "backend/internal/repository/migrations_runner.go": "3d9dcfc98b5feecc6d78ba9f6f07162250f0cd37dd2f30280709bed5d8e90754",

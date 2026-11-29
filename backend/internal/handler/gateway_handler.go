@@ -1010,7 +1010,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 							return
 						}
 						if fallbackGroup.Platform != service.PlatformAnthropic ||
-							fallbackGroup.SubscriptionType == service.SubscriptionTypeSubscription ||
+							fallbackGroup.UsesSubscriptionGroupAccess() ||
 							fallbackGroup.FallbackGroupIDOnInvalidRequest != nil {
 							reqLog.Warn("gateway.fallback_group_invalid",
 								zap.Int64("fallback_group_id", fallbackGroup.ID),
@@ -1788,13 +1788,15 @@ func (h *GatewayHandler) usageQuotaLimited(c *gin.Context, ctx context.Context, 
 func (h *GatewayHandler) usageUnrestricted(c *gin.Context, ctx context.Context, apiKey *service.APIKey, subject middleware2.AuthSubject, usageData gin.H, dailyUsage any, modelStats any) {
 	subscription, hasSubscription := middleware2.GetSubscriptionFromContext(c)
 	// 订阅模式
-	if hasSubscription || (apiKey.Group != nil && apiKey.Group.IsSubscriptionType()) {
+	if hasSubscription || apiKey.EffectiveBillingSource() == service.APIKeyBillingSubscription {
 		quotaGroup := subscription.QuotaGroup(apiKey.Group)
 		resp := gin.H{
-			"mode":     "unrestricted",
-			"isValid":  true,
-			"planName": quotaGroup.Name,
-			"unit":     "USD",
+			"mode":    "unrestricted",
+			"isValid": true,
+			"unit":    "USD",
+		}
+		if quotaGroup != nil {
+			resp["planName"] = quotaGroup.Name
 		}
 
 		// 订阅信息可能不在 context 中（/v1/usage 路径跳过了中间件的计费检查）
@@ -2512,6 +2514,9 @@ func billingErrorDetails(err error) (status int, code, message string, retryAfte
 			msg = "Billing service temporarily unavailable. Please retry later."
 		}
 		return http.StatusServiceUnavailable, "billing_service_error", msg, 0
+	}
+	if errors.Is(err, service.ErrDailyLimitExceeded) || errors.Is(err, service.ErrWeeklyLimitExceeded) || errors.Is(err, service.ErrMonthlyLimitExceeded) {
+		return http.StatusTooManyRequests, "rate_limit_exceeded", pkgerrors.Message(err), 0
 	}
 	if errors.Is(err, service.ErrAPIKeyRateLimit5hExceeded) {
 		msg := pkgerrors.Message(err)

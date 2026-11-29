@@ -252,9 +252,7 @@ const load = async () => {
   loaded.value = false
   loading.value = true
   try {
-    const res = await adminAPI.groups.list(1, 1000)
-    // 只显示标准类型且活跃的分组
-    groups.value = res.items.filter((g) => g.subscription_type === 'standard' && g.status === 'active')
+    groups.value = (await adminAPI.groups.getAll()).filter((g) => g.subscription_type !== 'subscription' && g.status === 'active')
 
     // 初始化配置
     const userAllowedGroups = props.user?.allowed_groups || []
@@ -330,6 +328,9 @@ const handleSave = async () => {
     const allowedGroups = groupConfigs.value
       .filter((c) => c.isSelected && (c.isExclusive || restrictPublicGroups.value))
       .map((c) => c.groupId)
+
+    const editableIDs = new Set(groupConfigs.value.map((c) => c.groupId))
+    allowedGroups.push(...(props.user.allowed_groups ?? []).filter((id) => !editableIDs.has(id)))
 
     // 构建 group_rates
     // - 有新专属倍率: 设置为该值

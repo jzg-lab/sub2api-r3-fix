@@ -75,11 +75,12 @@ func normalizeAPIKeyGroupIDs(primary *int64, ids []int64) ([]int64, *int64, erro
 	return append([]int64(nil), ids...), &first, nil
 }
 
-func (s *APIKeyService) validateAPIKeyGroupRoutes(ctx context.Context, user *User, primary *int64, ids []int64) ([]int64, *int64, error) {
+func (s *APIKeyService) validateAPIKeyGroupRoutes(ctx context.Context, user *User, primary *int64, ids []int64) ([]int64, *Group, error) {
 	ids, primary, err := normalizeAPIKeyGroupIDs(primary, ids)
 	if err != nil {
 		return nil, nil, err
 	}
+	var primaryGroup *Group
 	for _, id := range ids {
 		group, err := s.groupRepo.GetByID(ctx, id)
 		if err != nil {
@@ -88,12 +89,15 @@ func (s *APIKeyService) validateAPIKeyGroupRoutes(ctx context.Context, user *Use
 		if !group.IsActive() || !s.canUserBindGroup(ctx, user, group) {
 			return nil, nil, ErrGroupNotAllowed
 		}
+		if primary != nil && id == *primary {
+			primaryGroup = group
+		}
 	}
 	// A legacy single-group key needs no separate route list.
 	if len(ids) <= 1 {
 		ids = nil
 	}
-	return ids, primary, nil
+	return ids, primaryGroup, nil
 }
 
 // APIKeyForRoute returns a request-owned snapshot; auth-cache objects are never mutated.
@@ -118,10 +122,11 @@ func (s *APIKeyService) APIKeyForRoute(ctx context.Context, key *APIKey, groupID
 	if group == nil || !IsGroupContextValid(group) || !group.IsActive() {
 		return nil, ErrGroupNotAllowed
 	}
-	if !group.IsSubscriptionType() && !key.User.CanBindGroup(group.ID, group.IsExclusive) {
+	if !group.UsesSubscriptionGroupAccess() && !key.User.CanBindGroup(group.ID, group.IsExclusive) {
 		return nil, ErrGroupNotAllowed
 	}
 	routed := *key
+	routed.BillingSource = key.EffectiveBillingSource()
 	user := *key.User
 	// The auth snapshot's override belongs to the primary group.
 	user.UserGroupRPMOverride, user.UserGroupRPMOverrideChecked = nil, false

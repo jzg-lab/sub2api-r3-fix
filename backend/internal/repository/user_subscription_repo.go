@@ -209,7 +209,35 @@ func (r *userSubscriptionRepository) ListActiveByUserID(ctx context.Context, use
 	if err != nil {
 		return nil, err
 	}
-	return userSubscriptionEntitiesToService(subs), nil
+	out := userSubscriptionEntitiesToService(subs)
+	for i := range out {
+		if out[i].Group != nil && out[i].Group.IsSubscriptionTemplate() {
+			// The compatibility binary also runs before 287 adds this column.
+			rows, err := client.QueryContext(ctx, `SELECT id, legacy_route_group_id FROM user_subscriptions WHERE user_id=$1 AND legacy_route_group_id IS NOT NULL AND deleted_at IS NULL`, userID)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			routes := make(map[int64]int64)
+			for rows.Next() {
+				var id, route int64
+				if err := rows.Scan(&id, &route); err != nil {
+					return nil, err
+				}
+				routes[id] = route
+			}
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+			for j := range out {
+				if route, ok := routes[out[j].ID]; ok {
+					out[j].LegacyRouteGroupID = &route
+				}
+			}
+			break
+		}
+	}
+	return out, nil
 }
 
 func (r *userSubscriptionRepository) ListByGroupID(ctx context.Context, groupID int64, params pagination.PaginationParams) ([]service.UserSubscription, *pagination.PaginationResult, error) {

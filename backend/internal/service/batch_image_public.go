@@ -262,7 +262,7 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 	holdID := BatchImageHoldRequestID(batchID)
 	holdAmount := pricingSnapshot.HoldAmount
 	if s.Subscriptions != nil && owner.APIKey != nil {
-		sub, resolveErr := s.Subscriptions.ResolveBillingSubscriptionForCost(ctx, owner.APIKey.User, owner.APIKey.Group, holdAmount)
+		sub, resolveErr := s.Subscriptions.ResolveBillingSubscriptionForCost(ctx, owner.APIKey, holdAmount)
 		if resolveErr != nil {
 			return nil, resolveErr
 		}

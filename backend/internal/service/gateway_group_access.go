@@ -33,7 +33,7 @@ func WithGatewayGroupAccess(ctx context.Context, apiKey *APIKey) context.Context
 // fallback hop. A different subscription group needs its own entitlement and
 // billing check; a configured fallback edge alone cannot grant that access.
 func CanUseGatewayFallbackGroup(ctx context.Context, group *Group) bool {
-	if ctx == nil || group == nil || group.ID <= 0 || !group.IsActive() || group.IsSubscriptionType() {
+	if ctx == nil || group == nil || group.ID <= 0 || !group.IsActive() || group.UsesSubscriptionGroupAccess() || group.IsSubscriptionTemplate() {
 		return false
 	}
 	access, ok := ctx.Value(gatewayGroupAccessKey{}).(gatewayGroupAccess)

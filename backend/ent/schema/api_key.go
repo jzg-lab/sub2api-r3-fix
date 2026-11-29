@@ -45,6 +45,7 @@ func (APIKey) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 		field.JSON("route_group_ids", []int64{}).Optional(),
+		field.String("billing_source").Optional(),
 		field.String("status").
 			MaxLen(20).
 			Default(domain.StatusActive),

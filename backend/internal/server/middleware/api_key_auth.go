@@ -201,15 +201,14 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		var subscription *service.UserSubscription
 
 		// 倍率自省不需要订阅数据；/v1/usage 仍保留原有订阅读取行为。
-		if apiKey.Group != nil && subscriptionService != nil && !billingInfoRequest && !deferRoute && (!skipBilling || c.Request.URL.Path == "/v1/usage") {
+		if !billingInfoRequest && !deferRoute && (!skipBilling || c.Request.URL.Path == "/v1/usage") {
 			resolve := subscriptionService.ResolveBillingSubscription
 			if skipBilling {
 				resolve = subscriptionService.ResolveSubscriptionForUsage
 			}
 			sub, subErr := resolve(
 				c.Request.Context(),
-				apiKey.User,
-				apiKey.Group,
+				apiKey,
 			)
 			subscription = sub
 			if subErr != nil {
@@ -435,7 +434,7 @@ func validateAPIKeyGroupAllowed(apiKey *service.APIKey) bool {
 		return true
 	}
 	group := apiKey.Group
-	if group.IsSubscriptionType() {
+	if group.UsesSubscriptionGroupAccess() {
 		return true
 	}
 	return apiKey.User.CanBindGroup(group.ID, group.IsExclusive)
@@ -449,7 +448,7 @@ func validateAPIKeyGroupAvailable(apiKey *service.APIKey) (string, string, bool)
 	if group == nil || strings.EqualFold(group.Status, "deleted") {
 		return "GROUP_DELETED", "API Key 所属分组已删除", false
 	}
-	if !group.IsActive() {
+	if !group.IsActive() || group.IsSubscriptionTemplate() {
 		return "GROUP_DISABLED", "API Key 所属分组已停用", false
 	}
 	return "", "", true

@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 29 // Includes group Ultra Fast policy.
+const apiKeyAuthSnapshotVersion = 31 // Migrated model groups carry the legacy route access policy.
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -341,6 +341,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 		UserID:        apiKey.UserID,
 		GroupID:       apiKey.GroupID,
 		RouteGroupIDs: append([]int64(nil), apiKey.RouteGroupIDs...),
+		BillingSource: apiKey.EffectiveBillingSource(),
 		Name:          apiKey.Name,
 		Status:        apiKey.Status,
 		IPWhitelist:   apiKey.IPWhitelist,
@@ -458,6 +459,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 		UserID:        snapshot.UserID,
 		GroupID:       snapshot.GroupID,
 		RouteGroupIDs: append([]int64(nil), snapshot.RouteGroupIDs...),
+		BillingSource: snapshot.BillingSource,
 		Key:           key,
 		Name:          snapshot.Name,
 		Status:        snapshot.Status,

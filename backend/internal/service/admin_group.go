@@ -1419,31 +1419,22 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 		if err != nil {
 			return nil, err
 		}
-		if group.Status != StatusActive {
+		if group.Status != StatusActive || group.IsSubscriptionTemplate() {
 			return nil, infraerrors.BadRequest("GROUP_NOT_ACTIVE", "target group is not active")
 		}
 		// 通用订阅可绑定公开订阅组；原套餐权益或显式授权仍控制专属组。
-		if group.IsSubscriptionType() {
-			if s.userSubRepo == nil {
-				return nil, infraerrors.InternalServer("SUBSCRIPTION_REPOSITORY_UNAVAILABLE", "subscription repository is not configured")
-			}
-			subs, err := s.userSubRepo.ListActiveByUserID(ctx, apiKey.UserID)
+		if group.UsesSubscriptionGroupAccess() {
+			// The key lookup does not preload the user's explicit group grants.
+			user, err := s.userRepo.GetByID(ctx, apiKey.UserID)
 			if err != nil {
 				return nil, err
 			}
-			groups := activeSubscriptionGroups(subs, apiKey.UserID, time.Now())
-			if len(groups) == 0 {
-				return nil, infraerrors.BadRequest("SUBSCRIPTION_REQUIRED", "an active subscription is required")
+			allowed, err := canBindAPIKeyGroup(ctx, s.userSubRepo, user, group)
+			if err != nil {
+				return nil, err
 			}
-			user := apiKey.User
-			if user == nil && !groups[group.ID] {
-				user, err = s.userRepo.GetByID(ctx, apiKey.UserID)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if !groups[group.ID] && !canBindSubscriptionGroup(user, group, groups) {
-				return nil, infraerrors.BadRequest("SUBSCRIPTION_REQUIRED", "an active subscription and group access are required")
+			if !allowed {
+				return nil, infraerrors.BadRequest("SUBSCRIPTION_REQUIRED", "this route requires a group grant or an active legacy subscription")
 			}
 		}
 
@@ -1452,7 +1443,7 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 		apiKey.Group = group
 
 		// 专属标准分组：使用事务保证「添加分组权限」与「更新 API Key」的原子性
-		if group.IsExclusive && !group.IsSubscriptionType() {
+		if group.IsExclusive && !group.UsesSubscriptionGroupAccess() {
 			opCtx := ctx
 			var tx *dbent.Tx
 			if s.entClient == nil {

@@ -2701,6 +2701,7 @@ func runOpenAIResponsesWebSocketUsageLimitCase(t *testing.T, mode string, follow
 		User:    &service.User{ID: 1702, Status: service.StatusActive},
 		Group:   &service.Group{ID: groupID, Platform: service.PlatformOpenAI, Status: service.StatusActive},
 	}
+	h.apiKeyService = wsTestBillingKeyService(apiKey)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyAPIKey), apiKey)
@@ -3166,28 +3167,27 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		concurrencyHelper:   NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, time.Second),
 	}
 
-	apiKey := &service.APIKey{
-		ID:      1801,
-		GroupID: &groupID,
-		User:    &service.User{ID: 1701, Status: service.StatusActive},
+	if tc.apiKeyService == nil {
+		repo := newWSGroupPricingAPIKeyRepoStub(1)
+		if tc.group != nil {
+			repo.group = *tc.group
+			repo.group.Hydrated = true
+			repo.group.Status = service.StatusActive
+		}
+		tc.apiKeyService = newWSGroupPricingAPIKeyService(repo)
+		tc.apiKeyCredential = wsGroupPricingKey
 	}
-	if tc.apiKeyService != nil {
-		h.apiKeyService = tc.apiKeyService
-		authKey, err := tc.apiKeyService.GetByKey(context.Background(), tc.apiKeyCredential)
-		require.NoError(t, err)
-		apiKey = authKey
-	}
+	h.apiKeyService = tc.apiKeyService
+	apiKey, err := tc.apiKeyService.GetByKey(context.Background(), tc.apiKeyCredential)
+	require.NoError(t, err)
 	if tc.simpleModeRejectAtRead > 0 {
 		apiKey.RateLimit5h = 1
-	}
-	if tc.group != nil {
-		apiKey.Group = tc.group
 	}
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyAPIKey), apiKey)
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: apiKey.User.ID, Concurrency: 1})
-		if tc.apiKeyService != nil && apiKey.Group != nil {
+		if apiKey.Group != nil {
 			c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkey.Group, apiKey.Group))
 		}
 		c.Next()

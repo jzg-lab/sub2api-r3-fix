@@ -61,6 +61,9 @@ func (r *apiKeyRepository) Create(ctx context.Context, key *service.APIKey) erro
 	if len(key.RouteGroupIDs) > 0 {
 		builder.SetRouteGroupIds(key.RouteGroupIDs)
 	}
+	if key.BillingSource != "" {
+		builder.SetBillingSource(key.BillingSource)
+	}
 	if len(key.IPWhitelist) > 0 {
 		builder.SetIPWhitelist(key.IPWhitelist)
 	}
@@ -139,6 +142,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 			apikey.FieldUserID,
 			apikey.FieldGroupID,
 			apikey.FieldRouteGroupIds,
+			apikey.FieldBillingSource,
 			apikey.FieldName,
 			apikey.FieldStatus,
 			apikey.FieldIPWhitelist,
@@ -314,6 +318,9 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
 		} else {
 			builder.SetRouteGroupIds(key.RouteGroupIDs)
 		}
+	}
+	if fields.BillingSource {
+		builder.SetBillingSource(key.BillingSource)
 	}
 	if fields.GroupID {
 		if key.GroupID != nil {
@@ -931,6 +938,7 @@ func apiKeyEntityToService(m *dbent.APIKey) *service.APIKey {
 		UpdatedAt:     m.UpdatedAt,
 		GroupID:       m.GroupID,
 		RouteGroupIDs: append([]int64(nil), m.RouteGroupIds...),
+		BillingSource: m.BillingSource,
 		Quota:         m.Quota,
 		QuotaUsed:     m.QuotaUsed,
 		ExpiresAt:     m.ExpiresAt,
