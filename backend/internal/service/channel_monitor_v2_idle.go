@@ -151,7 +151,7 @@ func (w *idleProbeResponse) WriteHeader(code int) {
 }
 func (w *idleProbeResponse) Write(p []byte) (int, error) {
 	w.WriteHeader(http.StatusOK)
-	w.body.Write(p[:min(len(p), monitorResponseMaxBytes-w.body.Len())])
+	_, _ = w.body.Write(p[:min(len(p), monitorResponseMaxBytes-w.body.Len())])
 	return len(p), nil
 }
 func (w *idleProbeResponse) Flush()                   { w.WriteHeader(http.StatusOK) }
@@ -182,7 +182,7 @@ func runChannelIdleCheck(ctx context.Context, gateway http.Handler, job *Channel
 		return "unknown"
 	}
 	req.RequestURI = req.URL.RequestURI()
-	defer req.Body.Close()
+	defer func() { _ = req.Body.Close() }()
 	req.RemoteAddr = "127.0.0.1:0"
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", ChannelIdleProbeAgent)

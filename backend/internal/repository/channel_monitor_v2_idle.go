@@ -128,7 +128,7 @@ func (r *channelMonitorV2Repository) GetLiveGroups(ctx context.Context, allowed 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var cards []service.ChannelMonitorV2MatrixRow
 	for rows.Next() {
 		var card service.ChannelMonitorV2MatrixRow
@@ -196,7 +196,7 @@ func (r *channelMonitorV2Repository) attachLiveStatus(ctx context.Context, items
 		}
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	states := make(map[groupPlatform]*service.ChannelLiveStatus)
 	for rows.Next() {
 		var k groupPlatform
