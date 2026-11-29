@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,21 +21,30 @@ func NewChannelMonitorV2Repository(db *sql.DB) service.ChannelMonitorV2Repositor
 }
 
 func (r *channelMonitorV2Repository) GetConfig(ctx context.Context) (*service.ChannelMonitorV2Config, error) {
+	return readChannelMonitorV2Config(ctx, r.db)
+}
+
+func readChannelMonitorV2Config(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (*service.ChannelMonitorV2Config, error) {
 	var cfg service.ChannelMonitorV2Config
-	var platforms, thresholds []byte
-	err := r.db.QueryRowContext(ctx, `
+	var platforms, thresholds, probes []byte
+	err := db.QueryRowContext(ctx, `
 		SELECT version, enabled, refresh_interval_seconds, platforms, group_ids,
 		       COALESCE(ignored_error_categories, '{}'),
 		       COALESCE(health_thresholds, '{}'::jsonb),
-		       updated_at, updated_by
+		       updated_at, updated_by, (SELECT COALESCE(jsonb_agg(jsonb_build_object('group_id', group_id, 'key_id', key_id, 'model', model, 'platform', platform) ORDER BY group_id), '[]'::jsonb) FROM channel_monitor_v2_idle_probes)
 		FROM channel_monitor_v2_config WHERE id = 1`).Scan(
 		&cfg.Version, &cfg.Enabled, &cfg.RefreshIntervalSeconds, &platforms,
 		pq.Array(&cfg.GroupIDs), pq.Array(&cfg.IgnoredErrorCategories),
 		&thresholds,
-		&cfg.UpdatedAt, &cfg.UpdatedBy,
+		&cfg.UpdatedAt, &cfg.UpdatedBy, &probes,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("get channel monitor v2 config: %w", err)
+	}
+	if err := json.Unmarshal(probes, &cfg.IdleProbes); err != nil {
+		return nil, err
 	}
 	if err := json.Unmarshal(platforms, &cfg.Platforms); err != nil {
 		return nil, fmt.Errorf("decode channel monitor v2 platforms: %w", err)
@@ -63,40 +73,39 @@ func (r *channelMonitorV2Repository) UpdateConfig(ctx context.Context, cfg servi
 	if err != nil {
 		return nil, err
 	}
-	var updated service.ChannelMonitorV2Config
-	var raw, rawThresholds []byte
-	err = r.db.QueryRowContext(ctx, `
-		UPDATE channel_monitor_v2_config
-		SET version = version + 1, enabled = $1, refresh_interval_seconds = $2,
-		    platforms = $3, group_ids = $4, ignored_error_categories = $5,
-		    health_thresholds = $6, updated_by = $7, updated_at = NOW()
-		WHERE id = 1 AND version = $8
-		RETURNING version, enabled, refresh_interval_seconds, platforms, group_ids,
-		          COALESCE(ignored_error_categories, '{}'),
-		          COALESCE(health_thresholds, '{}'::jsonb),
-		          updated_at, updated_by`,
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var version int
+	err = tx.QueryRowContext(ctx, `
+    UPDATE channel_monitor_v2_config
+    SET version = version + 1, enabled = $1, refresh_interval_seconds = $2,
+        platforms = $3, group_ids = $4, ignored_error_categories = $5,
+        health_thresholds = $6, updated_by = $7, updated_at = NOW()
+    WHERE id = 1 AND version = $8 RETURNING version`,
 		cfg.Enabled, cfg.RefreshIntervalSeconds, platforms, pq.Array(cfg.GroupIDs),
-		pq.Array(cfg.IgnoredErrorCategories), thresholds, cfg.UpdatedBy, expectedVersion,
-	).Scan(&updated.Version, &updated.Enabled, &updated.RefreshIntervalSeconds, &raw,
-		pq.Array(&updated.GroupIDs), pq.Array(&updated.IgnoredErrorCategories),
-		&rawThresholds,
-		&updated.UpdatedAt, &updated.UpdatedBy)
+		pq.Array(cfg.IgnoredErrorCategories), thresholds, cfg.UpdatedBy, expectedVersion).Scan(&version)
 	if err == sql.ErrNoRows {
 		return nil, service.ErrChannelMonitorV2ConfigConflict
 	}
 	if err != nil {
-		return nil, fmt.Errorf("update channel monitor v2 config: %w", err)
-	}
-	if err := json.Unmarshal(raw, &updated.Platforms); err != nil {
 		return nil, err
 	}
-	if updated.IgnoredErrorCategories == nil {
-		updated.IgnoredErrorCategories = []string{}
+	if cfg.IdleProbes != nil {
+		if err = replaceIdleProbes(ctx, tx, cfg); err != nil {
+			return nil, err
+		}
 	}
-	updated.HealthThresholds = service.DefaultChannelMonitorV2HealthThresholds()
-	_ = json.Unmarshal(rawThresholds, &updated.HealthThresholds)
-	updated.HealthThresholds = service.NormalizeChannelMonitorV2HealthThresholds(updated.HealthThresholds)
-	return &updated, nil
+	updated, err := readChannelMonitorV2Config(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return updated, nil
 }
 
 type channelMonitorV2Fact struct {
@@ -399,6 +408,18 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 		return nil, err
 	}
 	accs := seedChannelMonitorV2MatrixAccumulators(filter, cfg, groupBy, groupInfo)
+	if filter.IncludeLive && groupBy == service.ChannelMonitorV2GroupByPlatformGroup {
+		platforms := channelMonitorV2EnabledPlatforms(cfg)
+		if len(filter.Platforms) > 0 {
+			platforms = intersectStrings(platforms, filter.Platforms)
+		}
+		for _, p := range cfg.IdleProbes {
+			// A composite group without traffic has no concrete platform fact to seed its card.
+			if info, ok := groupInfo[p.GroupID]; ok && info.platform == "composite" && slices.Contains(platforms, p.Platform) {
+				accs[channelMonitorV2MatrixKey{platform: p.Platform, groupID: p.GroupID}] = &channelMonitorV2MatrixAccumulator{groupName: info.name, total: newMetricAccumulator(), buckets: make(map[string]*metricAccumulator)}
+			}
+		}
+	}
 	for _, fact := range facts {
 		if !channelMonitorV2ModelSelected(filter, cfg, fact.Platform, fact.Model) {
 			continue
@@ -478,6 +499,11 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 			row.Buckets = append(row.Buckets, service.ChannelMonitorV2TrendPoint{BucketStart: bucketStart, Metrics: bucketMetrics, Health: service.ChannelMonitorV2HealthForWithThresholds(bucketMetrics, cfg.HealthThresholds)})
 		}
 		result.Items = append(result.Items, row)
+	}
+	if filter.IncludeLive && groupBy == service.ChannelMonitorV2GroupByPlatformGroup && len(result.Items) > 0 {
+		if err := r.attachLiveStatus(ctx, result.Items, cfg); err != nil {
+			return nil, err
+		}
 	}
 	if filter.IncludeOutputTPS {
 		rates, err := r.loadModelOutputTPS(ctx, effectiveFilter, cfg)
@@ -762,11 +788,13 @@ func (r *channelMonitorV2Repository) loadErrorDetails(ctx context.Context, filte
 		"current_error.created_at >= $1",
 		"current_error.created_at < $2",
 		"NOT current_error.is_count_tokens",
+		realMonitorError,
 		"(COALESCE(current_error.status_code, 0) >= 400 OR current_error.error_type = 'cyber_policy')",
 		`(NULLIF(current_error.request_id, '') IS NULL OR NOT EXISTS (
 				SELECT 1 FROM ops_error_logs newer
 				WHERE newer.request_id = current_error.request_id
-				  AND NOT newer.is_count_tokens
+				  AND newer.user_agent IS DISTINCT FROM '` + service.ChannelIdleProbeAgent + `'
+                  AND NOT newer.is_count_tokens
 				  AND (COALESCE(newer.status_code, 0) >= 400 OR newer.error_type = 'cyber_policy')
 				  AND (newer.created_at, newer.id) > (current_error.created_at, current_error.id)
 		))`,
@@ -1605,7 +1633,7 @@ func (r *channelMonitorV2Repository) loadModelOutputTPS(ctx context.Context, fil
  ul.output_tokens * 1000.0 / NULLIF(ul.duration_ms::double precision - ul.first_token_ms, 0) AS output_tps
  FROM usage_logs ul LEFT JOIN groups g ON g.id = ul.group_id LEFT JOIN accounts a ON a.id = ul.account_id
  WHERE ul.created_at >= $1 AND ul.created_at < $2 AND ul.output_tokens > 0 AND ul.first_token_ms >= 0
- AND ul.duration_ms > ul.first_token_ms AND ul.image_count = 0 AND ul.image_output_tokens = 0 AND ul.group_id > 0
+ AND ` + realMonitorUsage + ` AND ul.duration_ms > ul.first_token_ms AND ul.image_count = 0 AND ul.image_output_tokens = 0 AND ul.group_id > 0
  AND COALESCE(ul.billing_mode, '') NOT IN ('image', 'video', 'audio')
  AND ul.request_type IN (1, 2, 3) AND ` + usageLogSuccessFilterUL + `
  ) m ` + where + ` GROUP BY 1, 2, 3`

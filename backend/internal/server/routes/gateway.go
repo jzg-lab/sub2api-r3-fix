@@ -214,7 +214,7 @@ func RegisterGatewayRoutes(
 	useAntiBypass(gateway)
 	gateway.GET("/sub2api/billing", h.Gateway.KeyBillingInfo)
 	gateway.Use(groupModelAllowlist)
-	gateway.Use(compositeTarget)
+	gateway.Use(compositeTarget, requireIdleProbeGroup)
 	gateway.Use(requireGroupAnthropic)
 	{
 		// /v1/messages: auto-route based on group platform
@@ -373,7 +373,7 @@ func RegisterGatewayRoutes(
 	gemini.Use(middleware.APIKeyAuthWithSubscriptionGoogle(apiKeyService, subscriptionService, cfg))
 	useAntiBypass(gemini)
 	gemini.Use(groupModelAllowlist)
-	gemini.Use(compositeGeminiTarget)
+	gemini.Use(compositeGeminiTarget, requireIdleProbeGroup)
 	gemini.Use(requireGroupGoogle)
 	{
 		gemini.GET("/models", h.Gateway.GeminiV1BetaListModels)
@@ -748,5 +748,19 @@ func compositeRouteEndpointForPath(path string) string {
 		return service.CompositeRouteEndpointGemini
 	default:
 		return service.CompositeRouteEndpointAny
+	}
+}
+
+// Recheck the authenticated snapshot before dispatch in case a key or a group changed after the job was claimed.
+func requireIdleProbeGroup(c *gin.Context) {
+	target := service.ChannelIdleProbeTarget(c.Request.Context())
+	if target == nil {
+		return
+	}
+	key, _ := middleware.GetAPIKeyFromContext(c)
+	if key == nil || key.ID != target.KeyID || key.GroupID == nil || *key.GroupID != target.GroupID ||
+		key.User == nil || key.User.Role != service.RoleAdmin || key.HasSmartRoutes() || key.Group == nil || key.Group.ID != target.GroupID ||
+		getGroupPlatform(c) != target.Platform {
+		c.AbortWithStatus(http.StatusConflict)
 	}
 }

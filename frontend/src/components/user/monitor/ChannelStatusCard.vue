@@ -4,17 +4,24 @@ import { useI18n } from 'vue-i18n'
 import type { MonitorMatrixRow } from '@/api/channelMonitorV2'
 import { healthStateClass, monitorAvailabilityState, monitorCardMetrics, monitorPerformanceScore } from '@/features/channel-monitor-v2/monitorFormat'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
+import ChannelLiveBadge from '@/features/channel-monitor-v2/ChannelLiveBadge.vue'
+import { currentChannelLive } from '@/features/channel-monitor-v2/channelLiveStatus'
 import ProviderIcon from './ProviderIcon.vue'
 
 const props = defineProps<{
   row: MonitorMatrixRow
   starts: string[]
   multiplier?: number
+  now?: number
   countdown: number
 }>()
 const { t, locale } = useI18n()
 const { providerLabel, providerBadgeClass } = useChannelMonitorFormat()
 const metrics = computed(() => monitorCardMetrics(props.row.metrics, props.row.health))
+const live = computed(() => currentChannelLive(props.row.live, props.now ?? Date.now()))
+const liveMinutes = computed(() => live.value
+  ? Math.max(0, Math.floor(((props.now ?? Date.now()) - Date.parse(live.value.checked_at)) / 60_000))
+  : 0)
 const active = ref<number | null>(null)
 const slots = computed(() => {
   const byTime = new Map(props.row.buckets.map(bucket => [Date.parse(bucket.bucket_start), bucket]))
@@ -57,6 +64,16 @@ function detail(index: number) {
           </span>
         </div>
       </div>
+      <details v-if="live" class="min-w-0 max-w-[50%] text-right text-xs">
+        <summary class="cursor-pointer rounded focus-visible:outline focus-visible:outline-primary-500">
+          <ChannelLiveBadge :state="live.state" />
+          <span class="mt-1 block text-gray-600 dark:text-gray-300">{{ t(`channelMonitorV2.cards.live.${live.source}`, { n: liveMinutes }) }}</span>
+        </summary>
+        <div class="mt-1 break-words text-gray-600 dark:text-gray-300">
+          {{ time(live.checked_at) }}<template v-if="live.model"> · {{ live.model }}</template>
+        </div>
+      </details>
+      <ChannelLiveBadge v-else state="pending" />
     </header>
     <dl class="card-metrics grid grid-cols-3 gap-2">
       <div>

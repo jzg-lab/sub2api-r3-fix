@@ -113,6 +113,23 @@ describe('MonitorSettingsPanel platform configuration', () => {
     reloaded.unmount()
   })
 
+  it('saves and removes an idle check for a selected group', async () => {
+    mocks.groups.mockResolvedValue([{ id: 42, name: 'Text group', platform: 'custom-provider', status: 'active' }])
+    const wrapper = await panel()
+    const select = wrapper.get('select')
+    await select.setValue('42')
+    await wrapper.get('input[maxlength="200"]').setValue('text-model')
+    await wrapper.get('input[min="1"][type="number"]').setValue(9)
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.updateConfig.mock.calls[0][0].idle_probes).toEqual([{ group_id: 42, key_id: 9, model: 'text-model', platform: 'custom-provider' }])
+    await wrapper.findAll('button').find(el => el.text() === 'common.remove')!.trigger('click')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.updateConfig.mock.calls[1][0].idle_probes).toEqual([])
+    wrapper.unmount()
+  })
+
   it('can start with no configured platforms and rejects duplicate additions', async () => {
     const wrapper = await panel({ ...config(), platforms: [] })
     expect(button(wrapper, 'addPlatform').attributes('disabled')).toBeDefined()

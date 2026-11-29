@@ -77,6 +77,13 @@ export default {
       unranked: '未上榜',
     },
     settings: {
+        probesTitle: '空闲分组补测',
+        probesHint: '近 15 分钟无成功调用时，使用指定密钥调用代表文本模型。费用计入该密钥；首次渠道故障约 1 分钟后复测。请使用你自己的单分组密钥，ID 可在「API 密钥」的列设置中显示。',
+        probePlatform: '模型目标平台',
+        probeModel: '代表文本模型',
+        probeKey: '密钥 ID',
+        probeAdd: '添加补测分组',
+        probeSelect: '选择分组',
       title: 'V2 数据监控配置',
       description:
         '配置被动用量汇总维度（平台 / 模型 / 分组）与刷新频率。健康色与明细在用户端 /monitor 以比例、RPM/TPM 展示，不暴露绝对请求量。',
@@ -141,6 +148,20 @@ export default {
       tabV1History: 'V1 历史（当前模式未启用探测）',
     },
 cards: {
+      compactLive: {
+        normal: '正常',
+        rechecking: '复测',
+        abnormal: '异常',
+        pending: '待测',
+      },
+      live: {
+        pending: '待检测',
+        normal: '正常',
+        rechecking: '复测中',
+        abnormal: '检测异常',
+        traffic: '{n} 分钟前调用',
+        probe: '{n} 分钟前实测',
+      },
       historyCount: '近 {count} 次记录',
       title: '渠道状态', overview: '渠道概览', details: '详细分析',
       description: '查看各平台与分组的运行状态',

@@ -78,7 +78,7 @@ async function reload() {
   try {
     const [nextSnapshot, nextMatrix] = await Promise.all([
       api.getSnapshot(filter.value, auth.isAdmin, request.signal),
-      api.getMatrix(filter.value, 'platform_group', auth.isAdmin, request.signal),
+      api.getMatrix(filter.value, 'platform_group', auth.isAdmin, request.signal, { includeLive: true }),
     ])
     if (request.signal.aborted || disposed) return
     snapshot.value = nextSnapshot
@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
             {{ providerLabel(section.platform) }} <span class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[10px] text-gray-500 dark:bg-dark-800">{{ section.rows.length }}</span>
           </h2>
           <div class="grid gap-5" :class="{ 'md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4': section.rows.length > 1 }">
-            <ChannelStatusCard v-for="row in section.rows" :key="`${row.platform}:${row.group_id}`" :row="row" :starts="starts" :multiplier="rates[row.group_id!]" :countdown="countdown" />
+            <ChannelStatusCard v-for="row in section.rows" :key="`${row.platform}:${row.group_id}`" :row="row" :starts="starts" :now="now" :multiplier="rates[row.group_id!]" :countdown="countdown" />
           </div>
         </section>
       </div>

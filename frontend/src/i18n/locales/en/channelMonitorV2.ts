@@ -2,6 +2,20 @@
 export default {
   channelMonitorV2: {
     cards: {
+      compactLive: {
+        normal: 'Normal',
+        rechecking: 'Rechecking',
+        abnormal: 'Failed',
+        pending: 'Pending',
+      },
+      live: {
+        pending: 'Awaiting check',
+        normal: 'Normal',
+        rechecking: 'Rechecking',
+        abnormal: 'Check failed',
+        traffic: 'Traffic · {n} min ago',
+        probe: 'Probe · {n} min ago',
+      },
       historyCount: 'Last {count} intervals',
       title: 'Channel status', overview: 'Channel overview', details: 'Detailed analysis',
       description: 'Service status by platform and group',
@@ -89,6 +103,13 @@ export default {
       unranked: 'Unranked',
     },
     settings: {
+        probesTitle: 'Idle group checks',
+        probesHint: 'After 15 minutes without a successful call, the selected key pays for a short text request. A first channel failure is retried after about a minute. Use your own single-group key. Enable the ID column in API Keys to find its ID.',
+        probePlatform: 'Model target platform',
+        probeModel: 'Text model',
+        probeKey: 'Key ID',
+        probeAdd: 'Add group to check',
+        probeSelect: 'Select group',
       title: 'V2 data monitor config',
       description:
         'Configure passive usage aggregation dimensions (platform / model / group) and refresh cadence. Health colors and details on the user /monitor page show rates, RPM, and TPM — not absolute request volume.',

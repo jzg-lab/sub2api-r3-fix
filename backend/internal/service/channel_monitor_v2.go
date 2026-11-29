@@ -37,6 +37,7 @@ type ChannelMonitorV2PlatformConfig struct {
 }
 
 type ChannelMonitorV2Config struct {
+	IdleProbes             []ChannelIdleProbeConfig         `json:"idle_probes,omitempty"`
 	Version                int                              `json:"version"`
 	Enabled                bool                             `json:"enabled"`
 	RefreshIntervalSeconds int                              `json:"refresh_interval_seconds"`
@@ -74,6 +75,7 @@ var ChannelMonitorV2ErrorCategories = []string{
 }
 
 type ChannelMonitorV2Filter struct {
+	IncludeLive        bool
 	IncludeOutputTPS   bool
 	PreserveModelNames bool
 	Range              string
@@ -245,7 +247,15 @@ type ChannelMonitorV2ModelRow struct {
 	Health   ChannelMonitorV2Health `json:"health"`
 }
 
+type ChannelGroupState struct {
+	GroupID   int64      `json:"group_id"`
+	Platform  string     `json:"platform"`
+	State     string     `json:"state"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
 type ChannelMonitorV2MatrixRow struct {
+	Live      *ChannelLiveStatus           `json:"live,omitempty"`
 	OutputTPS *float64                     `json:"output_tps,omitempty"`
 	Platform  string                       `json:"platform"`
 	GroupID   *int64                       `json:"group_id,omitempty"`
@@ -304,6 +314,7 @@ type ChannelMonitorV2Repository interface {
 	GetDimensions(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config) (*ChannelMonitorV2Dimensions, error)
 	GetSnapshot(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2Snapshot, error)
 	GetModels(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2List[ChannelMonitorV2ModelRow], error)
+	GetLiveGroups(context.Context, []int64, ChannelMonitorV2Config) ([]ChannelGroupState, error)
 	GetMatrix(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, groupBy ChannelMonitorV2GroupBy, includeAdmin bool) (*ChannelMonitorV2Matrix, error)
 	// GetErrors loads category rates. When includeAdmin is false, implementations
 	// must omit error Details (no ops_error_logs sample scan) for privacy.
@@ -520,6 +531,14 @@ func (s *ChannelMonitorV2Service) Models(ctx context.Context, filter ChannelMoni
 	return list, nil
 }
 
+func (s *ChannelMonitorV2Service) LiveGroups(ctx context.Context, allowed []int64) ([]ChannelGroupState, error) {
+	cfg, err := s.getEnabledConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetLiveGroups(ctx, allowed, *cfg)
+}
+
 func (s *ChannelMonitorV2Service) Matrix(ctx context.Context, filter ChannelMonitorV2Filter, groupBy ChannelMonitorV2GroupBy, admin bool) (*ChannelMonitorV2Matrix, error) {
 	if !groupBy.Valid() {
 		return nil, fmt.Errorf("%w: %s", ErrChannelMonitorV2InvalidGroupBy, groupBy)
@@ -636,6 +655,7 @@ func redactChannelMonitorV2PublicConfig(cfg *ChannelMonitorV2Config) {
 	if cfg == nil {
 		return
 	}
+	cfg.IdleProbes = nil
 	cfg.GroupIDs = nil
 	cfg.IgnoredErrorCategories = nil
 	cfg.UpdatedBy = nil
@@ -767,6 +787,9 @@ func normalizeChannelMonitorV2Config(cfg *ChannelMonitorV2Config) error {
 	}
 	if cfg.RefreshIntervalSeconds != 60 && cfg.RefreshIntervalSeconds != 300 {
 		return fmt.Errorf("%w: refresh_interval_seconds must be 60 or 300", ErrChannelMonitorV2InvalidConfig)
+	}
+	if err := validateChannelIdleProbes(cfg.IdleProbes); err != nil {
+		return err
 	}
 	var err error
 	cfg.GroupIDs, err = normalizeChannelMonitorV2GroupIDs(cfg.GroupIDs)

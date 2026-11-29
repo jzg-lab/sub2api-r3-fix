@@ -40,7 +40,7 @@ describe('channel overview data flow', () => {
   it.each([false, true])('uses the existing role scope (admin=%s) and retains filters in the analysis link', async (admin) => {
     auth.isAdmin = admin
     const { wrapper } = await render('/monitor?range=24h&platform=openai&group=7&model=gpt-5')
-    expect(matrix).toHaveBeenCalledWith({ range: '24h', platforms: ['openai'], groupIds: [7], models: ['gpt-5'] }, 'platform_group', admin, expect.any(AbortSignal))
+    expect(matrix).toHaveBeenCalledWith({ range: '24h', platforms: ['openai'], groupIds: [7], models: ['gpt-5'] }, 'platform_group', admin, expect.any(AbortSignal), { includeLive: true })
     const link = wrapper.get('a').attributes('href')
     expect(link).toContain('monitor_view=details')
     expect(link).toContain('model=gpt-5')

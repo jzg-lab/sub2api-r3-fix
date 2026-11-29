@@ -36,6 +36,10 @@ func CanUseGatewayFallbackGroup(ctx context.Context, group *Group) bool {
 	if ctx == nil || group == nil || group.ID <= 0 || !group.IsActive() || group.IsSubscriptionType() {
 		return false
 	}
+	// A successful fallback would attribute the other group's reply to the probed card.
+	if target := ChannelIdleProbeTarget(ctx); target != nil && target.GroupID != group.ID {
+		return false
+	}
 	access, ok := ctx.Value(gatewayGroupAccessKey{}).(gatewayGroupAccess)
 	return ok && access.user.ID > 0 && access.user.IsActive() &&
 		access.user.CanBindGroup(group.ID, group.IsExclusive)

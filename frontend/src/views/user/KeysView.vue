@@ -523,19 +523,23 @@
               data-tour="key-form-group"
             >
               <template #selected="{ option }">
-                <GroupBadge
-                  v-if="option"
-                  :name="(option as unknown as GroupOption).label"
-                  :platform="(option as unknown as GroupOption).platform"
-                  :subscription-type="(option as unknown as GroupOption).subscriptionType"
-                  :rate-multiplier="(option as unknown as GroupOption).rate"
-                  :user-rate-multiplier="(option as unknown as GroupOption).userRate"
-                  :peak-rate-enabled="(option as unknown as GroupOption).peakRateEnabled"
-                  :peak-start="(option as unknown as GroupOption).peakStart"
-                  :peak-end="(option as unknown as GroupOption).peakEnd"
-                  :peak-rate-multiplier="(option as unknown as GroupOption).peakRateMultiplier"
-                />
-                <span v-else class="text-gray-400">{{ t('keys.selectGroup') }}</span>
+                <span class="flex flex-wrap items-center gap-1.5">
+                  <GroupBadge
+                    v-if="option"
+                    class="max-w-full"
+                    :name="(option as unknown as GroupOption).label"
+                    :platform="(option as unknown as GroupOption).platform"
+                    :subscription-type="(option as unknown as GroupOption).subscriptionType"
+                    :rate-multiplier="(option as unknown as GroupOption).rate"
+                    :user-rate-multiplier="(option as unknown as GroupOption).userRate"
+                    :peak-rate-enabled="(option as unknown as GroupOption).peakRateEnabled"
+                    :peak-start="(option as unknown as GroupOption).peakStart"
+                    :peak-end="(option as unknown as GroupOption).peakEnd"
+                    :peak-rate-multiplier="(option as unknown as GroupOption).peakRateMultiplier"
+                  />
+                  <span v-else class="text-gray-400">{{ t('keys.selectGroup') }}</span>
+                  <GroupChannelBadges v-if="option" :statuses="groupStatuses.get(Number(option.value))" :group-platform="(option as unknown as GroupOption).platform" />
+                </span>
               </template>
               <template #option="{ option, selected }">
                 <GroupOptionItem
@@ -550,7 +554,9 @@
                   :peak-rate-multiplier="(option as unknown as GroupOption).peakRateMultiplier"
                   :description="(option as unknown as GroupOption).description"
                   :selected="selected"
-                />
+                >
+                  <GroupChannelBadges :statuses="groupStatuses.get(Number(option.value))" :group-platform="(option as unknown as GroupOption).platform" />
+                </GroupOptionItem>
               </template>
             </Select>
           </div>
@@ -559,7 +565,7 @@
             <ol class="space-y-2">
               <li v-for="({ id, option }, index) in selectedRouteGroups" :key="id" class="flex items-center gap-2 rounded-lg border border-gray-200 p-2 dark:border-dark-600">
                 <span class="text-xs text-gray-500">{{ index + 1 }}</span>
-                <div class="min-w-0 flex-1">
+                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                   <GroupBadge
                     v-if="option"
                     :name="option.label"
@@ -574,6 +580,7 @@
                     class="max-w-full"
                   />
                   <span v-else class="text-sm text-gray-500">#{{ id }}</span>
+                  <GroupChannelBadges v-if="option" :statuses="groupStatuses.get(id)" :group-platform="option.platform" />
                 </div>
                 <button type="button" class="rounded p-2 disabled:opacity-30" :disabled="index === 0" :aria-label="t('keys.routeMoveUp')" @click="moveRouteGroup(index, -1)">↑</button>
                 <button type="button" class="rounded p-2 disabled:opacity-30" :disabled="index === formData.group_ids.length - 1" :aria-label="t('keys.routeMoveDown')" @click="moveRouteGroup(index, 1)">↓</button>
@@ -603,7 +610,9 @@
                   :peak-rate-multiplier="(option as unknown as GroupOption).peakRateMultiplier"
                   :description="(option as unknown as GroupOption).description"
                   :selected="selected"
-                />
+                >
+                  <GroupChannelBadges :statuses="groupStatuses.get(Number(option.value))" :group-platform="(option as unknown as GroupOption).platform" />
+                </GroupOptionItem>
               </template>
             </Select>
             <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('keys.routeLimit') }} · {{ formData.group_ids.length }}/10</p>
@@ -1059,6 +1068,7 @@
       :show="showBulkEditModal"
       :selected-keys="selectedApiKeys"
       :groups="groups"
+      :group-statuses="groupStatuses"
       @close="showBulkEditModal = false"
       @updated="handleBulkUpdated"
     />
@@ -1218,7 +1228,9 @@
                 selectedKeyForGroup?.group_id === option.value ||
                 (!selectedKeyForGroup?.group_id && option.value === null)
               "
-            />
+            >
+              <GroupChannelBadges :statuses="groupStatuses.get(option.value)" :group-platform="option.platform" />
+            </GroupOptionItem>
           </button>
           <!-- Empty state when search has no results -->
           <div v-if="filteredGroupOptions.length === 0" class="py-4 text-center text-sm text-gray-400 dark:text-gray-500">
@@ -1232,6 +1244,9 @@
 
 <script setup lang="ts">
 import '@/styles/user-console.css'
+import GroupChannelBadges from '@/components/keys/GroupChannelBadges.vue'
+import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
+import { useKeyGroupStatus } from '@/features/channel-monitor-v2/useKeyGroupStatus'
 import GroupProviderFilter from '@/components/keys/GroupProviderFilter.vue'
 import { keyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProvider'
 	import { ref, reactive, computed, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
@@ -1442,6 +1457,10 @@ const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
+const groupStatuses = useKeyGroupStatus(computed(() => Boolean(
+  publicSettings.value?.channel_monitor_mode === 'v2' && resolveFeatureFlag(publicSettings.value, FeatureFlags.channelMonitor) &&
+  (showCreateModal.value || showEditModal.value || groupSelectorKeyId.value !== null || showBulkEditModal.value)
+)))
 const dropdownRef = ref<HTMLElement | null>(null)
 const columnDropdownRef = ref<HTMLElement | null>(null)
 const dropdownPosition = ref<{ top?: number; bottom?: number; left: number } | null>(null)
