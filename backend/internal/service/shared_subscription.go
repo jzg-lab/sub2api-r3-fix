@@ -63,7 +63,7 @@ func (s *SubscriptionService) allowanceMigrated(ctx context.Context) (bool, erro
 	if err != nil {
 		return false, ErrBillingServiceUnavailable.WithCause(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	applied := rows.Next()
 	if err := rows.Err(); err != nil {
 		return false, ErrBillingServiceUnavailable.WithCause(err)

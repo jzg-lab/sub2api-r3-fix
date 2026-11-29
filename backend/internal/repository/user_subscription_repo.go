@@ -217,7 +217,7 @@ func (r *userSubscriptionRepository) ListActiveByUserID(ctx context.Context, use
 			if err != nil {
 				return nil, err
 			}
-			defer rows.Close()
+			defer func() { _ = rows.Close() }()
 			routes := make(map[int64]int64)
 			for rows.Next() {
 				var id, route int64
