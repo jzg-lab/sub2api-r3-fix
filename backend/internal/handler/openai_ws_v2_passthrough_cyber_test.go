@@ -116,6 +116,7 @@ func newOpenAIWSPassthroughHandlerHarness(t *testing.T, upstreamURL string, opti
 		GroupID: &groupID,
 		User:    &service.User{ID: 1751, Status: service.StatusActive},
 	}
+	h.apiKeyService = wsTestBillingKeyService(apiKey)
 	handlerDone := make(chan struct{})
 	router := gin.New()
 	router.Use(func(c *gin.Context) {

@@ -64,11 +64,12 @@ func (s *APIKeyRepoSuite) TestGetByKey() {
 	group := s.mustCreateGroup("g-key")
 
 	key := &service.APIKey{
-		UserID:  user.ID,
-		Key:     "sk-getbykey",
-		Name:    "My Key",
-		GroupID: &group.ID,
-		Status:  service.StatusActive,
+		UserID:        user.ID,
+		Key:           "sk-getbykey",
+		Name:          "My Key",
+		GroupID:       &group.ID,
+		Status:        service.StatusActive,
+		BillingSource: service.APIKeyBillingSubscription,
 	}
 	s.Require().NoError(s.repo.Create(s.ctx, key))
 
@@ -79,6 +80,13 @@ func (s *APIKeyRepoSuite) TestGetByKey() {
 	s.Require().Equal(user.ID, got.User.ID)
 	s.Require().NotNil(got.Group, "expected Group preload")
 	s.Require().Equal(group.ID, got.Group.ID)
+	s.Require().Equal(service.APIKeyBillingSubscription, got.BillingSource)
+	got.BillingSource = service.APIKeyBillingBalance
+	s.Require().NoError(s.repo.Update(s.ctx, got, service.APIKeyUpdateFields{BillingSource: true}))
+	auth, err := s.repo.GetByKeyForAuth(s.ctx, key.Key)
+	s.Require().NoError(err)
+	s.Require().Equal(service.APIKeyBillingBalance, auth.BillingSource)
+	s.Require().Equal(group.ID, auth.Group.ID)
 }
 
 func (s *APIKeyRepoSuite) TestGetByKey_NotFound() {

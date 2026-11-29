@@ -334,19 +334,20 @@ func TestSmartRoutesRealTextForwardAndBilling(t *testing.T) {
 						key.Group.AllowMessagesDispatch = true
 						backup := &service.Group{ID: 2, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true, RateMultiplier: 3, AllowMessagesDispatch: true}
 						h.apiKeyService = service.NewAPIKeyService(nil, nil, smartRouteGroups{groups: map[int64]*service.Group{1: key.Group, 2: backup}}, nil, nil, cache, h.cfg)
-						var subs *service.SubscriptionService
+						h.cfg = &gatewayCfg
+						key.BillingSource = service.APIKeyBillingBalance
 						if subscription {
-							if samePackage {
-								key.Group.SubscriptionType = service.SubscriptionTypeSubscription
-							} else {
-								backup.SubscriptionType = service.SubscriptionTypeSubscription
-							}
-							h.cfg = &gatewayCfg
-							now := time.Now()
-							sub := &service.UserSubscription{ID: 50, UserID: key.UserID, GroupID: 900, Group: &service.Group{ID: 900, SubscriptionType: service.SubscriptionTypeSubscription}, Status: service.SubscriptionStatusActive, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), DailyWindowStart: &now, WeeklyWindowStart: &now, MonthlyWindowStart: &now}
-							subs = service.NewSubscriptionService(nil, smartRouteSubscriptions{sub: sub}, nil, nil, h.cfg)
-							t.Cleanup(subs.Stop)
+							key.BillingSource = service.APIKeyBillingSubscription
 						}
+						now := time.Now()
+						limit := 10.0
+						quotaTemplate := &service.Group{ID: 900, Platform: service.SubscriptionTemplatePlatform, SubscriptionType: service.SubscriptionTypeSubscription, DailyLimitUSD: &limit}
+						sub := &service.UserSubscription{ID: 50, UserID: key.UserID, GroupID: 900, Group: quotaTemplate, Status: service.SubscriptionStatusActive, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), DailyWindowStart: &now, WeeklyWindowStart: &now, MonthlyWindowStart: &now}
+						if !subscription {
+							sub.DailyUsageUSD = limit
+						}
+						subs := service.NewSubscriptionService(nil, smartRouteSubscriptions{sub: sub}, nil, nil, h.cfg)
+						t.Cleanup(subs.Stop)
 						next := openAI.Responses
 						if endpoint == "messages" {
 							next = openAI.Messages
@@ -659,25 +660,30 @@ func TestSmartRoutesWebSocketSwitchBeforeFirstTurn(t *testing.T) {
 	require.EqualValues(t, 1, backupCalls.Load())
 }
 
-func TestSmartRouteRevokedGroupAndExpiredSubscriptionUseBackup(t *testing.T) {
-	for _, subscribed := range []bool{false, true} {
-		h, key, _ := smartRoutingFixture(t)
-		h.cfg = &config.Config{RunMode: config.RunModeStandard}
-		key.Group.IsExclusive = true
-		if subscribed {
-			key.Group.SubscriptionType = service.SubscriptionTypeSubscription
-		}
-		subs := service.NewSubscriptionService(nil, smartRouteSubscriptions{err: service.ErrSubscriptionNotFound}, nil, nil, h.cfg)
-		t.Cleanup(subs.Stop)
-		c, rec := smartRoutingContext(key, `{"model":"gpt-test"}`)
-		h.WithSmartRoutes(func(c *gin.Context) {
-			routed, _ := middleware2.GetAPIKeyFromContext(c)
-			require.Equal(t, int64(2), *routed.GroupID)
-			sub, _ := middleware2.GetSubscriptionFromContext(c)
-			require.Nil(t, sub)
-			c.JSON(200, gin.H{"ok": true})
-		}, subs, nil)(c)
-		require.Equal(t, 200, rec.Code)
+func TestSmartRouteRevokedGroupAndExpiredSubscription(t *testing.T) {
+	for _, source := range []string{service.APIKeyBillingBalance, service.APIKeyBillingSubscription} {
+		t.Run(source, func(t *testing.T) {
+			h, key, _ := smartRoutingFixture(t)
+			h.cfg = &config.Config{RunMode: config.RunModeStandard}
+			key.Group.IsExclusive = true
+			key.BillingSource = source
+			subs := service.NewSubscriptionService(nil, smartRouteSubscriptions{err: service.ErrSubscriptionNotFound}, nil, nil, h.cfg)
+			t.Cleanup(subs.Stop)
+			c, rec := smartRoutingContext(key, `{"model":"gpt-test"}`)
+			h.WithSmartRoutes(func(c *gin.Context) {
+				require.Equal(t, service.APIKeyBillingBalance, source, "an expired subscription must not use a wallet backup")
+				routed, _ := middleware2.GetAPIKeyFromContext(c)
+				require.Equal(t, int64(2), *routed.GroupID)
+				sub, _ := middleware2.GetSubscriptionFromContext(c)
+				require.Nil(t, sub)
+				c.JSON(200, gin.H{"ok": true})
+			}, subs, nil)(c)
+			if source == service.APIKeyBillingBalance {
+				require.Equal(t, http.StatusOK, rec.Code)
+			} else {
+				require.GreaterOrEqual(t, rec.Code, 400)
+			}
+		})
 	}
 }
 
@@ -867,9 +873,7 @@ func TestSmartRouteModelsLookupFailures(t *testing.T) {
 					h.apiKeyService = service.NewAPIKeyService(nil, nil, smartRouteGroups{err: errors.New("database unavailable")}, nil, nil, cache, h.cfg)
 				} else {
 					h.cfg = &config.Config{RunMode: config.RunModeStandard}
-					backup, err := h.apiKeyService.APIKeyForRoute(context.Background(), key, 2)
-					require.NoError(t, err)
-					backup.Group.SubscriptionType = service.SubscriptionTypeSubscription
+					key.BillingSource = service.APIKeyBillingSubscription
 					subErr := errors.New("database unavailable")
 					if lookup == "ineligible_subscription" {
 						subErr = service.ErrSubscriptionNotFound
@@ -882,8 +886,8 @@ func TestSmartRouteModelsLookupFailures(t *testing.T) {
 				c.Request.URL.Path = "/v1/models"
 				h.SmartRouteModels(c, subs, codex)
 				if lookup == "ineligible_subscription" {
-					require.Equal(t, 200, rec.Code, "an ineligible backup must not hide the primary's models")
-					require.Contains(t, rec.Body.String(), "gpt-")
+					require.Equal(t, 200, rec.Code)
+					require.NotContains(t, rec.Body.String(), "gpt-", "an inactive subscription makes every candidate ineligible for this key")
 				} else {
 					require.Equal(t, 503, rec.Code, "infrastructure failure must not publish an empty or partial model manifest")
 					require.Empty(t, rec.Header().Get("ETag"))

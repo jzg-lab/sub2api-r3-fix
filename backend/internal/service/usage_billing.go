@@ -217,7 +217,14 @@ func buildBatchImageBalanceHoldFingerprint(c *BatchImageBalanceHoldCommand) stri
 	}
 	if c.BillingSnapshot != nil {
 		// Keep historical wallet fingerprints unchanged.
-		data, _ := json.Marshal(c.BillingSnapshot)
+		// The 287 rewrite moves the quota group, but a replay must match the
+		// receipt written before the migration.
+		snapshot := *c.BillingSnapshot
+		if snapshot.OriginalQuotaGroupID != 0 {
+			snapshot.QuotaGroupID = snapshot.OriginalQuotaGroupID
+			snapshot.OriginalQuotaGroupID = 0
+		}
+		data, _ := json.Marshal(snapshot)
 		raw += "|subscription:" + string(data)
 	}
 	sum := sha256.Sum256([]byte(raw))

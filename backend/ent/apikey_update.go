@@ -138,6 +138,26 @@ func (_u *APIKeyUpdate) ClearRouteGroupIds() *APIKeyUpdate {
 	return _u
 }
 
+// SetBillingSource sets the "billing_source" field.
+func (_u *APIKeyUpdate) SetBillingSource(v string) *APIKeyUpdate {
+	_u.mutation.SetBillingSource(v)
+	return _u
+}
+
+// SetNillableBillingSource sets the "billing_source" field if the given value is not nil.
+func (_u *APIKeyUpdate) SetNillableBillingSource(v *string) *APIKeyUpdate {
+	if v != nil {
+		_u.SetBillingSource(*v)
+	}
+	return _u
+}
+
+// ClearBillingSource clears the value of the "billing_source" field.
+func (_u *APIKeyUpdate) ClearBillingSource() *APIKeyUpdate {
+	_u.mutation.ClearBillingSource()
+	return _u
+}
+
 // SetStatus sets the "status" field.
 func (_u *APIKeyUpdate) SetStatus(v string) *APIKeyUpdate {
 	_u.mutation.SetStatus(v)
@@ -622,6 +642,12 @@ func (_u *APIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.RouteGroupIdsCleared() {
 		_spec.ClearField(apikey.FieldRouteGroupIds, field.TypeJSON)
 	}
+	if value, ok := _u.mutation.BillingSource(); ok {
+		_spec.SetField(apikey.FieldBillingSource, field.TypeString, value)
+	}
+	if _u.mutation.BillingSourceCleared() {
+		_spec.ClearField(apikey.FieldBillingSource, field.TypeString)
+	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)
 	}
@@ -951,6 +977,26 @@ func (_u *APIKeyUpdateOne) AppendRouteGroupIds(v []int64) *APIKeyUpdateOne {
 // ClearRouteGroupIds clears the value of the "route_group_ids" field.
 func (_u *APIKeyUpdateOne) ClearRouteGroupIds() *APIKeyUpdateOne {
 	_u.mutation.ClearRouteGroupIds()
+	return _u
+}
+
+// SetBillingSource sets the "billing_source" field.
+func (_u *APIKeyUpdateOne) SetBillingSource(v string) *APIKeyUpdateOne {
+	_u.mutation.SetBillingSource(v)
+	return _u
+}
+
+// SetNillableBillingSource sets the "billing_source" field if the given value is not nil.
+func (_u *APIKeyUpdateOne) SetNillableBillingSource(v *string) *APIKeyUpdateOne {
+	if v != nil {
+		_u.SetBillingSource(*v)
+	}
+	return _u
+}
+
+// ClearBillingSource clears the value of the "billing_source" field.
+func (_u *APIKeyUpdateOne) ClearBillingSource() *APIKeyUpdateOne {
+	_u.mutation.ClearBillingSource()
 	return _u
 }
 
@@ -1467,6 +1513,12 @@ func (_u *APIKeyUpdateOne) sqlSave(ctx context.Context) (_node *APIKey, err erro
 	}
 	if _u.mutation.RouteGroupIdsCleared() {
 		_spec.ClearField(apikey.FieldRouteGroupIds, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.BillingSource(); ok {
+		_spec.SetField(apikey.FieldBillingSource, field.TypeString, value)
+	}
+	if _u.mutation.BillingSourceCleared() {
+		_spec.ClearField(apikey.FieldBillingSource, field.TypeString)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)

@@ -61,25 +61,43 @@ func TestBatchImageManagementRemainsAvailableAfterQuotaExhaustion(t *testing.T) 
 	require.False(t, isBatchImageJobManagement(http.MethodGet, "/v1/images/batches_other"))
 }
 
-func TestUniversalSubscriptionAuthOnStandardDestination(t *testing.T) {
+func TestBillingSourceAuthOnStandardDestination(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, google := range []bool{false, true} {
-		for _, state := range []string{"available", "exhausted", "unavailable"} {
+		for _, tc := range []struct {
+			source, state string
+			want          int
+		}{
+			{"", "available", 200},
+			{"", "exhausted", 200},
+			{service.APIKeyBillingBalance, "unavailable", 200},
+			{service.APIKeyBillingSubscription, "available", 200},
+			{service.APIKeyBillingSubscription, "exhausted", 429},
+			{service.APIKeyBillingSubscription, "unavailable", 503},
+			{service.APIKeyBillingSubscription, "missing", 403},
+		} {
 			cfg := &config.Config{RunMode: config.RunModeStandard}
-			group := &service.Group{ID: 22, Status: service.StatusActive, Hydrated: true, Platform: service.PlatformGemini, SubscriptionType: service.SubscriptionTypeStandard}
-			user := &service.User{ID: 7, Status: service.StatusActive}
-			key := &service.APIKey{ID: 100, Key: "universal", UserID: user.ID, User: user, GroupID: &group.ID, Group: group, Status: service.StatusActive}
+			platform := service.PlatformAnthropic
+			if google {
+				platform = service.PlatformGemini
+			}
+			group := &service.Group{ID: 22, Status: service.StatusActive, Hydrated: true, Platform: platform, SubscriptionType: service.SubscriptionTypeStandard}
+			user := &service.User{ID: 7, Status: service.StatusActive, Balance: 100}
+			key := &service.APIKey{ID: 100, Key: "universal", UserID: user.ID, User: user, GroupID: &group.ID, Group: group, Status: service.StatusActive, BillingSource: tc.source}
 			keys := &stubApiKeyRepo{getByKey: func(context.Context, string) (*service.APIKey, error) { return key, nil }}
 			limit := 10.0
-			source := &service.Group{ID: 11, SubscriptionType: service.SubscriptionTypeSubscription, DailyLimitUSD: &limit}
+			source := &service.Group{ID: 11, Platform: service.SubscriptionTemplatePlatform, SubscriptionType: service.SubscriptionTypeSubscription, DailyLimitUSD: &limit}
 			now := time.Now()
 			sub := service.UserSubscription{ID: 31, UserID: user.ID, GroupID: source.ID, Group: source, Status: service.SubscriptionStatusActive, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), DailyWindowStart: &now, WeeklyWindowStart: &now, MonthlyWindowStart: &now}
-			if state == "exhausted" {
+			if tc.state == "exhausted" {
 				sub.DailyUsageUSD = 10
 			}
 			subs := &stubUserSubscriptionRepo{listActive: func(context.Context, int64) ([]service.UserSubscription, error) {
-				if state == "unavailable" {
+				if tc.state == "unavailable" {
 					return nil, errors.New("private database error")
+				}
+				if tc.state == "missing" {
+					return nil, nil
 				}
 				return []service.UserSubscription{sub}, nil
 			}}
@@ -94,15 +112,16 @@ func TestUniversalSubscriptionAuthOnStandardDestination(t *testing.T) {
 			}
 			router.GET("/t", func(c *gin.Context) {
 				selected, ok := GetSubscriptionFromContext(c)
-				require.True(t, ok)
-				require.Equal(t, sub.ID, selected.ID)
+				require.Equal(t, tc.source == service.APIKeyBillingSubscription, ok)
+				if ok {
+					require.Equal(t, sub.ID, selected.ID)
+				}
 				c.Status(http.StatusOK)
 			})
 			req, response := httptest.NewRequest(http.MethodGet, "/t", nil), httptest.NewRecorder()
 			req.Header.Set("x-api-key", key.Key)
 			router.ServeHTTP(response, req)
-			expected := map[string]int{"available": 200, "exhausted": 429, "unavailable": 503}[state]
-			require.Equal(t, expected, response.Code, "google=%t state=%s: %s", google, state, response.Body.String())
+			require.Equal(t, tc.want, response.Code, "google=%t source=%s state=%s: %s", google, tc.source, tc.state, response.Body.String())
 			require.NotContains(t, response.Body.String(), "private database error")
 		}
 	}

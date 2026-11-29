@@ -164,7 +164,7 @@ func skipIneligibleSmartRoute(c *gin.Context, err error) bool {
 
 func isSmartRouteEligibilityError(err error) bool {
 	switch {
-	case errors.Is(err, service.ErrSubscriptionExpired), errors.Is(err, service.ErrSubscriptionSuspended), errors.Is(err, service.ErrInsufficientBalance), errors.Is(err, service.ErrSubscriptionInvalid),
+	case errors.Is(err, service.ErrSubscriptionExpired), errors.Is(err, service.ErrSubscriptionSuspended), errors.Is(err, service.ErrInsufficientBalance), errors.Is(err, service.ErrSubscriptionInvalid), errors.Is(err, service.ErrGroupNotAllowed),
 		errors.Is(err, service.ErrDailyLimitExceeded), errors.Is(err, service.ErrWeeklyLimitExceeded),
 		errors.Is(err, service.ErrMonthlyLimitExceeded), errors.Is(err, service.ErrGroupRPMExceeded),
 		errors.Is(err, service.ErrUserPlatformDailyQuotaExhausted), errors.Is(err, service.ErrUserPlatformWeeklyQuotaExhausted), errors.Is(err, service.ErrUserPlatformMonthlyQuotaExhausted):
@@ -177,13 +177,7 @@ func routeSubscription(ctx context.Context, subscriptions *service.SubscriptionS
 	if simple {
 		return nil, nil
 	}
-	if subscriptions == nil {
-		if !key.Group.IsSubscriptionType() {
-			return nil, nil
-		}
-		return nil, service.ErrBillingServiceUnavailable
-	}
-	sub, err := subscriptions.ResolveBillingSubscription(ctx, key.User, key.Group)
+	sub, err := subscriptions.ResolveBillingSubscription(ctx, key)
 	if errors.Is(err, service.ErrSubscriptionNotFound) {
 		return nil, service.ErrSubscriptionInvalid
 	}

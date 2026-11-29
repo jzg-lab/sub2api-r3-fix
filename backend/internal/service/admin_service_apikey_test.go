@@ -19,6 +19,7 @@ import (
 
 // userRepoStubForGroupUpdate implements UserRepository for AdminUpdateAPIKeyGroupID tests.
 type userRepoStubForGroupUpdate struct {
+	allowedGroups  []int64
 	addGroupErr    error
 	addGroupCalled bool
 	addedUserID    int64
@@ -36,8 +37,8 @@ func (s *userRepoStubForGroupUpdate) Create(context.Context, *User) error { pani
 func (s *userRepoStubForGroupUpdate) CreateWithEmailAliasGuard(context.Context, *User) error {
 	panic("unexpected")
 }
-func (s *userRepoStubForGroupUpdate) GetByID(context.Context, int64) (*User, error) {
-	panic("unexpected")
+func (s *userRepoStubForGroupUpdate) GetByID(_ context.Context, id int64) (*User, error) {
+	return &User{ID: id, AllowedGroups: s.allowedGroups}, nil
 }
 func (s *userRepoStubForGroupUpdate) GetByEmail(context.Context, string) (*User, error) {
 	panic("unexpected")
@@ -497,10 +498,21 @@ func TestAdminService_AdminUpdateAPIKeyGroupID_NonExclusiveGroup_NoAllowedGroupU
 	require.False(t, got.AutoGrantedGroupAccess)
 }
 
+func TestAdminBindsBalanceKeyWithExplicitLegacyGrant(t *testing.T) {
+	key := &APIKey{ID: 1, UserID: 42, User: &User{ID: 42}, BillingSource: APIKeyBillingBalance}
+	route := &Group{ID: 10, Status: StatusActive, IsExclusive: true, SubscriptionType: legacyRouteSubscriptionType}
+	subs := &userSubRepoStubForGroupUpdate{}
+	svc := &adminServiceImpl{apiKeyRepo: &apiKeyRepoStubForGroupUpdate{key: key}, groupRepo: &groupRepoStubForGroupUpdate{group: route}, userRepo: &userRepoStubForGroupUpdate{allowedGroups: []int64{route.ID}}, userSubRepo: subs}
+	result, err := svc.AdminUpdateAPIKeyGroupID(t.Context(), key.ID, &route.ID)
+	require.NoError(t, err)
+	require.Equal(t, APIKeyBillingBalance, result.APIKey.BillingSource)
+	require.False(t, subs.called)
+}
+
 func TestAdminService_AdminUpdateAPIKeyGroupID_SubscriptionGroup_Blocked(t *testing.T) {
 	existing := &APIKey{ID: 1, UserID: 42, Key: "sk-test", GroupID: nil}
 	apiKeyRepo := &apiKeyRepoStubForGroupUpdate{key: existing}
-	groupRepo := &groupRepoStubForGroupUpdate{group: &Group{ID: 10, Name: "Sub", Status: StatusActive, IsExclusive: false, SubscriptionType: SubscriptionTypeSubscription}}
+	groupRepo := &groupRepoStubForGroupUpdate{group: &Group{ID: 10, Name: "Sub", Status: StatusActive, IsExclusive: true, SubscriptionType: legacyRouteSubscriptionType}}
 	userRepo := &userRepoStubForGroupUpdate{}
 	userSubRepo := &userSubRepoStubForGroupUpdate{getActiveErr: ErrSubscriptionNotFound}
 	svc := &adminServiceImpl{apiKeyRepo: apiKeyRepo, groupRepo: groupRepo, userRepo: userRepo, userSubRepo: userSubRepo}
@@ -518,13 +530,13 @@ func TestAdminService_AdminUpdateAPIKeyGroupID_SubscriptionGroup_Blocked(t *test
 func TestAdminService_AdminUpdateAPIKeyGroupID_SubscriptionGroup_RequiresRepo(t *testing.T) {
 	existing := &APIKey{ID: 1, UserID: 42, Key: "sk-test", GroupID: nil}
 	apiKeyRepo := &apiKeyRepoStubForGroupUpdate{key: existing}
-	groupRepo := &groupRepoStubForGroupUpdate{group: &Group{ID: 10, Name: "Sub", Status: StatusActive, IsExclusive: false, SubscriptionType: SubscriptionTypeSubscription}}
+	groupRepo := &groupRepoStubForGroupUpdate{group: &Group{ID: 10, Name: "Sub", Status: StatusActive, IsExclusive: true, SubscriptionType: legacyRouteSubscriptionType}}
 	userRepo := &userRepoStubForGroupUpdate{}
 	svc := &adminServiceImpl{apiKeyRepo: apiKeyRepo, groupRepo: groupRepo, userRepo: userRepo}
 
 	_, err := svc.AdminUpdateAPIKeyGroupID(context.Background(), 1, int64Ptr(10))
 	require.Error(t, err)
-	require.Equal(t, "SUBSCRIPTION_REPOSITORY_UNAVAILABLE", infraerrors.Reason(err))
+	require.ErrorIs(t, err, ErrBillingServiceUnavailable)
 	require.False(t, userRepo.addGroupCalled)
 }
 

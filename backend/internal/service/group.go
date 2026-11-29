@@ -148,7 +148,7 @@ type Group struct {
 // IsGroupBindableInSimpleMode is the shared policy for groups that may be
 // surfaced and bound to accounts while running in simple mode.
 func IsGroupBindableInSimpleMode(group *Group) bool {
-	return group != nil && group.Platform != PlatformComposite
+	return group != nil && group.Platform != PlatformComposite && !group.IsSubscriptionTemplate()
 }
 
 func (g *Group) IsActive() bool {
@@ -157,6 +157,19 @@ func (g *Group) IsActive() bool {
 
 func (g *Group) IsSubscriptionType() bool {
 	return g.SubscriptionType == SubscriptionTypeSubscription
+}
+
+const legacyRouteSubscriptionType = "legacy_route"
+
+func (g *Group) UsesSubscriptionGroupAccess() bool {
+	return g.IsSubscriptionType() || g.SubscriptionType == legacyRouteSubscriptionType
+}
+
+// SubscriptionTemplatePlatform identifies allowance templates stored alongside legacy groups.
+const SubscriptionTemplatePlatform = "subscription"
+
+func (g *Group) IsSubscriptionTemplate() bool {
+	return g.Platform == SubscriptionTemplatePlatform
 }
 
 func (g *Group) HasDailyLimit() bool {
@@ -237,7 +250,7 @@ func IsGroupContextValid(group *Group) bool {
 	if !group.Hydrated {
 		return false
 	}
-	if group.Platform == "" || group.Status == "" {
+	if group.Platform == "" || group.Status == "" || group.IsSubscriptionTemplate() {
 		return false
 	}
 	return true
@@ -317,7 +330,7 @@ func parseMinutes(hhmm string) (int, bool) {
 //
 // 该方法是纯函数，不读取任何外部状态，便于单测。
 func (g *Group) PeakMultiplierAt(now time.Time) float64 {
-	if g == nil || !g.IsSubscriptionType() || !g.PeakRateEnabled || g.PeakStart == "" || g.PeakEnd == "" {
+	if g == nil || !g.UsesSubscriptionGroupAccess() || !g.PeakRateEnabled || g.PeakStart == "" || g.PeakEnd == "" {
 		return 1.0
 	}
 	start, ok1 := parseMinutes(g.PeakStart)
@@ -341,7 +354,7 @@ func ValidatePeakRateConfig(subscriptionType string, enabled bool, start, end st
 	if !enabled {
 		return nil
 	}
-	if subscriptionType != SubscriptionTypeSubscription {
+	if subscriptionType != SubscriptionTypeSubscription && subscriptionType != legacyRouteSubscriptionType {
 		return errors.New("高峰时段倍率仅支持订阅类型分组")
 	}
 	if start == "" || end == "" {
@@ -373,7 +386,7 @@ func ValidatePeakRateConfig(subscriptionType string, enabled bool, start, end st
 // enabled=false 时校验放行，由本函数兜底清洗。调用顺序为先归一化、后校验，
 // 使"订阅转标准"这类更新能静默清空高峰配置而不是被校验拒绝。
 func NormalizePeakRateConfig(subscriptionType string, enabled bool, start, end string, multiplier float64) (bool, string, string, float64) {
-	if subscriptionType != SubscriptionTypeSubscription {
+	if subscriptionType != SubscriptionTypeSubscription && subscriptionType != legacyRouteSubscriptionType {
 		return false, "", "", 1.0
 	}
 	if !enabled {

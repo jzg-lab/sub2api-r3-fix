@@ -310,9 +310,7 @@ func TestOpenAIAmbiguous400RealRoutingAndBilling(t *testing.T) {
 						var subs *service.SubscriptionService
 						if outcome == "subscription_success" {
 							h.cfg = &cfg
-							routed, err := h.apiKeyService.APIKeyForRoute(context.Background(), key, groupID)
-							require.NoError(t, err)
-							routed.Group.SubscriptionType = service.SubscriptionTypeSubscription
+							key.BillingSource = service.APIKeyBillingSubscription
 							now := time.Now()
 							sub := &service.UserSubscription{ID: 50, UserID: key.UserID, GroupID: 900, Group: &service.Group{ID: 900, SubscriptionType: service.SubscriptionTypeSubscription}, Status: service.SubscriptionStatusActive, StartsAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour), DailyWindowStart: &now, WeeklyWindowStart: &now, MonthlyWindowStart: &now}
 							subs = service.NewSubscriptionService(nil, smartRouteSubscriptions{sub: sub}, nil, nil, &cfg)
@@ -320,7 +318,7 @@ func TestOpenAIAmbiguous400RealRoutingAndBilling(t *testing.T) {
 						}
 						c, rec := smartRoutingContext(key, fmt.Sprintf(`{"model":"gpt-5.1","stream":%t,"input":"hello","truncation":"auto"}`, stream))
 						if outcome == "subscription_success" && placement == "single_group" {
-							sub, err := subs.GetActiveSubscription(context.Background(), key.UserID, groupID)
+							sub, err := subs.ResolveBillingSubscription(context.Background(), key)
 							require.NoError(t, err)
 							c.Set(string(middleware2.ContextKeySubscription), sub)
 						}

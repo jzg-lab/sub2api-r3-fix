@@ -105,6 +105,20 @@ func (_c *APIKeyCreate) SetRouteGroupIds(v []int64) *APIKeyCreate {
 	return _c
 }
 
+// SetBillingSource sets the "billing_source" field.
+func (_c *APIKeyCreate) SetBillingSource(v string) *APIKeyCreate {
+	_c.mutation.SetBillingSource(v)
+	return _c
+}
+
+// SetNillableBillingSource sets the "billing_source" field if the given value is not nil.
+func (_c *APIKeyCreate) SetNillableBillingSource(v *string) *APIKeyCreate {
+	if v != nil {
+		_c.SetBillingSource(*v)
+	}
+	return _c
+}
+
 // SetStatus sets the "status" field.
 func (_c *APIKeyCreate) SetStatus(v string) *APIKeyCreate {
 	_c.mutation.SetStatus(v)
@@ -541,6 +555,10 @@ func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
 		_spec.SetField(apikey.FieldRouteGroupIds, field.TypeJSON, value)
 		_node.RouteGroupIds = value
 	}
+	if value, ok := _c.mutation.BillingSource(); ok {
+		_spec.SetField(apikey.FieldBillingSource, field.TypeString, value)
+		_node.BillingSource = value
+	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)
 		_node.Status = value
@@ -806,6 +824,24 @@ func (u *APIKeyUpsert) UpdateRouteGroupIds() *APIKeyUpsert {
 // ClearRouteGroupIds clears the value of the "route_group_ids" field.
 func (u *APIKeyUpsert) ClearRouteGroupIds() *APIKeyUpsert {
 	u.SetNull(apikey.FieldRouteGroupIds)
+	return u
+}
+
+// SetBillingSource sets the "billing_source" field.
+func (u *APIKeyUpsert) SetBillingSource(v string) *APIKeyUpsert {
+	u.Set(apikey.FieldBillingSource, v)
+	return u
+}
+
+// UpdateBillingSource sets the "billing_source" field to the value that was provided on create.
+func (u *APIKeyUpsert) UpdateBillingSource() *APIKeyUpsert {
+	u.SetExcluded(apikey.FieldBillingSource)
+	return u
+}
+
+// ClearBillingSource clears the value of the "billing_source" field.
+func (u *APIKeyUpsert) ClearBillingSource() *APIKeyUpsert {
+	u.SetNull(apikey.FieldBillingSource)
 	return u
 }
 
@@ -1252,6 +1288,27 @@ func (u *APIKeyUpsertOne) UpdateRouteGroupIds() *APIKeyUpsertOne {
 func (u *APIKeyUpsertOne) ClearRouteGroupIds() *APIKeyUpsertOne {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.ClearRouteGroupIds()
+	})
+}
+
+// SetBillingSource sets the "billing_source" field.
+func (u *APIKeyUpsertOne) SetBillingSource(v string) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetBillingSource(v)
+	})
+}
+
+// UpdateBillingSource sets the "billing_source" field to the value that was provided on create.
+func (u *APIKeyUpsertOne) UpdateBillingSource() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateBillingSource()
+	})
+}
+
+// ClearBillingSource clears the value of the "billing_source" field.
+func (u *APIKeyUpsertOne) ClearBillingSource() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearBillingSource()
 	})
 }
 
@@ -1911,6 +1968,27 @@ func (u *APIKeyUpsertBulk) UpdateRouteGroupIds() *APIKeyUpsertBulk {
 func (u *APIKeyUpsertBulk) ClearRouteGroupIds() *APIKeyUpsertBulk {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.ClearRouteGroupIds()
+	})
+}
+
+// SetBillingSource sets the "billing_source" field.
+func (u *APIKeyUpsertBulk) SetBillingSource(v string) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetBillingSource(v)
+	})
+}
+
+// UpdateBillingSource sets the "billing_source" field to the value that was provided on create.
+func (u *APIKeyUpsertBulk) UpdateBillingSource() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateBillingSource()
+	})
+}
+
+// ClearBillingSource clears the value of the "billing_source" field.
+func (u *APIKeyUpsertBulk) ClearBillingSource() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearBillingSource()
 	})
 }
 

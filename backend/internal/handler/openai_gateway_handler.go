@@ -3302,9 +3302,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, cyberSessionBlockedClientMsg, nil)
 				}
 				turnBillingKey := turnBilling.begin(ctx, turnKeyLookup, turn, apiKey)
-				if turn > 1 && routeSubscriptions != nil && (h.cfg == nil || h.cfg.RunMode != config.RunModeSimple) {
-					sub, err := routeSubscriptions.ResolveBillingSubscription(ctx, turnBillingKey.User, turnBillingKey.Group)
-					if err != nil || (subscription != nil && sub == nil) {
+				if turnBillingKey == nil {
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "could not confirm the billing source and route for this key, please reconnect", nil)
+				}
+				if turn > 1 && (h.cfg == nil || h.cfg.RunMode != config.RunModeSimple) {
+					sub, err := routeSubscriptions.ResolveBillingSubscription(ctx, turnBillingKey)
+					if err != nil {
 						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "subscription allowance unavailable, please reconnect", err)
 					}
 					turnBilling.pinSubscription(turn, sub)
@@ -3407,6 +3410,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 				// 当前账号，越线即要求客户端重连重选（连接绑定单一上游账号，
 				// 无法中途换号）。本 turn 的准入与计费共用同一 pricingAt。
 				turnKey := turnBilling.begin(ctx, turnKeyLookup, turn, apiKey)
+				if turnKey == nil {
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "could not confirm the billing source and route for this key, please reconnect", nil)
+				}
 				turnCtx, turnAt := h.gatewayService.WithOpenAITurnPricingContext(withOpenAIWSTurnBillingGroup(ctx, turnKey), apiKey.GroupID)
 				if _, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(turnCtx, account); vetoed {
 					reqLog.Info("openai.websocket_turn_profit_vetoed",
@@ -3448,6 +3454,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 			},
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
 				turnSubscription := turnBilling.subscriptionForTurn(turn)
+				turnBillingKey := turnBilling.forTurn(turn, apiKey)
 				h.gatewayService.ObserveAccountAttempt(c, account, result, turnErr)
 				if turnErr != nil || (result != nil && !result.SucceededForScheduling()) {
 					wsFailureObserved.Store(true)
@@ -3490,7 +3497,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 					turnUpstreamModel = turnRequestedModel
 				}
 				turnUsageFields := turnMapping.ToUsageFields(turnRequestedModel, turnUpstreamModel)
-				h.recordCyberPolicyIfMarked(c, apiKey, account, turnSubscription, turnRequestedModel, turnErr != nil, cyberBlockBody, turnUsageFields, cyberPayloadHashFn)
+				h.recordCyberPolicyIfMarked(c, turnBillingKey, account, turnSubscription, turnRequestedModel, turnErr != nil, cyberBlockBody, turnUsageFields, cyberPayloadHashFn)
 				cyberBlockedThisConn, cyberBlockPendingAfterFailover = advanceOpenAIWSCyberBlockState(
 					cyberBlockedThisConn, cyberBlockPendingAfterFailover,
 					service.GetOpsCyberPolicy(c) != nil && !h.cyberPolicyLogOnly(c, apiKey), turnErr,
@@ -3534,7 +3541,6 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 				quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
 				sessionID := service.ExtractClientSessionID(c)
 				turnRecordPricingAt := turnPricing.currentOr(turnStart)
-				turnBillingKey := turnBilling.forTurn(turn, apiKey)
 				cyberBlocked := service.GetOpsCyberPolicy(c) != nil
 				h.submitOpenAIUsageRecordTask(ctx, result, func(taskCtx context.Context) {
 					if err := h.gatewayService.RecordUsage(taskCtx, &service.OpenAIRecordUsageInput{
