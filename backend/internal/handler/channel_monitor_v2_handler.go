@@ -131,6 +131,19 @@ func (h *ChannelMonitorV2Handler) models(c *gin.Context, admin bool) {
 	response.Success(c, result)
 }
 
+func (h *ChannelMonitorV2Handler) LiveGroups(c *gin.Context) {
+	var filter service.ChannelMonitorV2Filter
+	if !h.scopeFilter(c, &filter, false) {
+		return
+	}
+	groups, err := h.service.LiveGroups(c.Request.Context(), filter.AllowedGroupIDs)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, groups)
+}
+
 func (h *ChannelMonitorV2Handler) matrix(c *gin.Context, admin bool) {
 	filter, ok := h.parseFilter(c)
 	if !ok {
@@ -144,6 +157,7 @@ func (h *ChannelMonitorV2Handler) matrix(c *gin.Context, admin bool) {
 	if !h.scopeFilter(c, &filter, admin) {
 		return
 	}
+	filter.IncludeLive = c.Query("include_live") == "true"
 	result, err := h.service.Matrix(c.Request.Context(), filter, groupBy, admin)
 	if err != nil {
 		response.ErrorFrom(c, err)

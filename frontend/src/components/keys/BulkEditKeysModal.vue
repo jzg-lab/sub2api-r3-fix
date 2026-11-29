@@ -30,7 +30,21 @@
             :aria-label="t('keys.groupLabel')"
             searchable
             data-test="group-input"
-          />
+          >
+            <template #option="{ option, selected }">
+              <span class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                <span class="max-w-full truncate">{{ option.label }}</span>
+                <GroupChannelBadges :statuses="groupStatuses?.get(Number(option.value))" :group-platform="String(option.platform)" />
+              </span>
+              <Icon v-if="selected" name="check" size="sm" class="shrink-0 text-primary-500" />
+            </template>
+            <template #selected="{ option }">
+              <span class="flex flex-wrap items-center gap-1.5">
+                <span class="max-w-full truncate">{{ option?.label || t('keys.selectGroup') }}</span>
+                <GroupChannelBadges v-if="option" :statuses="groupStatuses?.get(Number(option.value))" :group-platform="String(option.platform)" />
+              </span>
+            </template>
+          </Select>
         </div>
 
         <div class="space-y-2">
@@ -154,6 +168,9 @@ import { useI18n } from 'vue-i18n'
 import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import Icon from '@/components/icons/Icon.vue'
+import GroupChannelBadges from './GroupChannelBadges.vue'
+import type { PlatformChannelStatus } from '@/features/channel-monitor-v2/channelLiveStatus'
 import Select from '@/components/common/Select.vue'
 import type { ApiKey, Group, UpdateApiKeyRequest } from '@/types'
 
@@ -165,6 +182,7 @@ type EditableField = LimitField | IPField | 'group_id' | 'status' | 'expires_at'
 const props = defineProps<{
   show: boolean
   selectedKeys: SelectedKey[]
+  groupStatuses?: Map<number, PlatformChannelStatus[]>
   groups: Group[]
 }>()
 const emit = defineEmits<{
@@ -206,7 +224,7 @@ const ipFields: Array<{ key: IPField; label: string }> = [
   { key: 'ip_whitelist', label: 'keys.ipWhitelist' },
   { key: 'ip_blacklist', label: 'keys.ipBlacklist' }
 ]
-const groupOptions = computed(() => props.groups.map((group) => ({ value: group.id, label: group.name })))
+const groupOptions = computed(() => props.groups.map((group) => ({ value: group.id, label: group.name, platform: group.platform })))
 const statusOptions = computed(() => [
   { value: 'active', label: t('keys.enable') },
   { value: 'inactive', label: t('keys.disable') }

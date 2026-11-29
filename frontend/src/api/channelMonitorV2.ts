@@ -100,6 +100,7 @@ export interface MonitorCoverage {
 }
 
 export interface MonitorConfig {
+  idle_probes?: Array<{ group_id: number; key_id: number; model: string; platform: string }>
   version: number
   enabled: boolean
   refresh_interval_seconds: 60 | 300
@@ -160,6 +161,13 @@ export interface MonitorMatrixBucket {
 }
 
 export interface MonitorMatrixRow {
+  live?: {
+    state: 'pending' | 'normal' | 'rechecking' | 'abnormal'
+    source: 'traffic' | 'probe'
+    checked_at: string
+    expires_at: string
+    model?: string
+  }
   output_tps?: number | null
   platform: string
   group_id?: number
@@ -247,9 +255,22 @@ export async function getSnapshot(filter: MonitorFilter, admin = false, signal?:
   const { data } = await apiClient.get<MonitorSnapshot>(`${base(admin)}/snapshot`, requestConfig(filter, signal))
   return data
 }
-export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGroupBy, admin = false, signal?: AbortSignal, options: { includeOutputTPS?: boolean; preserveModelNames?: boolean } = {}) {
+export interface GroupLiveStatus {
+  group_id: number
+  platform: string
+  state: NonNullable<MonitorMatrixRow['live']>['state']
+  expires_at?: string
+}
+
+export async function getLiveGroups(signal?: AbortSignal) {
+  const { data } = await apiClient.get<GroupLiveStatus[]>('/channel-monitor-v2/live', { signal })
+  return data
+}
+
+export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGroupBy, admin = false, signal?: AbortSignal, options: { includeLive?: boolean; includeOutputTPS?: boolean; preserveModelNames?: boolean } = {}) {
   const { data } = await apiClient.get<MonitorMatrixResponse>(`${base(admin)}/matrix`, requestConfig(filter, signal, {
     group_by: groupBy,
+    ...(options.includeLive ? { include_live: true } : {}),
     ...(options.includeOutputTPS ? { include_output_tps: true } : {}),
     ...(options.preserveModelNames ? { preserve_model_names: true } : {}),
   }))

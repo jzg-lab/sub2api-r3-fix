@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"net/http"
 	"sync"
 	"time"
 
@@ -42,11 +43,12 @@ type channelMonitorRuntimeSubscriber interface {
 }
 
 type ChannelMonitorV2Aggregator struct {
-	repo       ChannelMonitorV2Repository
-	db         *sql.DB
-	settings   channelMonitorRuntimeReader
-	instanceID string
-	stopCh     chan struct{}
+	probeGateway http.Handler
+	repo         ChannelMonitorV2Repository
+	db           *sql.DB
+	settings     channelMonitorRuntimeReader
+	instanceID   string
+	stopCh       chan struct{}
 	// kickCh wakes the loop early after a settings change (buffered 1).
 	kickCh    chan struct{}
 	startOnce sync.Once
@@ -87,6 +89,7 @@ func (s *ChannelMonitorV2Aggregator) Start() {
 	s.startOnce.Do(func() {
 		s.mu.Lock()
 		s.ctx, s.cancel = context.WithCancel(context.Background())
+		workerCtx := s.ctx
 		s.mu.Unlock()
 		if sub, ok := s.settings.(channelMonitorRuntimeSubscriber); ok && sub != nil {
 			unsub := sub.SubscribeChannelMonitorRuntime(func() {
@@ -108,6 +111,9 @@ func (s *ChannelMonitorV2Aggregator) Start() {
 			if stopped && unsub != nil {
 				unsub()
 			}
+		}
+		if store, ok := s.repo.(channelIdleProbeStore); ok && s.probeGateway != nil {
+			go s.idleProbeLoop(workerCtx, store)
 		}
 		go s.loop()
 	})

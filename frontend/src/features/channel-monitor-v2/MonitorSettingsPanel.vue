@@ -17,7 +17,7 @@
       <button
         type="button"
         class="btn btn-primary"
-        :disabled="saving || !dirty"
+        :disabled="saving || !dirty || incompleteProbe"
         @click="save"
       >
         <Icon name="check" size="sm" />
@@ -82,6 +82,33 @@
           </div>
         </div>
       </div>
+
+      <section class="card space-y-3 p-5">
+        <h3 class="text-sm font-semibold">{{ t('channelMonitorV2.settings.probesTitle') }}</h3>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('channelMonitorV2.settings.probesHint') }}</p>
+        <div v-for="probe in draft.idle_probes" :key="probe.group_id" class="flex flex-wrap items-end gap-2">
+          <strong class="text-sm">{{ groups.find(g => g.id === probe.group_id)?.name || '#' + probe.group_id }}</strong>
+          <label v-if="groups.find(g => g.id === probe.group_id)?.platform === 'composite'" class="text-xs">
+            {{ t('channelMonitorV2.settings.probePlatform') }}
+            <select v-model="probe.platform" class="input mt-1">
+              <option v-for="p in draft.platforms.filter(p => p.enabled)" :key="p.platform" :value="p.platform">{{ platformLabel(p.platform) }}</option>
+            </select>
+          </label>
+          <label class="text-xs">{{ t('channelMonitorV2.settings.probeModel') }}
+            <input v-model.trim="probe.model" class="input mt-1" maxlength="200" />
+          </label>
+          <label class="text-xs">{{ t('channelMonitorV2.settings.probeKey') }}
+            <input v-model.number="probe.key_id" class="input mt-1 w-28" type="number" min="1" />
+          </label>
+          <button type="button" class="btn btn-secondary btn-sm" @click="draft.idle_probes = draft.idle_probes?.filter(p => p !== probe)">{{ t('common.remove') }}</button>
+        </div>
+        <label class="block text-xs">{{ t('channelMonitorV2.settings.probeAdd') }}
+          <select class="input mt-1" :disabled="saving" @change="addProbe">
+            <option value="">{{ t('channelMonitorV2.settings.probeSelect') }}</option>
+            <option v-for="group in eligibleProbeGroups" :key="group.id" :value="group.id">{{ group.name }} · #{{ group.id }}</option>
+          </select>
+        </label>
+      </section>
 
       <div class="card overflow-hidden !rounded-3xl !border-0 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700">
         <div class="card-header !py-3">
@@ -307,12 +334,29 @@ const availablePlatforms = computed(() =>
   )
 )
 
+const eligibleProbeGroups = computed(() => groups.value.filter(group =>
+  group.status === 'active' &&
+  draft.value?.platforms.some(p => p.enabled && (p.platform === group.platform || group.platform === 'composite')) &&
+  (!draft.value.group_ids.length || draft.value.group_ids.includes(group.id)) &&
+  !draft.value.idle_probes?.some(p => p.group_id === group.id)
+))
+function addProbe(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const id = Number(select.value)
+  const group = eligibleProbeGroups.value.find(g => g.id === id)
+  if (draft.value && group) {
+    const platform = group.platform === 'composite' ? draft.value.platforms.find(p => p.enabled)!.platform : group.platform
+    draft.value.idle_probes = [...(draft.value.idle_probes ?? []), { group_id: id, key_id: 0, platform, model: '' }]
+  }
+  select.value = ''
+}
 function addPlatform() {
   if (!draft.value || !availablePlatforms.value.some((option) => option.value === selectedPlatform.value)) return
   draft.value.platforms.push({ platform: selectedPlatform.value, enabled: true, models: [] })
   selectedPlatform.value = ''
 }
 
+const incompleteProbe = computed(() => draft.value?.idle_probes?.some(p => !p.model.trim() || !Number.isSafeInteger(p.key_id) || p.key_id < 1))
 const dirty = computed(() => (draft.value ? JSON.stringify(draft.value) !== original.value : false))
 const namedModelCount = computed(
   () => draft.value?.platforms.filter((p) => p.enabled).reduce((sum, p) => sum + p.models.length, 0) || 0

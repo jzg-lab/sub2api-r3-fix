@@ -6,6 +6,7 @@ import type { ApiKey } from '@/types'
 import KeysView from '../KeysView.vue'
 
 const {
+  getLiveGroups,
   listKeys,
   createKey,
   updateKey,
@@ -19,6 +20,7 @@ const {
   isCurrentStep,
   nextStep,
 } = vi.hoisted(() => ({
+  getLiveGroups: vi.fn(),
   listKeys: vi.fn(),
   createKey: vi.fn(),
   updateKey: vi.fn(),
@@ -60,6 +62,8 @@ const messages: Record<string, string> = {
   'keys.providerCN': 'Chinese models',
   'keys.providerOther': 'Other',
 }
+
+vi.mock('@/api/channelMonitorV2', () => ({ getLiveGroups }))
 
 vi.mock('@/api', () => ({
   keysAPI: {
@@ -273,6 +277,7 @@ describe('user KeysView column settings', () => {
   beforeEach(() => {
     localStorage.clear()
 
+    getLiveGroups.mockReset()
     listKeys.mockReset()
     updateKey.mockReset().mockResolvedValue({})
     getPublicSettings.mockReset()
@@ -368,6 +373,49 @@ describe('user KeysView column settings', () => {
     { id: 19, name: 'Mixed', platform: 'composite' },
     { id: 20, name: '国产模型', platform: 'openai', description: 'Qwen / GLM' },
   ]
+
+  it.each(['create', 'switch'])('shows existing V2 results in the %s picker, scoped to each group and platform', async entry => {
+    getPublicSettings.mockResolvedValue({ channel_monitor_enabled: true, channel_monitor_mode: 'v2' })
+    getAvailableGroups.mockResolvedValue(providerGroups)
+    const fresh = new Date(Date.now() + 60_000).toISOString()
+    getLiveGroups.mockResolvedValue([
+      { group_id: 12, platform: 'openai', state: 'normal', expires_at: fresh },
+      { group_id: 11, platform: 'anthropic', state: 'normal', expires_at: '2020-01-01' },
+      { group_id: 19, platform: 'openai', state: 'abnormal', expires_at: fresh },
+      { group_id: 19, platform: 'gemini', state: 'rechecking', expires_at: fresh },
+    ])
+    const wrapper = await mountView(true)
+    try {
+      expect(getLiveGroups).not.toHaveBeenCalled()
+      if (entry === 'create') {
+        await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+        await wrapper.get('[data-testid="smart-routing-toggle"]').setValue(false)
+        await wrapper.get('[data-tour="key-form-group"] button').trigger('click')
+      } else {
+        await wrapper.get('button[title="keys.clickToChangeGroup"]').trigger('click')
+      }
+      await flushPromises()
+      expect(getLiveGroups).toHaveBeenCalledTimes(1)
+      expect(getLiveGroups).toHaveBeenCalledWith(expect.any(AbortSignal))
+      const options = wrapper.findAllComponents({ name: 'GroupOptionItem' })
+      const badges = (name: string) => options.find(o => o.props('name') === name)!.findAll('.badge').map(b => b.text())
+      expect(badges('GPT')).toEqual(['channelMonitorV2.cards.compactLive.normal'])
+      expect(badges('Claude')).toEqual(['channelMonitorV2.cards.compactLive.pending'])
+      expect(badges('Mixed')).toEqual([expect.stringMatching(/openai.*abnormal/i), expect.stringMatching(/gemini.*rechecking/i)])
+      expect(badges('Kimi')).toEqual([])
+      if (entry === 'switch') {
+        const button = wrapper.get('button[title="keys.clickToChangeGroup"]')
+        await button.trigger('click')
+        await button.trigger('click')
+        await flushPromises()
+        expect(getLiveGroups).toHaveBeenCalledTimes(1)
+        expect(badges('GPT')).toHaveLength(1)
+      }
+      expect(updateKey).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
 
   it('filters create/edit groups by provider and clears a hidden draft selection without saving', async () => {
     getAvailableGroups.mockResolvedValue(providerGroups)

@@ -104,3 +104,21 @@ describe('channel cards with public, redacted metrics', () => {
     expect(monitorBucketStarts({ ...coverage, requested_start: 'invalid' })).toEqual([])
   })
 })
+
+it('shows a fresh model check even with an empty history and expires it without a reload', async () => {
+  const starts = monitorBucketStarts(coverage)
+  const checked = coverage.computed_at
+  const expires = Date.parse(checked) + 20 * 60_000
+  const wrapper = mount(ChannelStatusCard, { props: {
+    row: { platform: 'openai', group_id: 7, metrics, health, buckets: [],
+      live: { state: 'normal', source: 'probe', model: 'test-model', checked_at: checked, expires_at: new Date(expires).toISOString() } },
+    starts, countdown: 60, now: Date.parse(checked),
+  } })
+  expect(wrapper.get('summary').text()).toContain('channelMonitorV2.cards.compactLive.normal')
+  expect(wrapper.get('details').text()).toContain('test-model')
+  expect(wrapper.findAll('.status-slot span').every(el => el.attributes('data-state') === 'unknown')).toBe(true)
+  await wrapper.setProps({ now: expires })
+  expect(wrapper.find('details').exists()).toBe(false)
+  expect(wrapper.text()).toContain('channelMonitorV2.cards.compactLive.pending')
+  wrapper.unmount()
+})
