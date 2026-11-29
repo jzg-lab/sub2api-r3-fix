@@ -211,8 +211,8 @@ func cleanCaptureJSON(text string, secrets []string, depth int) (string, bool) {
 			}
 		}
 		if clean != value {
-			out.WriteString(text[last:start])
-			out.WriteString(replaceCaptureJSONString(text[start:i], value, clean))
+			_, _ = out.WriteString(text[last:start])
+			_, _ = out.WriteString(replaceCaptureJSONString(text[start:i], value, clean))
 			last = i
 		}
 	}
