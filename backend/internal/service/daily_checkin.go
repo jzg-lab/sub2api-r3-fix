@@ -80,7 +80,7 @@ LEFT JOIN LATERAL (
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
 			return nil, err
@@ -120,7 +120,7 @@ func (s *RedeemService) ClaimDailyCheckin(ctx context.Context, uid int64) (*Dail
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	// Serialize overlapping claims across instances before reading the current streak.
 	if _, err = tx.User.Query().Where(user.IDEQ(uid)).ForUpdate().OnlyID(ctx); err != nil {
 		return nil, err
@@ -187,7 +187,7 @@ WHERE user_id = $1 AND day >= $2::date AND day < $2::date + interval '1 month' O
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	days := make([]CheckinDay, 0, 31)
 	for rows.Next() {
 		var d CheckinDay
