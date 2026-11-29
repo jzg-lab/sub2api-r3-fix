@@ -128,7 +128,7 @@ func TestChannelIdleProbePostgres(t *testing.T) {
 	start := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	end := start.Add(2 * time.Minute)
 	_, err = tx.ExecContext(ctx, `DELETE FROM channel_monitor_v2_metrics_1m WHERE bucket_start>=$1 AND bucket_start<$2`, start, end)
 	require.NoError(t, err)
