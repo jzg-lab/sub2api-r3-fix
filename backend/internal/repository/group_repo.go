@@ -479,7 +479,7 @@ func (r *groupRepository) ListWithFilters(ctx context.Context, params pagination
 }
 
 func (r *groupRepository) ListBindableWithFilters(ctx context.Context, params pagination.PaginationParams, platform, status, search string, isExclusive *bool) ([]service.Group, *pagination.PaginationResult, error) {
-	q := r.client.Group.Query().Where(group.PlatformNEQ(service.PlatformComposite))
+	q := r.client.Group.Query().Where(group.PlatformNotIn(service.PlatformComposite, service.SubscriptionTemplatePlatform))
 	return r.listWithFiltersQuery(ctx, q, params, platform, status, search, isExclusive)
 }
 
@@ -686,7 +686,7 @@ func groupListOrder(params pagination.PaginationParams) []func(*entsql.Selector)
 
 func (r *groupRepository) ListActive(ctx context.Context) ([]service.Group, error) {
 	groups, err := r.client.Group.Query().
-		Where(group.StatusEQ(service.StatusActive)).
+		Where(group.StatusEQ(service.StatusActive), group.PlatformNEQ(service.SubscriptionTemplatePlatform)).
 		Order(dbent.Asc(group.FieldSortOrder), dbent.Asc(group.FieldID)).
 		All(ctx)
 	if err != nil {
@@ -721,8 +721,9 @@ func (r *groupRepository) ListActiveIDs(ctx context.Context) ([]int64, error) {
 			FROM groups
 			WHERE status = $1
 			  AND deleted_at IS NULL
+			  AND platform <> $2
 			ORDER BY sort_order ASC, id ASC
-		`, service.StatusActive)
+		`, service.StatusActive, service.SubscriptionTemplatePlatform)
 		if err != nil {
 			return nil, err
 		}
@@ -743,7 +744,7 @@ func (r *groupRepository) ListActiveIDs(ctx context.Context) ([]int64, error) {
 	}
 
 	groups, err := r.client.Group.Query().
-		Where(group.StatusEQ(service.StatusActive)).
+		Where(group.StatusEQ(service.StatusActive), group.PlatformNEQ(service.SubscriptionTemplatePlatform)).
 		Select(group.FieldID).
 		Order(dbent.Asc(group.FieldSortOrder), dbent.Asc(group.FieldID)).
 		All(ctx)
@@ -791,7 +792,7 @@ func (r *groupRepository) ExistsByName(ctx context.Context, name string) (bool, 
 	return r.client.Group.Query().Where(group.NameEQ(name)).Exist(ctx)
 }
 
-// ExistsByIDs 批量检查分组是否存在（仅检查未软删除记录）。
+// ExistsByIDs checks which groups can be bound to upstream accounts.
 // 返回结构：map[groupID]exists。
 func (r *groupRepository) ExistsByIDs(ctx context.Context, ids []int64) (map[int64]bool, error) {
 	result := make(map[int64]bool, len(ids))
@@ -819,8 +820,8 @@ func (r *groupRepository) ExistsByIDs(ctx context.Context, ids []int64) (map[int
 	rows, err := r.sql.QueryContext(ctx, `
 		SELECT id
 		FROM groups
-		WHERE id = ANY($1) AND deleted_at IS NULL
-	`, pq.Array(uniqueIDs))
+		WHERE id = ANY($1) AND deleted_at IS NULL AND platform <> $2
+	`, pq.Array(uniqueIDs), service.SubscriptionTemplatePlatform)
 	if err != nil {
 		return nil, err
 	}

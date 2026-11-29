@@ -89,6 +89,8 @@ type APIKey struct {
 
 	User  *User  `json:"user,omitempty"`
 	Group *Group `json:"group,omitempty"`
+
+	BillingSource string `json:"billing_source"`
 }
 
 type Group struct {

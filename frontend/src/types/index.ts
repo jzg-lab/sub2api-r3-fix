@@ -542,11 +542,11 @@ export interface PaginationConfig {
  * 分组平台：具体平台或 composite。具体平台以平台清单（constants/platformCatalog）
  * 为准，后端新登记的平台是 KnownAccountPlatform 之外的字符串。
  */
-export type GroupPlatform = AccountPlatform | 'composite'
+export type GroupPlatform = AccountPlatform | 'composite' | 'subscription'
 
 export type VideoModelPrices = Record<string, Record<string, number>>
 
-export type SubscriptionType = 'standard' | 'subscription'
+export type SubscriptionType = 'standard' | 'subscription' | 'legacy_route'
 
 export interface OpenAIMessagesDispatchModelConfig {
   opus_mapped_model?: string
@@ -712,7 +712,7 @@ export interface CompositeModelRoute {
   group_id: number
   public_model: string
   match_type: CompositeRouteMatchType
-  target_platform: Exclude<GroupPlatform, 'composite'>
+  target_platform: AccountPlatform
   upstream_model: string
   endpoint: CompositeRouteEndpoint
   priority: number
@@ -725,7 +725,7 @@ export interface CompositeModelRoute {
 export interface CompositeModelRouteInput {
   public_model: string
   match_type: CompositeRouteMatchType
-  target_platform: Exclude<GroupPlatform, 'composite'>
+  target_platform: AccountPlatform
   upstream_model?: string
   endpoint: CompositeRouteEndpoint
   priority?: number
@@ -743,12 +743,14 @@ export interface CompositeRouteDecision {
   source: CompositeRouteSource
   group_id: number
   public_model: string
-  target_platform: Exclude<GroupPlatform, 'composite'> | ''
+  target_platform: AccountPlatform | ''
   upstream_model: string
   endpoint: CompositeRouteEndpoint
   route?: CompositeModelRoute
   reason?: string
 }
+
+export type ApiKeyBillingSource = 'balance' | 'subscription'
 
 export interface ApiKey {
   id: number
@@ -757,6 +759,7 @@ export interface ApiKey {
   name: string
   group_id: number | null
   group_ids?: number[]
+  billing_source?: ApiKeyBillingSource
   status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'
   ip_whitelist: string[]
   ip_blacklist: string[]
@@ -787,6 +790,7 @@ export interface CreateApiKeyRequest {
   name: string
   group_id?: number | null
   group_ids?: number[]
+  billing_source?: ApiKeyBillingSource
   custom_key?: string // Optional custom API Key
   ip_whitelist?: string[]
   ip_blacklist?: string[]
@@ -801,6 +805,7 @@ export interface UpdateApiKeyRequest {
   name?: string
   group_id?: number | null
   group_ids?: number[]
+  billing_source?: ApiKeyBillingSource
   status?: 'active' | 'inactive'
   ip_whitelist?: string[]
   ip_blacklist?: string[]

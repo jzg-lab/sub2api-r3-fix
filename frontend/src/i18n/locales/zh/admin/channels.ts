@@ -705,9 +705,9 @@ export default {
         groupFallback: '分组 #{id}',
         extendHint: '正整数延长，负整数缩短，最多调整 36500 天。已过期订阅从当前时间起延长，不能缩短；缩短后的到期时间必须在未来。',
         invalidDays: '请输入 -36500 到 36500 之间的非零整数天数',
-        resetWindows: '选择要重置的配额窗口',
-        resetHint: '所选窗口的用量将归零，并从今天开始重新计算。',
-        selectWindow: '请至少选择一个配额窗口',
+        resetWindows: '选择要重置的周期',
+        resetHint: '勾选周期的已用额度会归零。周、月周期从重置时刻重新起算。',
+        selectWindow: '请至少选择一个周期',
         revokeHint: '撤销后这些订阅将无法继续使用，可稍后在已撤销列表中恢复。',
         restoreHint: '恢复后将重新启用这些订阅。原有效期已结束的订阅将显示为已过期。',
         confirm: '确认执行',
@@ -780,9 +780,7 @@ export default {
       restore: '恢复',
       resetQuota: '重置配额',
       resetQuotaTitle: '重置用量配额',
-      resetQuotaConfirm: "确定要重置 '{user}' 的每日、每周和每月用量配额吗？用量将归零并从今天开始重新计算。",
       quotaResetSuccess: '配额重置成功',
-      failedToResetQuota: '重置配额失败',
       noSubscriptionsYet: '暂无订阅',
       assignFirstSubscription: '分配一个订阅以开始使用。',
       subscriptionAssigned: '订阅分配成功',
@@ -806,17 +804,17 @@ export default {
         subtitle: '订阅模式允许你按时间周期为用户分配使用额度，支持日/周/月配额限制。按照以下步骤即可完成配置。',
         showGuide: '使用指南',
         step1: {
-          title: '创建订阅分组',
-          line1: '前往「分组管理」页面，点击「创建分组」',
-          line2: '将计费类型设为「订阅」，配置日/周/月额度限制',
-          line3: '保存分组，确保状态为「正常」',
-          link: '前往分组管理'
+          title: '创建订阅额度',
+          line1: '打开「分组与订阅」，在「分组与额度」中点击「新建订阅」',
+          line2: '填写名称及日、周、月额度',
+          line3: '保存额度模板',
+          link: '前往分组与额度'
         },
         step2: {
           title: '分配订阅给用户',
           line1: '点击本页右上角「分配订阅」按钮',
           line2: '在弹窗中搜索用户邮箱并选择目标用户',
-          line3: '选择订阅分组、设置有效期天数，点击「分配」'
+          line3: '选择额度模板、设置有效期天数，点击「分配」'
         },
         step3: {
           title: '管理已有订阅'
@@ -825,11 +823,11 @@ export default {
           adjust: '调整',
           adjustDesc: '延长或缩短订阅有效期',
           resetQuota: '重置配额',
-          resetQuotaDesc: '将日/周/月用量归零，重新开始计算',
+          resetQuotaDesc: '将勾选周期的已用额度归零，可选日、周、月',
           revoke: '撤销',
           revokeDesc: '立即终止该用户的订阅，可在已撤销列表中恢复'
         },
-        tip: '提示：订阅分组下拉列表中只会显示计费类型为「订阅」且状态为「正常」的分组。如果没有可选项，请先到分组管理中创建。'
+        tip: '如果没有可选额度，请先在「分组与额度」创建一个状态为「正常」的额度模板。'
       }
     },
 

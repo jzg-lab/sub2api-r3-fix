@@ -441,7 +441,7 @@ const subscriptionGroups = ref<AdminGroup[]>([])
 
 async function loadSubscriptionGroups() {
   try {
-    const all = await adminAPI.groups.getAll()
+    const all = await adminAPI.groups.getAll('subscription')
     subscriptionGroups.value = (all || []).filter((g) => g.subscription_type === 'subscription')
   } catch (error: any) {
     console.error('Error loading groups:', error)

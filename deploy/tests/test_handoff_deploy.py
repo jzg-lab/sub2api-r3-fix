@@ -132,6 +132,24 @@ class HandoffTests(unittest.TestCase):
         self.switch.preflight = lambda: self.host.runtime("blue", {}, "active")
         self.switch.observe = lambda *_: self.host.event("observe")
 
+    def test_allowance_migration_waits_for_billing_bridge_and_idle_peer(self):
+        record = self.root / "handoff-active.json"
+        saved = {"slot": "blue", "boot_id": self.host.boots["blue"], "target": {"source": d.SUBSCRIPTION_BRIDGE_SOURCE}}
+        d.save(record, {**saved, "target": {"source": "r17.17"}})
+        with self.assertRaisesRegex(RuntimeError, "own ingress"):
+            h.require_subscription_bridge(self.host)
+        d.save(record, {**saved, "retiring": {"slot": "green"}})
+        with self.assertRaisesRegex(RuntimeError, "not finished"):
+            h.require_subscription_bridge(self.host)
+        d.save(record, saved)
+        with patch.object(self.host, "control", side_effect=lambda slot: self.host.runtime(slot, {})):
+            self.host.tcp["green"] = 1
+            with self.assertRaisesRegex(RuntimeError, "still serving"):
+                h.require_subscription_bridge(self.host)
+            self.host.tcp["green"] = 0
+            h.require_subscription_bridge(self.host)
+        self.assertEqual(self.host.c["app_container"], "blue")
+
     def test_switches_traffic_before_resuming_plugin(self):
         self.switch.execute()
         self.assertEqual(self.switch.s["phase"], "ACCEPTED")

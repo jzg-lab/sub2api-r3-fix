@@ -22,6 +22,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
+var errPlatformSubscription = infraerrors.BadRequest("PLATFORM_SUBSCRIPTION_RETIRED", "create a subscription allowance without a model platform")
+
 // Group management implementations
 func (s *adminServiceImpl) ValidateSimpleModeGroupOperation(operation AdminGroupOperation) error {
 	return ValidateSimpleModeGroupOperation(s.cfg, operation)
@@ -414,11 +416,33 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 }
 
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
+	if input.Platform == SubscriptionTemplatePlatform || (input.Platform == "" && input.SubscriptionType == SubscriptionTypeSubscription) {
+		if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+			return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "subscription templates are not supported in simple mode")
+		}
+		group := &Group{
+			Name: input.Name, Description: input.Description,
+			Platform: SubscriptionTemplatePlatform, Status: StatusActive,
+			SubscriptionType: SubscriptionTypeSubscription, IsExclusive: true, RateMultiplier: 1,
+			DailyLimitUSD: subscriptionAllowanceLimit(input.DailyLimitUSD), WeeklyLimitUSD: subscriptionAllowanceLimit(input.WeeklyLimitUSD),
+			MonthlyLimitUSD: subscriptionAllowanceLimit(input.MonthlyLimitUSD),
+		}
+		if err := validateAllowanceLimits(group.DailyLimitUSD, group.WeeklyLimitUSD, group.MonthlyLimitUSD); err != nil {
+			return nil, err
+		}
+		if err := s.groupRepo.Create(ctx, group); err != nil {
+			return nil, err
+		}
+		return group, nil
+	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && NormalizeGroupPlatform(input.Platform) == PlatformComposite {
 		return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups are not supported in simple mode")
 	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		normalizeCreateGroupInputForSimpleMode(input)
+	}
+	if input.SubscriptionType == SubscriptionTypeSubscription {
+		return nil, errPlatformSubscription
 	}
 	if input.RateMultiplier <= 0 {
 		return nil, errors.New("rate_multiplier must be > 0")
@@ -710,6 +734,14 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	return group, nil
 }
 
+// The group API maps explicit null to -1 and an omitted field to nil.
+func subscriptionAllowanceLimit(limit *float64) *float64 {
+	if limit != nil && *limit == -1 {
+		return nil
+	}
+	return limit
+}
+
 // normalizeLimit 将负数转换为 nil（表示无限制），0 保留（表示限额为零）
 func normalizeLimit(limit *float64) *float64 {
 	if limit == nil || *limit < 0 {
@@ -751,6 +783,9 @@ func (s *adminServiceImpl) validateFallbackGroup(ctx context.Context, currentGro
 		if err != nil {
 			return fmt.Errorf("fallback group not found: %w", err)
 		}
+		if fallbackGroup.IsSubscriptionTemplate() {
+			return ErrGroupNotAllowed
+		}
 
 		// 降级分组不能启用 claude_code_only，否则会造成死循环
 		if nextID == fallbackGroupID && fallbackGroup.ClaudeCodeOnly {
@@ -772,7 +807,7 @@ func (s *adminServiceImpl) validateFallbackGroupOnInvalidRequest(ctx context.Con
 	if platform != PlatformAnthropic && platform != PlatformAntigravity {
 		return fmt.Errorf("invalid request fallback only supported for anthropic or antigravity groups")
 	}
-	if subscriptionType == SubscriptionTypeSubscription {
+	if subscriptionType == SubscriptionTypeSubscription || subscriptionType == legacyRouteSubscriptionType {
 		return fmt.Errorf("subscription groups cannot set invalid request fallback")
 	}
 	if currentGroupID > 0 && currentGroupID == fallbackGroupID {
@@ -786,7 +821,7 @@ func (s *adminServiceImpl) validateFallbackGroupOnInvalidRequest(ctx context.Con
 	if fallbackGroup.Platform != PlatformAnthropic {
 		return fmt.Errorf("fallback group must be anthropic platform")
 	}
-	if fallbackGroup.SubscriptionType == SubscriptionTypeSubscription {
+	if fallbackGroup.UsesSubscriptionGroupAccess() {
 		return fmt.Errorf("fallback group cannot be subscription type")
 	}
 	if fallbackGroup.FallbackGroupIDOnInvalidRequest != nil {
@@ -803,11 +838,47 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if err := s.validateSimpleModeGroupAccess(group); err != nil {
 		return nil, err
 	}
-	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && input.Platform == PlatformComposite {
-		return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups are not supported in simple mode")
-	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+		if input.Platform == PlatformComposite || input.Platform == SubscriptionTemplatePlatform {
+			return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "this group platform is not supported in simple mode")
+		}
 		normalizeUpdateGroupInputForSimpleMode(input)
+	}
+	if input.SubscriptionType != "" && input.SubscriptionType != group.SubscriptionType && (group.UsesSubscriptionGroupAccess() || input.SubscriptionType == SubscriptionTypeSubscription) {
+		return nil, errPlatformSubscription
+	}
+	if input.Platform != "" && (input.Platform == SubscriptionTemplatePlatform) != group.IsSubscriptionTemplate() {
+		return nil, infraerrors.BadRequest("SUBSCRIPTION_TEMPLATE_PLATFORM_IMMUTABLE", "use a separate subscription template for allowances")
+	}
+	if group.IsSubscriptionTemplate() {
+		daily := subscriptionAllowanceLimit(input.DailyLimitUSD)
+		weekly := subscriptionAllowanceLimit(input.WeeklyLimitUSD)
+		monthly := subscriptionAllowanceLimit(input.MonthlyLimitUSD)
+		if err := validateAllowanceLimits(daily, weekly, monthly); err != nil {
+			return nil, err
+		}
+		if input.Name != "" {
+			group.Name = input.Name
+		}
+		if input.Description != nil {
+			group.Description = *input.Description
+		}
+		if input.Status != "" {
+			group.Status = input.Status
+		}
+		if input.DailyLimitUSD != nil {
+			group.DailyLimitUSD = daily
+		}
+		if input.WeeklyLimitUSD != nil {
+			group.WeeklyLimitUSD = weekly
+		}
+		if input.MonthlyLimitUSD != nil {
+			group.MonthlyLimitUSD = monthly
+		}
+		if err := s.groupRepo.Update(ctx, group); err != nil {
+			return nil, err
+		}
+		return group, nil
 	}
 
 	// 渠道缓存里存了 groupID → platform 的映射，改了平台要让它失效（见函数末尾）
@@ -1419,31 +1490,22 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 		if err != nil {
 			return nil, err
 		}
-		if group.Status != StatusActive {
+		if group.Status != StatusActive || group.IsSubscriptionTemplate() {
 			return nil, infraerrors.BadRequest("GROUP_NOT_ACTIVE", "target group is not active")
 		}
 		// 通用订阅可绑定公开订阅组；原套餐权益或显式授权仍控制专属组。
-		if group.IsSubscriptionType() {
-			if s.userSubRepo == nil {
-				return nil, infraerrors.InternalServer("SUBSCRIPTION_REPOSITORY_UNAVAILABLE", "subscription repository is not configured")
-			}
-			subs, err := s.userSubRepo.ListActiveByUserID(ctx, apiKey.UserID)
+		if group.UsesSubscriptionGroupAccess() {
+			// The key lookup does not preload the user's explicit group grants.
+			user, err := s.userRepo.GetByID(ctx, apiKey.UserID)
 			if err != nil {
 				return nil, err
 			}
-			groups := activeSubscriptionGroups(subs, apiKey.UserID, time.Now())
-			if len(groups) == 0 {
-				return nil, infraerrors.BadRequest("SUBSCRIPTION_REQUIRED", "an active subscription is required")
+			allowed, err := canBindAPIKeyGroup(ctx, s.userSubRepo, user, group)
+			if err != nil {
+				return nil, err
 			}
-			user := apiKey.User
-			if user == nil && !groups[group.ID] {
-				user, err = s.userRepo.GetByID(ctx, apiKey.UserID)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if !groups[group.ID] && !canBindSubscriptionGroup(user, group, groups) {
-				return nil, infraerrors.BadRequest("SUBSCRIPTION_REQUIRED", "an active subscription and group access are required")
+			if !allowed {
+				return nil, infraerrors.BadRequest("SUBSCRIPTION_REQUIRED", "this route requires a group grant or an active legacy subscription")
 			}
 		}
 
@@ -1452,7 +1514,7 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 		apiKey.Group = group
 
 		// 专属标准分组：使用事务保证「添加分组权限」与「更新 API Key」的原子性
-		if group.IsExclusive && !group.IsSubscriptionType() {
+		if group.IsExclusive && !group.UsesSubscriptionGroupAccess() {
 			opCtx := ctx
 			var tx *dbent.Tx
 			if s.entClient == nil {
@@ -1548,7 +1610,7 @@ func (s *adminServiceImpl) ReplaceUserGroup(ctx context.Context, userID, oldGrou
 	if !newGroup.IsExclusive {
 		return nil, infraerrors.BadRequest("GROUP_NOT_EXCLUSIVE", "target group is not exclusive")
 	}
-	if newGroup.IsSubscriptionType() {
+	if newGroup.UsesSubscriptionGroupAccess() {
 		return nil, infraerrors.BadRequest("GROUP_IS_SUBSCRIPTION", "subscription groups are not supported for replacement")
 	}
 

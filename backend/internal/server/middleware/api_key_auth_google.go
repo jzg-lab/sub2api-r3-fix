@@ -170,36 +170,25 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			return
 		}
 
-		if apiKey.Group != nil && subscriptionService != nil {
-			subscription, err := subscriptionService.ResolveBillingSubscription(
-				c.Request.Context(),
-				apiKey.User,
-				apiKey.Group,
-			)
-			if err != nil {
-				status := http.StatusForbidden
-				message := err.Error()
-				if errors.Is(err, service.ErrDailyLimitExceeded) || errors.Is(err, service.ErrWeeklyLimitExceeded) || errors.Is(err, service.ErrMonthlyLimitExceeded) {
-					status = http.StatusTooManyRequests
-				} else if errors.Is(err, service.ErrBillingServiceUnavailable) {
-					status = http.StatusServiceUnavailable
-					message = "Billing service temporarily unavailable"
-				}
-				abortWithGoogleError(c, status, message)
-				return
+		subscription, err := subscriptionService.ResolveBillingSubscription(c.Request.Context(), apiKey)
+		if err != nil {
+			status := http.StatusForbidden
+			message := err.Error()
+			if errors.Is(err, service.ErrDailyLimitExceeded) || errors.Is(err, service.ErrWeeklyLimitExceeded) || errors.Is(err, service.ErrMonthlyLimitExceeded) {
+				status = http.StatusTooManyRequests
+			} else if errors.Is(err, service.ErrBillingServiceUnavailable) {
+				status = http.StatusServiceUnavailable
+				message = "Billing service temporarily unavailable"
 			}
+			abortWithGoogleError(c, status, message)
+			return
+		}
 
-			if subscription != nil {
-				c.Set(string(ContextKeySubscription), subscription)
-			} else if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
-				abortWithGoogleError(c, 403, "Insufficient account balance")
-				return
-			}
-		} else {
-			if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
-				abortWithGoogleError(c, 403, "Insufficient account balance")
-				return
-			}
+		if subscription != nil {
+			c.Set(string(ContextKeySubscription), subscription)
+		} else if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+			abortWithGoogleError(c, 403, "Insufficient account balance")
+			return
 		}
 
 		c.Set(string(ContextKeyAPIKey), apiKey)

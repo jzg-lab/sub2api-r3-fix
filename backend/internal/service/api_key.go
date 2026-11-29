@@ -14,6 +14,11 @@ const (
 	StatusAPIKeyExpired        = "expired"
 )
 
+const (
+	APIKeyBillingBalance      = "balance"
+	APIKeyBillingSubscription = "subscription"
+)
+
 // Rate limit window durations
 const (
 	RateLimitWindow5h = 5 * time.Hour
@@ -34,6 +39,7 @@ type APIKey struct {
 	Name          string
 	GroupID       *int64
 	RouteGroupIDs []int64
+	BillingSource string
 	Status        string
 	IPWhitelist   []string
 	IPBlacklist   []string
@@ -63,6 +69,16 @@ type APIKey struct {
 	Window5hStart *time.Time // Start of current 5h window
 	Window1dStart *time.Time // Start of current 1d window
 	Window7dStart *time.Time // Start of current 7d window
+}
+
+func (k *APIKey) EffectiveBillingSource() string {
+	if k.BillingSource != "" {
+		return k.BillingSource
+	}
+	if k.Group != nil && k.Group.UsesSubscriptionGroupAccess() {
+		return APIKeyBillingSubscription
+	}
+	return APIKeyBillingBalance
 }
 
 func (k *APIKey) IsActive() bool {

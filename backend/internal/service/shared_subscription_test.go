@@ -52,7 +52,7 @@ func (r *sharedSubscriptionRepo) GetActiveByUserIDAndGroupID(_ context.Context, 
 	return nil, ErrSubscriptionNotFound
 }
 
-func sharedSubscriptionFixture(t *testing.T) (*SubscriptionService, *sharedSubscriptionRepo, *User, *Group) {
+func sharedSubscriptionFixture(t *testing.T) (*SubscriptionService, *sharedSubscriptionRepo, *APIKey, *Group) {
 	t.Helper()
 	now := time.Now()
 	start := now.Add(-time.Hour)
@@ -67,15 +67,16 @@ func sharedSubscriptionFixture(t *testing.T) (*SubscriptionService, *sharedSubsc
 	svc := NewSubscriptionService(nil, repo, nil, nil, nil)
 	svc.now = func() time.Time { return now }
 	t.Cleanup(svc.Stop)
-	return svc, repo, &User{ID: 7, Balance: 100}, &Group{ID: 22, RateMultiplier: 2}
+	group := &Group{ID: 22, RateMultiplier: 2}
+	return svc, repo, &APIKey{User: &User{ID: 7, Balance: 100}, Group: group, BillingSource: APIKeyBillingSubscription}, group
 }
 
 func TestSharedSubscriptionPreservesLegacyEntitlementAcrossGroups(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
+	svc, repo, key, group := sharedSubscriptionFixture(t)
 	original := repo.subs[0]
 	for _, kind := range []string{SubscriptionTypeStandard, SubscriptionTypeSubscription} {
 		group.SubscriptionType = kind
-		sub, err := svc.ResolveBillingSubscription(context.Background(), user, group)
+		sub, err := svc.ResolveBillingSubscription(context.Background(), key)
 		require.NoError(t, err)
 		require.Equal(t, original, *sub, "conversion must not reset or merge stored allowances")
 		require.Equal(t, 7.0, *sub.Group.DailyLimitUSD-sub.DailyUsageUSD)
@@ -84,7 +85,7 @@ func TestSharedSubscriptionPreservesLegacyEntitlementAcrossGroups(t *testing.T) 
 }
 
 func TestSharedSubscriptionSelectsEarliestUsableAllowance(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
+	svc, repo, key, _ := sharedSubscriptionFixture(t)
 	later := repo.subs[0]
 	later.ID, later.GroupID = 32, 12
 	copyGroup := *later.Group
@@ -92,7 +93,7 @@ func TestSharedSubscriptionSelectsEarliestUsableAllowance(t *testing.T) {
 	later.Group = &copyGroup
 	later.ExpiresAt = later.ExpiresAt.Add(time.Hour)
 	repo.subs = []UserSubscription{later, repo.subs[0]}
-	sub, err := svc.ResolveBillingSubscription(context.Background(), user, group)
+	sub, err := svc.ResolveBillingSubscription(context.Background(), key)
 	require.NoError(t, err)
 	require.Equal(t, int64(31), sub.ID)
 	for _, window := range []string{"daily", "weekly", "monthly"} {
@@ -105,41 +106,41 @@ func TestSharedSubscriptionSelectsEarliestUsableAllowance(t *testing.T) {
 		case "monthly":
 			repo.subs[1].MonthlyUsageUSD = 150
 		}
-		sub, err = svc.ResolveBillingSubscription(context.Background(), user, group)
+		sub, err = svc.ResolveBillingSubscription(context.Background(), key)
 		require.NoError(t, err)
 		require.Equal(t, later.ID, sub.ID, window)
 	}
 }
 
 func TestSharedSubscriptionDoesNotSpendWalletWhenExhausted(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
+	svc, repo, key, _ := sharedSubscriptionFixture(t)
 	repo.subs[0].DailyUsageUSD = 10
-	sub, err := svc.ResolveBillingSubscription(context.Background(), user, group)
+	sub, err := svc.ResolveBillingSubscription(context.Background(), key)
 	require.ErrorIs(t, err, ErrDailyLimitExceeded)
 	require.NotNil(t, sub, "usage lookup can still display the exhausted allowance")
-	require.Equal(t, 100.0, user.Balance)
+	require.Equal(t, 100.0, key.User.Balance)
 }
 
 func TestSharedSubscriptionSelectsAllowanceThatFitsBatchHold(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
+	svc, repo, key, _ := sharedSubscriptionFixture(t)
 	later := repo.subs[0]
 	later.ID++
 	later.ExpiresAt = later.ExpiresAt.Add(time.Hour)
 	later.DailyUsageUSD = 1
 	repo.subs = append(repo.subs, later)
-	sub, err := svc.ResolveBillingSubscriptionForCost(t.Context(), user, group, 8)
+	sub, err := svc.ResolveBillingSubscriptionForCost(t.Context(), key, 8)
 	require.NoError(t, err)
 	require.Equal(t, later.ID, sub.ID)
-	_, err = svc.ResolveBillingSubscriptionForCost(t.Context(), user, group, 10)
+	_, err = svc.ResolveBillingSubscriptionForCost(t.Context(), key, 10)
 	require.ErrorIs(t, err, ErrDailyLimitExceeded)
 }
 
 func TestSharedSubscriptionUsageDoesNotPersistWindowReset(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
+	svc, repo, key, _ := sharedSubscriptionFixture(t)
 	past := svc.now().Add(-48 * time.Hour)
 	repo.subs[0].DailyWindowStart = &past
 	repo.subs[0].DailyUsageUSD = 10
-	sub, err := svc.ResolveSubscriptionForUsage(t.Context(), user, group)
+	sub, err := svc.ResolveSubscriptionForUsage(t.Context(), key)
 	require.NoError(t, err)
 	require.Zero(t, sub.DailyUsageUSD)
 	require.Zero(t, repo.resets)
@@ -155,21 +156,21 @@ func TestSharedSubscriptionFiltersInactiveOrForeignAllowances(t *testing.T) {
 		func(s *UserSubscription, now time.Time) { s.DeletedAt = &now },
 		func(s *UserSubscription, _ time.Time) { s.UserID++ },
 	} {
-		svc, repo, user, group := sharedSubscriptionFixture(t)
+		svc, repo, key, _ := sharedSubscriptionFixture(t)
 		mutate(&repo.subs[0], svc.now())
-		sub, err := svc.ResolveBillingSubscription(t.Context(), user, group)
-		require.NoError(t, err)
+		sub, err := svc.ResolveBillingSubscription(t.Context(), key)
+		require.ErrorIs(t, err, ErrSubscriptionNotFound)
 		require.Nil(t, sub)
 	}
 }
 
 func TestSharedSubscriptionRefreshesExistingWindowBeforeSelection(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
+	svc, repo, key, _ := sharedSubscriptionFixture(t)
 	past := svc.now().Add(-48 * time.Hour)
 	repo.subs[0].DailyWindowStart = &past
 	repo.subs[0].DailyUsageUSD = 10
 	expiry, weeklyStart := repo.subs[0].ExpiresAt, *repo.subs[0].WeeklyWindowStart
-	sub, err := svc.ResolveBillingSubscription(context.Background(), user, group)
+	sub, err := svc.ResolveBillingSubscription(context.Background(), key)
 	require.NoError(t, err)
 	require.Zero(t, sub.DailyUsageUSD)
 	require.Equal(t, 1, repo.resets)
@@ -190,44 +191,48 @@ func TestSharedSubscriptionUsesPurchasedLimitsNotDestinationLimits(t *testing.T)
 }
 
 func TestSharedSubscriptionKeepsPrivateGroupPermissions(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
-	group.SubscriptionType, group.IsExclusive = SubscriptionTypeSubscription, true
-	_, err := svc.ResolveBillingSubscription(context.Background(), user, group)
+	svc, repo, key, group := sharedSubscriptionFixture(t)
+	group.SubscriptionType, group.IsExclusive = legacyRouteSubscriptionType, true
+	_, err := svc.ResolveBillingSubscription(context.Background(), key)
 	require.ErrorIs(t, err, ErrGroupNotAllowed)
-	user.AllowedGroups = []int64{group.ID}
-	_, err = svc.ResolveBillingSubscription(context.Background(), user, group)
+	key.User.AllowedGroups = []int64{group.ID}
+	_, err = svc.ResolveBillingSubscription(context.Background(), key)
 	require.NoError(t, err)
-	user.AllowedGroups = nil
-	group.ID = repo.subs[0].GroupID
-	_, err = svc.ResolveBillingSubscription(context.Background(), user, group)
+	key.User.AllowedGroups = nil
+	repo.subs[0].LegacyRouteGroupID = &group.ID
+	_, err = svc.ResolveBillingSubscription(context.Background(), key)
 	require.NoError(t, err, "existing private-group entitlement is retained")
+	key.BillingSource = APIKeyBillingBalance
+	repo.subs[0].DailyUsageUSD = *repo.subs[0].Group.DailyLimitUSD
+	sub, err := svc.ResolveBillingSubscription(t.Context(), key)
+	require.NoError(t, err)
+	require.Nil(t, sub, "legacy access does not switch a balance key to subscription billing")
+	repo.subs[0].ExpiresAt = svc.now()
+	_, err = svc.ResolveBillingSubscription(t.Context(), key)
+	require.ErrorIs(t, err, ErrGroupNotAllowed)
 }
 
-func TestSharedSubscriptionRejectsLookupFailureAndPreservesBalanceOnlyUsers(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
+func TestSharedSubscriptionRequiresAnAllowanceForSubscriptionKeys(t *testing.T) {
+	svc, repo, key, _ := sharedSubscriptionFixture(t)
 	repo.subs = nil
-	sub, err := svc.ResolveBillingSubscription(context.Background(), user, group)
-	require.NoError(t, err)
-	require.Nil(t, sub)
-	group.SubscriptionType = SubscriptionTypeSubscription
-	_, err = svc.ResolveBillingSubscription(context.Background(), user, group)
+	_, err := svc.ResolveBillingSubscription(context.Background(), key)
 	require.ErrorIs(t, err, ErrSubscriptionNotFound)
 	repo.err = errors.New("database failure")
-	_, err = svc.ResolveBillingSubscription(context.Background(), user, group)
+	_, err = svc.ResolveBillingSubscription(context.Background(), key)
 	require.ErrorIs(t, err, ErrBillingServiceUnavailable)
 }
 
 func TestSharedSubscriptionFixedChargeUsesSourceQuotaOnBalanceGroup(t *testing.T) {
-	svc, repo, user, group := sharedSubscriptionFixture(t)
+	svc, repo, key, group := sharedSubscriptionFixture(t)
 	cache := &fixedChargeCacheStub{balance: 0, sub: &SubscriptionCacheData{Status: SubscriptionStatusActive}}
 	billing := NewBillingCacheService(cache, nil, repo, nil, nil, nil, &config.Config{}, nil)
 	t.Cleanup(billing.Stop)
-	sub, err := svc.ResolveBillingSubscription(context.Background(), user, group)
+	sub, err := svc.ResolveBillingSubscription(context.Background(), key)
 	require.NoError(t, err)
-	hold, err := billing.ReserveFixedCharge(context.Background(), user, nil, group, sub, 7)
+	hold, err := billing.ReserveFixedCharge(context.Background(), key.User, nil, group, sub, 7)
 	require.NoError(t, err)
 	hold.Release()
-	_, err = billing.ReserveFixedCharge(context.Background(), user, nil, group, sub, 7.1)
+	_, err = billing.ReserveFixedCharge(context.Background(), key.User, nil, group, sub, 7.1)
 	require.ErrorIs(t, err, ErrDailyLimitExceeded)
 }
 

@@ -172,19 +172,26 @@ type UpdateProviderInstanceRequest struct {
 	RefundEnabled   *bool             `json:"refund_enabled"`
 	AllowUserRefund *bool             `json:"allow_user_refund"`
 }
+type PlanAllowance struct {
+	DailyLimitUSD   *float64 `json:"daily_limit_usd"`
+	WeeklyLimitUSD  *float64 `json:"weekly_limit_usd"`
+	MonthlyLimitUSD *float64 `json:"monthly_limit_usd"`
+}
+
 type CreatePlanRequest struct {
-	GroupID       int64    `json:"group_id"`
-	Name          string   `json:"name"`
-	Description   string   `json:"description"`
-	Price         float64  `json:"price"`
-	OriginalPrice *float64 `json:"original_price"`
-	Currency      string   `json:"currency"`
-	ValidityDays  int      `json:"validity_days"`
-	ValidityUnit  string   `json:"validity_unit"`
-	Features      string   `json:"features"`
-	ProductName   string   `json:"product_name"`
-	ForSale       bool     `json:"for_sale"`
-	SortOrder     int      `json:"sort_order"`
+	Allowance     *PlanAllowance `json:"allowance,omitempty"`
+	GroupID       int64          `json:"group_id"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	Price         float64        `json:"price"`
+	OriginalPrice *float64       `json:"original_price"`
+	Currency      string         `json:"currency"`
+	ValidityDays  int            `json:"validity_days"`
+	ValidityUnit  string         `json:"validity_unit"`
+	Features      string         `json:"features"`
+	ProductName   string         `json:"product_name"`
+	ForSale       bool           `json:"for_sale"`
+	SortOrder     int            `json:"sort_order"`
 }
 
 type UpdatePlanRequest struct {

@@ -20,7 +20,7 @@ vi.mock('@/api/admin/payment', () => ({
 vi.mock('@/api/admin', () => ({
   default: {
     groups: {
-      getAll: getGroups,
+      getAllIncludingInactive: getGroups,
     },
   },
 }))
@@ -92,6 +92,7 @@ describe('AdminPaymentPlansView', () => {
           ConfirmDialog: true,
           GroupBadge: true,
           Icon: true,
+          GroupSubscriptionNav: true,
           PlanEditDialog: true,
         },
       },

@@ -119,6 +119,7 @@ type APIKeyMutation struct {
 	name                  *string
 	route_group_ids       *[]int64
 	appendroute_group_ids []int64
+	billing_source        *string
 	status                *string
 	last_used_at          *time.Time
 	ip_whitelist          *[]string
@@ -597,6 +598,55 @@ func (m *APIKeyMutation) ResetRouteGroupIds() {
 	m.route_group_ids = nil
 	m.appendroute_group_ids = nil
 	delete(m.clearedFields, apikey.FieldRouteGroupIds)
+}
+
+// SetBillingSource sets the "billing_source" field.
+func (m *APIKeyMutation) SetBillingSource(s string) {
+	m.billing_source = &s
+}
+
+// BillingSource returns the value of the "billing_source" field in the mutation.
+func (m *APIKeyMutation) BillingSource() (r string, exists bool) {
+	v := m.billing_source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBillingSource returns the old "billing_source" field's value of the APIKey entity.
+// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APIKeyMutation) OldBillingSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBillingSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBillingSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBillingSource: %w", err)
+	}
+	return oldValue.BillingSource, nil
+}
+
+// ClearBillingSource clears the value of the "billing_source" field.
+func (m *APIKeyMutation) ClearBillingSource() {
+	m.billing_source = nil
+	m.clearedFields[apikey.FieldBillingSource] = struct{}{}
+}
+
+// BillingSourceCleared returns if the "billing_source" field was cleared in this mutation.
+func (m *APIKeyMutation) BillingSourceCleared() bool {
+	_, ok := m.clearedFields[apikey.FieldBillingSource]
+	return ok
+}
+
+// ResetBillingSource resets all changes to the "billing_source" field.
+func (m *APIKeyMutation) ResetBillingSource() {
+	m.billing_source = nil
+	delete(m.clearedFields, apikey.FieldBillingSource)
 }
 
 // SetStatus sets the "status" field.
@@ -1600,7 +1650,7 @@ func (m *APIKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *APIKeyMutation) Fields() []string {
-	fields := make([]string, 0, 24)
+	fields := make([]string, 0, 25)
 	if m.created_at != nil {
 		fields = append(fields, apikey.FieldCreatedAt)
 	}
@@ -1624,6 +1674,9 @@ func (m *APIKeyMutation) Fields() []string {
 	}
 	if m.route_group_ids != nil {
 		fields = append(fields, apikey.FieldRouteGroupIds)
+	}
+	if m.billing_source != nil {
+		fields = append(fields, apikey.FieldBillingSource)
 	}
 	if m.status != nil {
 		fields = append(fields, apikey.FieldStatus)
@@ -1697,6 +1750,8 @@ func (m *APIKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.GroupID()
 	case apikey.FieldRouteGroupIds:
 		return m.RouteGroupIds()
+	case apikey.FieldBillingSource:
+		return m.BillingSource()
 	case apikey.FieldStatus:
 		return m.Status()
 	case apikey.FieldLastUsedAt:
@@ -1754,6 +1809,8 @@ func (m *APIKeyMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldGroupID(ctx)
 	case apikey.FieldRouteGroupIds:
 		return m.OldRouteGroupIds(ctx)
+	case apikey.FieldBillingSource:
+		return m.OldBillingSource(ctx)
 	case apikey.FieldStatus:
 		return m.OldStatus(ctx)
 	case apikey.FieldLastUsedAt:
@@ -1850,6 +1907,13 @@ func (m *APIKeyMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetRouteGroupIds(v)
+		return nil
+	case apikey.FieldBillingSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBillingSource(v)
 		return nil
 	case apikey.FieldStatus:
 		v, ok := value.(string)
@@ -2101,6 +2165,9 @@ func (m *APIKeyMutation) ClearedFields() []string {
 	if m.FieldCleared(apikey.FieldRouteGroupIds) {
 		fields = append(fields, apikey.FieldRouteGroupIds)
 	}
+	if m.FieldCleared(apikey.FieldBillingSource) {
+		fields = append(fields, apikey.FieldBillingSource)
+	}
 	if m.FieldCleared(apikey.FieldLastUsedAt) {
 		fields = append(fields, apikey.FieldLastUsedAt)
 	}
@@ -2144,6 +2211,9 @@ func (m *APIKeyMutation) ClearField(name string) error {
 		return nil
 	case apikey.FieldRouteGroupIds:
 		m.ClearRouteGroupIds()
+		return nil
+	case apikey.FieldBillingSource:
+		m.ClearBillingSource()
 		return nil
 	case apikey.FieldLastUsedAt:
 		m.ClearLastUsedAt()
@@ -2197,6 +2267,9 @@ func (m *APIKeyMutation) ResetField(name string) error {
 		return nil
 	case apikey.FieldRouteGroupIds:
 		m.ResetRouteGroupIds()
+		return nil
+	case apikey.FieldBillingSource:
+		m.ResetBillingSource()
 		return nil
 	case apikey.FieldStatus:
 		m.ResetStatus()
@@ -30434,6 +30507,8 @@ type PaymentOrderMutation struct {
 	addplan_id               *int64
 	subscription_group_id    *int64
 	addsubscription_group_id *int64
+	legacy_route_group_id    *int64
+	addlegacy_route_group_id *int64
 	subscription_days        *int
 	addsubscription_days     *int
 	provider_instance_id     *string
@@ -31410,6 +31485,76 @@ func (m *PaymentOrderMutation) ResetSubscriptionGroupID() {
 	m.subscription_group_id = nil
 	m.addsubscription_group_id = nil
 	delete(m.clearedFields, paymentorder.FieldSubscriptionGroupID)
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (m *PaymentOrderMutation) SetLegacyRouteGroupID(i int64) {
+	m.legacy_route_group_id = &i
+	m.addlegacy_route_group_id = nil
+}
+
+// LegacyRouteGroupID returns the value of the "legacy_route_group_id" field in the mutation.
+func (m *PaymentOrderMutation) LegacyRouteGroupID() (r int64, exists bool) {
+	v := m.legacy_route_group_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLegacyRouteGroupID returns the old "legacy_route_group_id" field's value of the PaymentOrder entity.
+// If the PaymentOrder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PaymentOrderMutation) OldLegacyRouteGroupID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLegacyRouteGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLegacyRouteGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLegacyRouteGroupID: %w", err)
+	}
+	return oldValue.LegacyRouteGroupID, nil
+}
+
+// AddLegacyRouteGroupID adds i to the "legacy_route_group_id" field.
+func (m *PaymentOrderMutation) AddLegacyRouteGroupID(i int64) {
+	if m.addlegacy_route_group_id != nil {
+		*m.addlegacy_route_group_id += i
+	} else {
+		m.addlegacy_route_group_id = &i
+	}
+}
+
+// AddedLegacyRouteGroupID returns the value that was added to the "legacy_route_group_id" field in this mutation.
+func (m *PaymentOrderMutation) AddedLegacyRouteGroupID() (r int64, exists bool) {
+	v := m.addlegacy_route_group_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (m *PaymentOrderMutation) ClearLegacyRouteGroupID() {
+	m.legacy_route_group_id = nil
+	m.addlegacy_route_group_id = nil
+	m.clearedFields[paymentorder.FieldLegacyRouteGroupID] = struct{}{}
+}
+
+// LegacyRouteGroupIDCleared returns if the "legacy_route_group_id" field was cleared in this mutation.
+func (m *PaymentOrderMutation) LegacyRouteGroupIDCleared() bool {
+	_, ok := m.clearedFields[paymentorder.FieldLegacyRouteGroupID]
+	return ok
+}
+
+// ResetLegacyRouteGroupID resets all changes to the "legacy_route_group_id" field.
+func (m *PaymentOrderMutation) ResetLegacyRouteGroupID() {
+	m.legacy_route_group_id = nil
+	m.addlegacy_route_group_id = nil
+	delete(m.clearedFields, paymentorder.FieldLegacyRouteGroupID)
 }
 
 // SetSubscriptionDays sets the "subscription_days" field.
@@ -32488,7 +32633,7 @@ func (m *PaymentOrderMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PaymentOrderMutation) Fields() []string {
-	fields := make([]string, 0, 40)
+	fields := make([]string, 0, 41)
 	if m.user != nil {
 		fields = append(fields, paymentorder.FieldUserID)
 	}
@@ -32542,6 +32687,9 @@ func (m *PaymentOrderMutation) Fields() []string {
 	}
 	if m.subscription_group_id != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionGroupID)
+	}
+	if m.legacy_route_group_id != nil {
+		fields = append(fields, paymentorder.FieldLegacyRouteGroupID)
 	}
 	if m.subscription_days != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionDays)
@@ -32653,6 +32801,8 @@ func (m *PaymentOrderMutation) Field(name string) (ent.Value, bool) {
 		return m.PlanID()
 	case paymentorder.FieldSubscriptionGroupID:
 		return m.SubscriptionGroupID()
+	case paymentorder.FieldLegacyRouteGroupID:
+		return m.LegacyRouteGroupID()
 	case paymentorder.FieldSubscriptionDays:
 		return m.SubscriptionDays()
 	case paymentorder.FieldProviderInstanceID:
@@ -32742,6 +32892,8 @@ func (m *PaymentOrderMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldPlanID(ctx)
 	case paymentorder.FieldSubscriptionGroupID:
 		return m.OldSubscriptionGroupID(ctx)
+	case paymentorder.FieldLegacyRouteGroupID:
+		return m.OldLegacyRouteGroupID(ctx)
 	case paymentorder.FieldSubscriptionDays:
 		return m.OldSubscriptionDays(ctx)
 	case paymentorder.FieldProviderInstanceID:
@@ -32920,6 +33072,13 @@ func (m *PaymentOrderMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSubscriptionGroupID(v)
+		return nil
+	case paymentorder.FieldLegacyRouteGroupID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLegacyRouteGroupID(v)
 		return nil
 	case paymentorder.FieldSubscriptionDays:
 		v, ok := value.(int)
@@ -33101,6 +33260,9 @@ func (m *PaymentOrderMutation) AddedFields() []string {
 	if m.addsubscription_group_id != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionGroupID)
 	}
+	if m.addlegacy_route_group_id != nil {
+		fields = append(fields, paymentorder.FieldLegacyRouteGroupID)
+	}
 	if m.addsubscription_days != nil {
 		fields = append(fields, paymentorder.FieldSubscriptionDays)
 	}
@@ -33127,6 +33289,8 @@ func (m *PaymentOrderMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedPlanID()
 	case paymentorder.FieldSubscriptionGroupID:
 		return m.AddedSubscriptionGroupID()
+	case paymentorder.FieldLegacyRouteGroupID:
+		return m.AddedLegacyRouteGroupID()
 	case paymentorder.FieldSubscriptionDays:
 		return m.AddedSubscriptionDays()
 	case paymentorder.FieldRefundAmount:
@@ -33182,6 +33346,13 @@ func (m *PaymentOrderMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddSubscriptionGroupID(v)
 		return nil
+	case paymentorder.FieldLegacyRouteGroupID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddLegacyRouteGroupID(v)
+		return nil
 	case paymentorder.FieldSubscriptionDays:
 		v, ok := value.(int)
 		if !ok {
@@ -33221,6 +33392,9 @@ func (m *PaymentOrderMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(paymentorder.FieldSubscriptionGroupID) {
 		fields = append(fields, paymentorder.FieldSubscriptionGroupID)
+	}
+	if m.FieldCleared(paymentorder.FieldLegacyRouteGroupID) {
+		fields = append(fields, paymentorder.FieldLegacyRouteGroupID)
 	}
 	if m.FieldCleared(paymentorder.FieldSubscriptionDays) {
 		fields = append(fields, paymentorder.FieldSubscriptionDays)
@@ -33295,6 +33469,9 @@ func (m *PaymentOrderMutation) ClearField(name string) error {
 		return nil
 	case paymentorder.FieldSubscriptionGroupID:
 		m.ClearSubscriptionGroupID()
+		return nil
+	case paymentorder.FieldLegacyRouteGroupID:
+		m.ClearLegacyRouteGroupID()
 		return nil
 	case paymentorder.FieldSubscriptionDays:
 		m.ClearSubscriptionDays()
@@ -33399,6 +33576,9 @@ func (m *PaymentOrderMutation) ResetField(name string) error {
 		return nil
 	case paymentorder.FieldSubscriptionGroupID:
 		m.ResetSubscriptionGroupID()
+		return nil
+	case paymentorder.FieldLegacyRouteGroupID:
+		m.ResetLegacyRouteGroupID()
 		return nil
 	case paymentorder.FieldSubscriptionDays:
 		m.ResetSubscriptionDays()
@@ -56147,39 +56327,41 @@ func (m *UserPlatformQuotaMutation) ResetEdge(name string) error {
 // UserSubscriptionMutation represents an operation that mutates the UserSubscription nodes in the graph.
 type UserSubscriptionMutation struct {
 	config
-	op                      Op
-	typ                     string
-	id                      *int64
-	created_at              *time.Time
-	updated_at              *time.Time
-	deleted_at              *time.Time
-	starts_at               *time.Time
-	expires_at              *time.Time
-	status                  *string
-	daily_window_start      *time.Time
-	weekly_window_start     *time.Time
-	monthly_window_start    *time.Time
-	daily_usage_usd         *float64
-	adddaily_usage_usd      *float64
-	weekly_usage_usd        *float64
-	addweekly_usage_usd     *float64
-	monthly_usage_usd       *float64
-	addmonthly_usage_usd    *float64
-	assigned_at             *time.Time
-	notes                   *string
-	clearedFields           map[string]struct{}
-	user                    *int64
-	cleareduser             bool
-	group                   *int64
-	clearedgroup            bool
-	assigned_by_user        *int64
-	clearedassigned_by_user bool
-	usage_logs              map[int64]struct{}
-	removedusage_logs       map[int64]struct{}
-	clearedusage_logs       bool
-	done                    bool
-	oldValue                func(context.Context) (*UserSubscription, error)
-	predicates              []predicate.UserSubscription
+	op                       Op
+	typ                      string
+	id                       *int64
+	created_at               *time.Time
+	updated_at               *time.Time
+	deleted_at               *time.Time
+	legacy_route_group_id    *int64
+	addlegacy_route_group_id *int64
+	starts_at                *time.Time
+	expires_at               *time.Time
+	status                   *string
+	daily_window_start       *time.Time
+	weekly_window_start      *time.Time
+	monthly_window_start     *time.Time
+	daily_usage_usd          *float64
+	adddaily_usage_usd       *float64
+	weekly_usage_usd         *float64
+	addweekly_usage_usd      *float64
+	monthly_usage_usd        *float64
+	addmonthly_usage_usd     *float64
+	assigned_at              *time.Time
+	notes                    *string
+	clearedFields            map[string]struct{}
+	user                     *int64
+	cleareduser              bool
+	group                    *int64
+	clearedgroup             bool
+	assigned_by_user         *int64
+	clearedassigned_by_user  bool
+	usage_logs               map[int64]struct{}
+	removedusage_logs        map[int64]struct{}
+	clearedusage_logs        bool
+	done                     bool
+	oldValue                 func(context.Context) (*UserSubscription, error)
+	predicates               []predicate.UserSubscription
 }
 
 var _ ent.Mutation = (*UserSubscriptionMutation)(nil)
@@ -56471,6 +56653,76 @@ func (m *UserSubscriptionMutation) OldGroupID(ctx context.Context) (v int64, err
 // ResetGroupID resets all changes to the "group_id" field.
 func (m *UserSubscriptionMutation) ResetGroupID() {
 	m.group = nil
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (m *UserSubscriptionMutation) SetLegacyRouteGroupID(i int64) {
+	m.legacy_route_group_id = &i
+	m.addlegacy_route_group_id = nil
+}
+
+// LegacyRouteGroupID returns the value of the "legacy_route_group_id" field in the mutation.
+func (m *UserSubscriptionMutation) LegacyRouteGroupID() (r int64, exists bool) {
+	v := m.legacy_route_group_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLegacyRouteGroupID returns the old "legacy_route_group_id" field's value of the UserSubscription entity.
+// If the UserSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserSubscriptionMutation) OldLegacyRouteGroupID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLegacyRouteGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLegacyRouteGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLegacyRouteGroupID: %w", err)
+	}
+	return oldValue.LegacyRouteGroupID, nil
+}
+
+// AddLegacyRouteGroupID adds i to the "legacy_route_group_id" field.
+func (m *UserSubscriptionMutation) AddLegacyRouteGroupID(i int64) {
+	if m.addlegacy_route_group_id != nil {
+		*m.addlegacy_route_group_id += i
+	} else {
+		m.addlegacy_route_group_id = &i
+	}
+}
+
+// AddedLegacyRouteGroupID returns the value that was added to the "legacy_route_group_id" field in this mutation.
+func (m *UserSubscriptionMutation) AddedLegacyRouteGroupID() (r int64, exists bool) {
+	v := m.addlegacy_route_group_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (m *UserSubscriptionMutation) ClearLegacyRouteGroupID() {
+	m.legacy_route_group_id = nil
+	m.addlegacy_route_group_id = nil
+	m.clearedFields[usersubscription.FieldLegacyRouteGroupID] = struct{}{}
+}
+
+// LegacyRouteGroupIDCleared returns if the "legacy_route_group_id" field was cleared in this mutation.
+func (m *UserSubscriptionMutation) LegacyRouteGroupIDCleared() bool {
+	_, ok := m.clearedFields[usersubscription.FieldLegacyRouteGroupID]
+	return ok
+}
+
+// ResetLegacyRouteGroupID resets all changes to the "legacy_route_group_id" field.
+func (m *UserSubscriptionMutation) ResetLegacyRouteGroupID() {
+	m.legacy_route_group_id = nil
+	m.addlegacy_route_group_id = nil
+	delete(m.clearedFields, usersubscription.FieldLegacyRouteGroupID)
 }
 
 // SetStartsAt sets the "starts_at" field.
@@ -57212,7 +57464,7 @@ func (m *UserSubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserSubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.created_at != nil {
 		fields = append(fields, usersubscription.FieldCreatedAt)
 	}
@@ -57227,6 +57479,9 @@ func (m *UserSubscriptionMutation) Fields() []string {
 	}
 	if m.group != nil {
 		fields = append(fields, usersubscription.FieldGroupID)
+	}
+	if m.legacy_route_group_id != nil {
+		fields = append(fields, usersubscription.FieldLegacyRouteGroupID)
 	}
 	if m.starts_at != nil {
 		fields = append(fields, usersubscription.FieldStartsAt)
@@ -57282,6 +57537,8 @@ func (m *UserSubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.UserID()
 	case usersubscription.FieldGroupID:
 		return m.GroupID()
+	case usersubscription.FieldLegacyRouteGroupID:
+		return m.LegacyRouteGroupID()
 	case usersubscription.FieldStartsAt:
 		return m.StartsAt()
 	case usersubscription.FieldExpiresAt:
@@ -57325,6 +57582,8 @@ func (m *UserSubscriptionMutation) OldField(ctx context.Context, name string) (e
 		return m.OldUserID(ctx)
 	case usersubscription.FieldGroupID:
 		return m.OldGroupID(ctx)
+	case usersubscription.FieldLegacyRouteGroupID:
+		return m.OldLegacyRouteGroupID(ctx)
 	case usersubscription.FieldStartsAt:
 		return m.OldStartsAt(ctx)
 	case usersubscription.FieldExpiresAt:
@@ -57392,6 +57651,13 @@ func (m *UserSubscriptionMutation) SetField(name string, value ent.Value) error 
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetGroupID(v)
+		return nil
+	case usersubscription.FieldLegacyRouteGroupID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLegacyRouteGroupID(v)
 		return nil
 	case usersubscription.FieldStartsAt:
 		v, ok := value.(time.Time)
@@ -57485,6 +57751,9 @@ func (m *UserSubscriptionMutation) SetField(name string, value ent.Value) error 
 // this mutation.
 func (m *UserSubscriptionMutation) AddedFields() []string {
 	var fields []string
+	if m.addlegacy_route_group_id != nil {
+		fields = append(fields, usersubscription.FieldLegacyRouteGroupID)
+	}
 	if m.adddaily_usage_usd != nil {
 		fields = append(fields, usersubscription.FieldDailyUsageUsd)
 	}
@@ -57502,6 +57771,8 @@ func (m *UserSubscriptionMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *UserSubscriptionMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
+	case usersubscription.FieldLegacyRouteGroupID:
+		return m.AddedLegacyRouteGroupID()
 	case usersubscription.FieldDailyUsageUsd:
 		return m.AddedDailyUsageUsd()
 	case usersubscription.FieldWeeklyUsageUsd:
@@ -57517,6 +57788,13 @@ func (m *UserSubscriptionMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *UserSubscriptionMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case usersubscription.FieldLegacyRouteGroupID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddLegacyRouteGroupID(v)
+		return nil
 	case usersubscription.FieldDailyUsageUsd:
 		v, ok := value.(float64)
 		if !ok {
@@ -57549,6 +57827,9 @@ func (m *UserSubscriptionMutation) ClearedFields() []string {
 	if m.FieldCleared(usersubscription.FieldDeletedAt) {
 		fields = append(fields, usersubscription.FieldDeletedAt)
 	}
+	if m.FieldCleared(usersubscription.FieldLegacyRouteGroupID) {
+		fields = append(fields, usersubscription.FieldLegacyRouteGroupID)
+	}
 	if m.FieldCleared(usersubscription.FieldDailyWindowStart) {
 		fields = append(fields, usersubscription.FieldDailyWindowStart)
 	}
@@ -57580,6 +57861,9 @@ func (m *UserSubscriptionMutation) ClearField(name string) error {
 	switch name {
 	case usersubscription.FieldDeletedAt:
 		m.ClearDeletedAt()
+		return nil
+	case usersubscription.FieldLegacyRouteGroupID:
+		m.ClearLegacyRouteGroupID()
 		return nil
 	case usersubscription.FieldDailyWindowStart:
 		m.ClearDailyWindowStart()
@@ -57618,6 +57902,9 @@ func (m *UserSubscriptionMutation) ResetField(name string) error {
 		return nil
 	case usersubscription.FieldGroupID:
 		m.ResetGroupID()
+		return nil
+	case usersubscription.FieldLegacyRouteGroupID:
+		m.ResetLegacyRouteGroupID()
 		return nil
 	case usersubscription.FieldStartsAt:
 		m.ResetStartsAt()

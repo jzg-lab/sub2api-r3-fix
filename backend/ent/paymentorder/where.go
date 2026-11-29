@@ -145,6 +145,11 @@ func SubscriptionGroupID(v int64) predicate.PaymentOrder {
 	return predicate.PaymentOrder(sql.FieldEQ(FieldSubscriptionGroupID, v))
 }
 
+// LegacyRouteGroupID applies equality check predicate on the "legacy_route_group_id" field. It's identical to LegacyRouteGroupIDEQ.
+func LegacyRouteGroupID(v int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldEQ(FieldLegacyRouteGroupID, v))
+}
+
 // SubscriptionDays applies equality check predicate on the "subscription_days" field. It's identical to SubscriptionDaysEQ.
 func SubscriptionDays(v int) predicate.PaymentOrder {
 	return predicate.PaymentOrder(sql.FieldEQ(FieldSubscriptionDays, v))
@@ -1283,6 +1288,56 @@ func SubscriptionGroupIDIsNil() predicate.PaymentOrder {
 // SubscriptionGroupIDNotNil applies the NotNil predicate on the "subscription_group_id" field.
 func SubscriptionGroupIDNotNil() predicate.PaymentOrder {
 	return predicate.PaymentOrder(sql.FieldNotNull(FieldSubscriptionGroupID))
+}
+
+// LegacyRouteGroupIDEQ applies the EQ predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDEQ(v int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldEQ(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDNEQ applies the NEQ predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDNEQ(v int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldNEQ(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDIn applies the In predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDIn(vs ...int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldIn(FieldLegacyRouteGroupID, vs...))
+}
+
+// LegacyRouteGroupIDNotIn applies the NotIn predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDNotIn(vs ...int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldNotIn(FieldLegacyRouteGroupID, vs...))
+}
+
+// LegacyRouteGroupIDGT applies the GT predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDGT(v int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldGT(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDGTE applies the GTE predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDGTE(v int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldGTE(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDLT applies the LT predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDLT(v int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldLT(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDLTE applies the LTE predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDLTE(v int64) predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldLTE(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDIsNil applies the IsNil predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDIsNil() predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldIsNull(FieldLegacyRouteGroupID))
+}
+
+// LegacyRouteGroupIDNotNil applies the NotNil predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDNotNil() predicate.PaymentOrder {
+	return predicate.PaymentOrder(sql.FieldNotNull(FieldLegacyRouteGroupID))
 }
 
 // SubscriptionDaysEQ applies the EQ predicate on the "subscription_days" field.

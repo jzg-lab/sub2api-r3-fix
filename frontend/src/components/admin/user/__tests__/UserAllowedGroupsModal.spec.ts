@@ -4,21 +4,21 @@ import type { AdminUser } from '@/types'
 import UserAllowedGroupsModal from '../UserAllowedGroupsModal.vue'
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn() }))
-vi.mock('@/api/admin', () => ({ adminAPI: { groups: { list: mocks.list }, users: { update: mocks.update } } }))
+vi.mock('@/api/admin', () => ({ adminAPI: { groups: { getAll: mocks.list }, users: { update: mocks.update } } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
-const response = { items: [{ id: 7, name: 'Exclusive', platform: 'openai', is_exclusive: true, subscription_type: 'standard', status: 'active', rate_multiplier: 1 }] }
+const response = [{ id: 7, name: 'Exclusive', platform: 'openai', is_exclusive: true, subscription_type: 'standard', status: 'active', rate_multiplier: 1 }]
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   mocks.list.mockResolvedValue(response)
   mocks.update.mockResolvedValue(undefined)
 })
-async function openDialog() {
+async function openDialog(grants = [7]) {
   const wrapper = mount(UserAllowedGroupsModal, {
-    props: { show: false, user: { id: 1, email: 'user@example.com', allowed_groups: [7], group_rates: { 7: 0.5 } } as AdminUser },
+    props: { show: false, user: { id: 1, email: 'user@example.com', allowed_groups: grants, group_rates: { 7: 0.5 } } as AdminUser },
     global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, PlatformIcon: true } }
   })
   await wrapper.setProps({ show: true })
@@ -58,6 +58,15 @@ describe('UserAllowedGroupsModal load readiness', () => {
     await flushPromises()
     expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeDefined()
     expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it('keeps the editable legacy route and grants absent from the list', async () => {
+    mocks.list.mockResolvedValueOnce([{ ...response[0], subscription_type: 'legacy_route' }])
+    const wrapper = await openDialog([7, 11])
+    await flushPromises()
+    expect(wrapper.text()).toContain('Exclusive')
+    await wrapper.get('button.btn-primary').trigger('click')
+    expect(mocks.update).toHaveBeenCalledWith(1, { allowed_groups: [7, 11], restrict_public_groups: false, group_rates: { 7: 0.5 } })
   })
 
   it('preserves existing grants and rates on a successful save', async () => {

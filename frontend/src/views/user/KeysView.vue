@@ -174,6 +174,7 @@
                   :name="row.group.name"
                   :platform="row.group.platform"
                   :subscription-type="row.group.subscription_type"
+                  :always-show-rate="true"
                   :rate-multiplier="row.group.rate_multiplier"
                   :user-rate-multiplier="userGroupRates[row.group.id]"
                   :peak-rate-enabled="row.group.peak_rate_enabled"
@@ -199,6 +200,9 @@
                   />
                 </svg>
               </button>
+              <span v-if="row.group" class="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                {{ t(billingSourceForKey(row) === 'subscription' ? 'keys.billingSubscription' : 'keys.billingBalance') }}
+              </span>
             </div>
           </template>
 
@@ -617,6 +621,15 @@
             </Select>
             <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('keys.routeLimit') }} · {{ formData.group_ids.length }}/10</p>
           </div>
+        </div>
+
+        <div>
+          <label for="api-key-billing-source" class="input-label">{{ t('keys.billingSource') }}</label>
+          <select id="api-key-billing-source" v-model="formData.billing_source" class="input">
+            <option value="balance">{{ t('keys.billingBalance') }}</option>
+            <option value="subscription">{{ t('keys.billingSubscription') }}</option>
+          </select>
+          <p class="input-hint">{{ t('keys.billingSourceHint') }}</p>
         </div>
 
         <!-- Custom Key Section (only for create) -->
@@ -1273,7 +1286,7 @@ import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 	import EndpointPopover from '@/components/keys/EndpointPopover.vue'
 	import GroupBadge from '@/components/common/GroupBadge.vue'
 	import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
-	import type { ApiKey, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'
+	import type { ApiKey, ApiKeyBillingSource, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
@@ -1483,6 +1496,7 @@ const setGroupButtonRef = (keyId: number, el: Element | ComponentPublicInstance 
 
 const formData = ref({
   name: '',
+  billing_source: 'balance' as ApiKeyBillingSource,
   group_id: null as number | null,
   group_ids: [] as number[],
   smart_routing: true,
@@ -1770,6 +1784,9 @@ const handleSort = (key: string, order: 'asc' | 'desc') => {
   loadApiKeys()
 }
 
+const billingSourceForKey = (key: ApiKey): ApiKeyBillingSource =>
+  key.billing_source ?? ((key.group?.subscription_type === 'subscription' || key.group?.subscription_type === 'legacy_route') ? 'subscription' : 'balance')
+
 const editKey = (key: ApiKey) => {
   formProvider.value = null
   selectedKey.value = key
@@ -1777,6 +1794,7 @@ const editKey = (key: ApiKey) => {
   const hasExpiration = !!key.expires_at
   formData.value = {
     name: key.name,
+    billing_source: billingSourceForKey(key),
     group_id: key.group_id,
     group_ids: [...(key.group_ids ?? (key.group_id ? [key.group_id] : []))],
     smart_routing: (key.group_ids?.length ?? 0) > 1,
@@ -1940,6 +1958,7 @@ const handleSubmit = async () => {
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
         name: formData.value.name,
+        billing_source: formData.value.billing_source,
         group_id: formData.value.group_id,
         group_ids: formData.value.smart_routing ? formData.value.group_ids : [formData.value.group_id],
         ip_whitelist: ipWhitelist,
@@ -1966,7 +1985,8 @@ const handleSubmit = async () => {
         quota,
         expiresInDays,
         rateLimitData,
-        formData.value.smart_routing ? formData.value.group_ids : undefined
+        formData.value.smart_routing ? formData.value.group_ids : undefined,
+        formData.value.billing_source
       )
       appStore.showSuccess(t('keys.keyCreatedSuccess'))
       // Only advance tour if active, on submit step, and creation succeeded
@@ -2012,6 +2032,7 @@ const closeModals = () => {
   selectedKey.value = null
   formData.value = {
     name: '',
+    billing_source: 'balance',
     group_id: null,
     group_ids: [],
     smart_routing: true,

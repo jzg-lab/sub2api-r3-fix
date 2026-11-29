@@ -1,7 +1,7 @@
 <template>
   <BaseDialog
     :show="show"
-    :title="t(`admin.subscriptions.bulk.${currentAction}`)"
+    :title="singleReset ? t('admin.subscriptions.resetQuotaTitle') : t(`admin.subscriptions.bulk.${currentAction}`)"
     width="normal"
     :close-on-escape="canClose"
     :show-close-button="canClose"
@@ -9,7 +9,7 @@
   >
     <form id="bulk-subscription-action-form" class="space-y-4" novalidate @submit.prevent="submit">
       <div>
-        <p class="mb-2 text-sm font-medium text-gray-900 dark:text-gray-100">
+        <p v-if="!singleReset" class="mb-2 text-sm font-medium text-gray-900 dark:text-gray-100">
           {{ t('admin.subscriptions.bulk.confirmTargets', { count: targets.length }) }}
         </p>
         <ul class="max-h-48 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 dark:divide-dark-700 dark:border-dark-600">
@@ -126,6 +126,7 @@ import { completeBulkSubscriptionOperation, prepareBulkSubscriptionOperation, ty
 const props = defineProps<{
   show: boolean
   action: SubscriptionBulkAction
+  singleReset?: boolean
   subscriptions: UserSubscription[]
 }>()
 
@@ -137,7 +138,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const quotaWindows = ['daily', 'weekly', 'monthly'] as const
 const days = ref<number | string>(30)
-const windows = reactive({ daily: true, weekly: true, monthly: true })
+const windows = reactive({ daily: !props.singleReset, weekly: !props.singleReset, monthly: !props.singleReset })
 const submitting = ref(false)
 const requestError = ref('')
 const result = shallowRef<SubscriptionBulkActionResult | null>(null)

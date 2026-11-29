@@ -556,6 +556,7 @@ func (h *GroupHandler) GetAll(c *gin.Context) {
 	}
 	platform := c.Query("platform")
 	includeInactive := c.Query("include_inactive") == "true"
+	includeAllowances := platform == service.SubscriptionTemplatePlatform
 
 	var groups []service.Group
 	var err error
@@ -585,7 +586,11 @@ func (h *GroupHandler) GetAll(c *gin.Context) {
 	}
 	outGroups := make([]dto.AdminGroup, 0, len(groups))
 	for i := range groups {
-		outGroups = append(outGroups, *dto.GroupFromServiceAdmin(&groups[i]))
+		g := &groups[i]
+		if (!includeAllowances && g.IsSubscriptionTemplate()) || (platform != "" && g.Platform != platform) {
+			continue
+		}
+		outGroups = append(outGroups, *dto.GroupFromServiceAdmin(g))
 	}
 	response.Success(c, outGroups)
 }

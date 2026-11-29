@@ -872,6 +872,19 @@ func (s *GroupRepoSuite) TestListActive() {
 		Status:           service.StatusDisabled,
 		SubscriptionType: service.SubscriptionTypeStandard,
 	}))
+	template := &service.Group{
+		Name: "allowance-template", Platform: service.SubscriptionTemplatePlatform,
+		RateMultiplier: 1, Status: service.StatusActive, IsExclusive: true,
+		SubscriptionType: service.SubscriptionTypeSubscription,
+	}
+	s.Require().NoError(s.repo.Create(s.ctx, template))
+	templates, err := s.repo.ListActiveByPlatform(s.ctx, service.SubscriptionTemplatePlatform)
+	s.Require().NoError(err)
+	s.Require().Len(templates, 1)
+	s.Require().Equal(template.ID, templates[0].ID)
+	ids, err := s.repo.ListActiveIDs(s.ctx)
+	s.Require().NoError(err)
+	s.Require().NotContains(ids, template.ID)
 
 	groups, err := s.repo.ListActive(s.ctx)
 	s.Require().NoError(err, "ListActive")

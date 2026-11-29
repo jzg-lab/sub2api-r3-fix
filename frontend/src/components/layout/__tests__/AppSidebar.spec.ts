@@ -69,8 +69,9 @@ describe('AppSidebar subscription feature flag', () => {
     expect(componentSource).toMatch(/path: '\/subscriptions'[^\n]*featureFlag: flagSubscription/)
   })
 
-  it('also hides the admin Subscription Management entry on recharge-only sites', () => {
-    expect(componentSource).toMatch(/path: '\/admin\/subscriptions'[^\n]*featureFlag: flagSubscription/)
+  it('places group and subscription management together outside the orders menu', () => {
+    expect(componentSource).toContain("path: '/admin/groups', label: t('nav.groupsAndSubscriptions')")
+    expect(componentSource).not.toContain('/admin/orders/plans')
   })
 
   it('derives the purchase entry label from the site billing mode', () => {
