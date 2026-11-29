@@ -77,7 +77,7 @@ func (r *channelMonitorV2Repository) UpdateConfig(ctx context.Context, cfg servi
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var version int
 	err = tx.QueryRowContext(ctx, `
     UPDATE channel_monitor_v2_config
