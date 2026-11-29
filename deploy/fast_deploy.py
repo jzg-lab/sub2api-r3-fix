@@ -18,7 +18,7 @@ import time
 from urllib.parse import urlsplit
 
 
-SUBSCRIPTION_BRIDGE_SOURCE = "6adda8027f0710ff6546aa3a1438a0daf95affbb"
+SUBSCRIPTION_BRIDGE_SOURCE = "766ab2775a3d8d58c6cb361f646b86136e490121"
 ALLOWANCE_MIGRATION = "backend/migrations/287_migrate_platform_subscription_allowances.sql"
 
 ERROR_LOG = None
