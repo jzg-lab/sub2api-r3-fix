@@ -60,7 +60,7 @@ FROM total LEFT JOIN user_daily_mystery_boxes b ON b.user_id=$1 AND b.day=$2::da
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
 			return nil, err
@@ -79,7 +79,7 @@ func (s *RedeemService) OpenDailyGiftBox(ctx context.Context, uid int64, day str
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.User.Query().Where(user.IDEQ(uid)).ForUpdate().OnlyID(ctx); err != nil {
 		return nil, err
 	}
@@ -115,7 +115,9 @@ FROM credited c WHERE u.id=c.user_id RETURNING c.reward`, uid, day, state.rechar
 	}
 	var reward float64
 	err = entsql.ScanOne(rows, &reward)
-	rows.Close()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return nil, err
 	}
