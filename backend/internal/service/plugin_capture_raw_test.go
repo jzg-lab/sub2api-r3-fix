@@ -15,7 +15,8 @@ func TestRawAttemptRedactsRequestResponseAndModelBeforeQueue(t *testing.T) {
 	manager.captureRuntime.Store(runtime)
 	ctx, finish := manager.beginCapture(context.Background(), nil, &Account{ID: 3, Platform: PlatformOpenAI})
 	defer finish(false)
-	s := ctx.Value(captureContextKey{}).(*captureSession)
+	s, ok := ctx.Value(captureContextKey{}).(*captureSession)
+	require.True(t, ok)
 	s.groupID, s.requestedModel = 42, "CiYuan.Fast/demo"
 	s.clientSecrets = captureHeaderSecrets(http.Header{"X-Api-Key": {"example-customer-needle"}})
 	keys := captureHeaderSecrets(http.Header{"Authorization": {"Bearer example-provider-needle"}})
