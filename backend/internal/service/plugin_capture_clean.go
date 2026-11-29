@@ -67,7 +67,7 @@ func cleanCaptureEscapedURL(text string, secrets []string) string {
 	decoded.Grow(len(text))
 	for i := 0; i < len(text); {
 		b, width := captureURLByte(text[i:])
-		decoded.WriteByte(b)
+		_ = decoded.WriteByte(b)
 		i += width
 	}
 	view := decoded.String()
@@ -86,8 +86,8 @@ func cleanCaptureEscapedURL(text string, secrets []string) string {
 			i++
 			continue
 		}
-		out.WriteString(text[last:raw])
-		out.WriteString(captureRedaction)
+		_, _ = out.WriteString(text[last:raw])
+		_, _ = out.WriteString(captureRedaction)
 		for range width {
 			_, n := captureURLByte(text[raw:])
 			raw += n
@@ -98,7 +98,7 @@ func cleanCaptureEscapedURL(text string, secrets []string) string {
 	if last == 0 {
 		return text
 	}
-	out.WriteString(text[last:])
+	_, _ = out.WriteString(text[last:])
 	return out.String()
 }
 
@@ -211,15 +211,15 @@ func cleanCaptureJSON(text string, secrets []string, depth int) (string, bool) {
 			}
 		}
 		if clean != value {
-			out.WriteString(text[last:start])
-			out.WriteString(replaceCaptureJSONString(text[start:i], value, clean))
+			_, _ = out.WriteString(text[last:start])
+			_, _ = out.WriteString(replaceCaptureJSONString(text[start:i], value, clean))
 			last = i
 		}
 	}
 	if last == 0 {
 		return text, true
 	}
-	out.WriteString(text[last:])
+	_, _ = out.WriteString(text[last:])
 	return out.String(), true
 }
 

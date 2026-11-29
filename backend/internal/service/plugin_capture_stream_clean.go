@@ -100,15 +100,15 @@ func cleanCaptureStream(response []byte, frames []string, transport string, secr
 			clean = current[l.part]
 		}
 		if v != clean {
-			out.WriteString(text[last:l.start])
-			out.WriteString(clean)
+			_, _ = out.WriteString(text[last:l.start])
+			_, _ = out.WriteString(clean)
 			last = l.end
 		}
 	}
 	if last == 0 {
 		return text, true
 	}
-	out.WriteString(text[last:])
+	_, _ = out.WriteString(text[last:])
 	return out.String(), true
 }
 
@@ -181,7 +181,7 @@ func cleanCaptureFrames(frames []string, secrets []string) ([]string, bool) {
 	for _, group := range groups {
 		var joined strings.Builder
 		for _, f := range group {
-			joined.WriteString(f.value)
+			_, _ = joined.WriteString(f.value)
 		}
 		before := joined.String()
 		clean := cleanCaptureText(before, secrets)
@@ -233,11 +233,11 @@ func cleanCaptureFrames(frames []string, secrets []string) ([]string, bool) {
 				if p.start < last || p.end > len(v) {
 					return nil, false
 				}
-				b.WriteString(v[last:p.start])
-				b.WriteString(p.encoded)
+				_, _ = b.WriteString(v[last:p.start])
+				_, _ = b.WriteString(p.encoded)
 				last = p.end
 			}
-			b.WriteString(v[last:])
+			_, _ = b.WriteString(v[last:])
 			v = b.String()
 		}
 		cleaned, ok := cleanCaptureJSONOrText([]byte(v), secrets)
