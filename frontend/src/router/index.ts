@@ -204,6 +204,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/activities/checkin',
+    name: 'DailyCheckin',
+    component: () => import('@/views/user/DailyCheckinView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'dashboard.checkin.title', title: 'Daily check-in' }
+  },
+  {
     path: '/keys',
     name: 'Keys',
     component: () => import('@/views/user/KeysView.vue'),

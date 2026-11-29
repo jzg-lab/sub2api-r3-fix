@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
@@ -118,4 +119,57 @@ func (h *RedeemHandler) GetHistory(c *gin.Context) {
 		out = append(out, *dto.RedeemCodeFromService(&codes[i]).Localized(c.GetHeader("Accept-Language")))
 	}
 	response.Success(c, out)
+}
+
+func (h *RedeemHandler) GetDailyCheckin(c *gin.Context) {
+	respondDailyReward(c, h.redeemService.GetDailyCheckin)
+}
+
+func (h *RedeemHandler) ClaimDailyCheckin(c *gin.Context) {
+	respondDailyReward(c, h.redeemService.ClaimDailyCheckin)
+}
+
+func respondDailyReward[T any](c *gin.Context, action func(context.Context, int64) (*T, error)) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	state, err := action(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, state)
+}
+
+func (h *RedeemHandler) GetCheckinMonth(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	days, err := h.redeemService.CheckinMonth(c.Request.Context(), subject.UserID, c.Query("month"))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, days)
+}
+
+func (h *RedeemHandler) GetDailyGiftBoxes(c *gin.Context) {
+	respondDailyReward(c, h.redeemService.GetDailyGiftBoxes)
+}
+
+func (h *RedeemHandler) OpenDailyGiftBox(c *gin.Context) {
+	var req struct {
+		Day string `json:"day" binding:"required,datetime=2006-01-02"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid gift box")
+		return
+	}
+	respondDailyReward(c, func(ctx context.Context, uid int64) (*service.DailyGiftBoxes, error) {
+		return h.redeemService.OpenDailyGiftBox(ctx, uid, req.Day)
+	})
 }

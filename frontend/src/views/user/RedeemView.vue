@@ -132,6 +132,8 @@
         </div>
       </transition>
 
+      <DailyGiftBoxes v-if="redeemResult?.type === 'balance' && redeemResult.value > 0" />
+
       <!-- Error Message -->
       <transition name="fade">
         <div
@@ -372,6 +374,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
+import DailyGiftBoxes from '@/components/user/DailyGiftBoxes.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { formatDateTime } from '@/utils/format'

@@ -29,6 +29,11 @@ func RegisterUserRoutes(
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			user.GET("/gift-boxes", h.Redeem.GetDailyGiftBoxes)
+			user.POST("/gift-boxes", h.Redeem.OpenDailyGiftBox)
+			user.GET("/checkin", h.Redeem.GetDailyCheckin)
+			user.GET("/checkin/history", h.Redeem.GetCheckinMonth)
+			user.POST("/checkin", h.Redeem.ClaimDailyCheckin)
 			user.GET("/quality-test/templates", h.User.QualityTestTemplates)
 			if h.MCPOAuth != nil {
 				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)
