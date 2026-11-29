@@ -308,6 +308,27 @@ CI `42925934862` 集成步骤失败（详情需 GitHub 登录，根因未查明�
 
 首次扩大检查时，外部依赖目录的软链接导致一项前端测试装载失败，缓存模拟器未推进 TTL 导致两项仓储测试超时，跨版本检查脚本的临时路径别名导致 Go 未加载测试入口。更正隔离环境后分别整组复验通过。全量 Go unit 有两项在原主线也能稳定复现的失败：网关白名单挂载顺序的源码断言，以及旧采集用例期望一次记录、实际得到两次。另有一次邮件队列并发停止测试失败；在候选和基线各独立重跑 50 次均通过。排除上述两项稳定复现的旧断言后，候选的 service 与 routes 两包整包复验通过。
 
+### 2026-11-30 四项更新 CI 核验
+
+- Rawdata v2 采集热修固定提交 `08022263b39829835270450488089f7dd29f24da` 完整 CI 通过。
+  [采集热修 CI](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/46269083799)
+- 渠道实时状态与密钥分组固定提交 `a5ed7a61d5f75bbd5cf5b6acbd1b14d82535b222` 完整 CI 通过。
+  网关白名单顺序断言随已注册的中间件签名更新，隔离 PostgreSQL 的渠道空闲探测通过。
+  [渠道 CI](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/46283340863)
+- 每日签到与充值盲盒固定提交 `fdb2797c0bbffe2f7b38af1b5bb938e4e270eadf` 完整 CI 通过。
+  隔离 PostgreSQL 的签到、盲盒与抽奖分布通过。
+  [签到 CI](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/46283384516)
+- 订阅兼容版先修正查询清理的 lint，再补齐 API 合约中新增的 `billing_source`。
+  最终过渡版 `766ab2775a3d8d58c6cb361f646b86136e490121` 完整 CI 通过，未改写迁移。
+  [订阅过渡版 CI](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/46285840751)
+- 包含四项更新的主线 `b5c0b49671d0675d0a49a032ac614714c881703c` 完整 CI 通过，包含真实 Nginx
+  的 SSE/WebSocket 交接和集成测试。其前一验证提交通过隔离 PostgreSQL 与 Valkey 的全量仓储集成
+  （906 个通过的顶层测试），最终提交仅更新过渡版 SHA 约束和指南。最终两份固定源码重新执行隔离
+  双进程扣费演练，迁移前旧扣费、迁移后钱包与订阅各自扣费、重放不重复收费及退回兼容版均通过。
+  [合并主线 CI](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/46286309911)
+
+本轮只完成源码推送及验证。候选登记审核仍指向旧版本，未分配新发布序号，未准备或切换生产。
+
 ## 全站通用订阅额度（已随 r17.11 部署）
 
 本轮从 `0a73f9b6bb82fc9800aba87d7e6eb63ff4f3aecb` 开始，无上游合并。按用户确认，订阅额度跨
