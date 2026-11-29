@@ -1318,7 +1318,7 @@ function generateRoutedCodexFiles(
   }
   const preferredModel = preferredModels[platform] || ''
   const model = selectCodexCatalogModel(preferredModel)
-  const labels: Record<GroupPlatform, string> = {
+  const labels: Partial<Record<GroupPlatform, string>> = {
     anthropic: 'Anthropic',
     openai: 'OpenAI',
     gemini: 'Gemini',
@@ -1334,7 +1334,7 @@ function generateRoutedCodexFiles(
     cline: 'Cline',
     composite: 'Composite'
   }
-  const label = labels[platform]
+  const label = labels[platform] ?? platform
   const envContent = isWindows
     ? `$env:SUB2API_API_KEY="${apiKey}"`
     : `export SUB2API_API_KEY="${apiKey}"`

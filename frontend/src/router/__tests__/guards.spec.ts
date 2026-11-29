@@ -118,7 +118,7 @@ function simulateGuard(
   if (authState.isSimpleMode) {
     const restrictedPaths = [
       '/admin/groups',
-      '/admin/subscriptions',
+      '/admin/groups/subscriptions',
       '/admin/redeem',
       '/subscriptions',
       '/redeem',
@@ -294,7 +294,7 @@ describe('路由守卫逻辑', () => {
       expect(redirect).toBe('/admin/dashboard')
     })
 
-    it('管理员简易模式访问 /admin/subscriptions 重定向', () => {
+    it('管理员简易模式访问 /admin/groups/subscriptions 重定向', () => {
       const authState: MockAuthState = {
         isAuthenticated: true,
         isAdmin: true,
@@ -303,7 +303,7 @@ describe('路由守卫逻辑', () => {
         hasPendingAuthSession: false,
       }
       const redirect = simulateGuard(
-        '/admin/subscriptions',
+        '/admin/groups/subscriptions',
         { requiresAdmin: true },
         authState
       )

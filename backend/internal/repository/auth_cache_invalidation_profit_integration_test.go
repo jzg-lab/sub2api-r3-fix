@@ -56,6 +56,14 @@ func TestAuthCacheInvalidationTrigger_ProfitControlColumns(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	for _, want := range []int{1, 0} {
+		clear()
+		_, err := integrationDB.ExecContext(ctx, "UPDATE api_keys SET billing_source='subscription' WHERE id=$1", key.ID)
+		require.NoError(t, err)
+		require.Equal(t, want, count(), "only a change of billing source is enqueued")
+	}
+	clear()
+
 	_, err := integrationDB.ExecContext(ctx, "UPDATE groups SET name = name || '-cosmetic' WHERE id = $1", group.ID)
 	require.NoError(t, err)
 	require.Zero(t, count(), "cosmetic 更新不得入队（既有语义回归）")
@@ -81,7 +89,7 @@ func TestAuthCacheInvalidationTrigger_ProfitControlColumns(t *testing.T) {
 
 	for name, update := range map[string]string{
 		"platform":             "platform = 'anthropic'",
-		"subscription_type":    "subscription_type = 'subscription'",
+		"subscription_type":    "subscription_type = 'legacy_route'",
 		"rate_multiplier":      "rate_multiplier = 0.9",
 		"peak_rate_enabled":    "peak_rate_enabled = true",
 		"peak_start":           "peak_start = '08:00'",

@@ -16,7 +16,29 @@ func (s *UserSubscription) QuotaGroup(requestGroup *Group) *Group {
 }
 
 func canBindSubscriptionGroup(user *User, group *Group, subscribedGroups map[int64]bool) bool {
-	return len(subscribedGroups) > 0 && (subscribedGroups[group.ID] || user.CanBindGroup(group.ID, group.IsExclusive))
+	return subscribedGroups[group.ID] || user.CanBindGroup(group.ID, group.IsExclusive)
+}
+
+// A route grant is sufficient for either funding source. Only consult subscriptions
+// when a private legacy route may have been granted by a previous purchase.
+func canBindAPIKeyGroup(ctx context.Context, repo UserSubscriptionRepository, user *User, group *Group) (bool, error) {
+	if group.IsSubscriptionTemplate() {
+		return false, nil
+	}
+	if user.CanBindGroup(group.ID, group.IsExclusive) {
+		return true, nil
+	}
+	if !group.UsesSubscriptionGroupAccess() {
+		return false, nil
+	}
+	if repo == nil {
+		return false, ErrBillingServiceUnavailable
+	}
+	subs, err := repo.ListActiveByUserID(ctx, user.ID)
+	if err != nil {
+		return false, err
+	}
+	return activeSubscriptionGroups(subs, user.ID, time.Now())[group.ID], nil
 }
 
 func activeSubscriptionGroups(subs []UserSubscription, userID int64, now time.Time) map[int64]bool {
@@ -24,29 +46,46 @@ func activeSubscriptionGroups(subs []UserSubscription, userID int64, now time.Ti
 	for _, sub := range subs {
 		if sub.UserID == userID && sub.Status == SubscriptionStatusActive && sub.DeletedAt == nil && !sub.StartsAt.After(now) && sub.ExpiresAt.After(now) {
 			groups[sub.GroupID] = true
+			if sub.LegacyRouteGroupID != nil {
+				groups[*sub.LegacyRouteGroupID] = true
+			}
 		}
 	}
 	return groups
 }
 
-// ResolveBillingSubscription selects one existing allowance without changing its term or usage.
-// An exhausted active subscription does not silently spend the user's wallet balance.
-func (s *SubscriptionService) ResolveBillingSubscription(ctx context.Context, user *User, requestGroup *Group) (*UserSubscription, error) {
-	return s.resolveSharedSubscription(ctx, user, requestGroup, true, 0)
+// ResolveBillingSubscription selects the allowance for a request using the key's billing source.
+func (s *SubscriptionService) ResolveBillingSubscription(ctx context.Context, key *APIKey) (*UserSubscription, error) {
+	return s.resolveSharedSubscription(ctx, key, true, 0)
 }
 
 // Batch jobs must fit their complete hold in one allowance before submission.
-func (s *SubscriptionService) ResolveBillingSubscriptionForCost(ctx context.Context, user *User, requestGroup *Group, cost float64) (*UserSubscription, error) {
-	return s.resolveSharedSubscription(ctx, user, requestGroup, true, cost)
+func (s *SubscriptionService) ResolveBillingSubscriptionForCost(ctx context.Context, key *APIKey, cost float64) (*UserSubscription, error) {
+	return s.resolveSharedSubscription(ctx, key, true, cost)
 }
 
 // ResolveSubscriptionForUsage does not activate or reset persisted usage windows.
-func (s *SubscriptionService) ResolveSubscriptionForUsage(ctx context.Context, user *User, requestGroup *Group) (*UserSubscription, error) {
-	return s.resolveSharedSubscription(ctx, user, requestGroup, false, 0)
+func (s *SubscriptionService) ResolveSubscriptionForUsage(ctx context.Context, key *APIKey) (*UserSubscription, error) {
+	return s.resolveSharedSubscription(ctx, key, false, 0)
 }
 
-func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, user *User, requestGroup *Group, maintain bool, cost float64) (*UserSubscription, error) {
-	if user == nil || requestGroup == nil || s.userSubRepo == nil {
+func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, key *APIKey, maintain bool, cost float64) (*UserSubscription, error) {
+	if key == nil || key.User == nil {
+		return nil, ErrBillingServiceUnavailable
+	}
+	user, requestGroup := key.User, key.Group
+	useSubscription := key.EffectiveBillingSource() == APIKeyBillingSubscription
+	if (requestGroup == nil && useSubscription) || (requestGroup != nil && requestGroup.IsSubscriptionTemplate()) {
+		return nil, ErrGroupNotAllowed
+	}
+	canAccessGroup := requestGroup == nil || user.CanBindGroup(requestGroup.ID, requestGroup.IsExclusive)
+	if !canAccessGroup && !requestGroup.UsesSubscriptionGroupAccess() {
+		return nil, ErrGroupNotAllowed
+	}
+	if !useSubscription && canAccessGroup {
+		return nil, nil
+	}
+	if s == nil || s.userSubRepo == nil {
 		return nil, ErrBillingServiceUnavailable
 	}
 	subs, err := s.userSubRepo.ListActiveByUserID(ctx, user.ID)
@@ -54,20 +93,23 @@ func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, use
 		return nil, ErrBillingServiceUnavailable.WithCause(err)
 	}
 	now := s.now()
-	groups := make(map[int64]bool)
+	legacyAccess := false
 	active := make([]UserSubscription, 0, len(subs))
 	for _, sub := range subs {
 		if sub.UserID == user.ID && sub.Status == SubscriptionStatusActive && sub.DeletedAt == nil &&
 			!sub.StartsAt.After(now) && sub.ExpiresAt.After(now) {
 			active = append(active, sub)
-			groups[sub.GroupID] = true
+			legacyAccess = legacyAccess || (requestGroup != nil && (sub.GroupID == requestGroup.ID || (sub.LegacyRouteGroupID != nil && *sub.LegacyRouteGroupID == requestGroup.ID)))
 		}
 	}
-	if requestGroup.IsSubscriptionType() && !canBindSubscriptionGroup(user, requestGroup, groups) {
-		if len(active) == 0 {
-			return nil, ErrSubscriptionNotFound
-		}
+	if !canAccessGroup && !legacyAccess {
 		return nil, ErrGroupNotAllowed
+	}
+	if !useSubscription {
+		return nil, nil
+	}
+	if len(active) == 0 {
+		return nil, ErrSubscriptionNotFound
 	}
 	sort.Slice(active, func(i, j int) bool {
 		if active[i].ExpiresAt.Equal(active[j].ExpiresAt) {

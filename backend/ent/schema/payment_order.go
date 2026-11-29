@@ -88,6 +88,10 @@ func (PaymentOrder) Fields() []ent.Field {
 		field.Int64("subscription_group_id").
 			Optional().
 			Nillable(),
+		field.Int64("legacy_route_group_id").
+			Optional().
+			Nillable().
+			Comment("Original route entitlement for a paid subscription order crossing the allowance migration"),
 		field.Int("subscription_days").
 			Optional().
 			Nillable(),

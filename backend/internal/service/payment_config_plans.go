@@ -3,7 +3,10 @@ package service
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
+
+	"entgo.io/ent/dialect/sql"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/group"
@@ -133,10 +136,82 @@ func (s *PaymentConfigService) ListPlans(ctx context.Context) ([]*dbent.Subscrip
 }
 
 func (s *PaymentConfigService) ListPlansForSale(ctx context.Context) ([]*dbent.SubscriptionPlan, error) {
-	return s.entClient.SubscriptionPlan.Query().Where(subscriptionplan.ForSaleEQ(true)).Order(subscriptionplan.BySortOrder()).All(ctx)
+	return s.entClient.SubscriptionPlan.Query().Where(subscriptionplan.ForSaleEQ(true), func(q *sql.Selector) {
+		g := sql.Table(group.Table)
+		q.Where(sql.In(q.C(subscriptionplan.FieldGroupID), sql.Select(g.C(group.FieldID)).From(g).
+			Where(sql.And(sql.EQ(g.C(group.FieldPlatform), SubscriptionTemplatePlatform),
+				sql.EQ(g.C(group.FieldStatus), StatusActive), sql.IsNull(g.C(group.FieldDeletedAt))))))
+	}).Order(subscriptionplan.BySortOrder()).All(ctx)
 }
 
 func (s *PaymentConfigService) CreatePlan(ctx context.Context, req CreatePlanRequest) (*dbent.SubscriptionPlan, error) {
+	if req.Allowance == nil {
+		if req.GroupID > 0 {
+			if err := s.requirePlanAllowance(ctx, req.GroupID); err != nil {
+				return nil, err
+			}
+		}
+		return insertSubscriptionPlan(ctx, s.entClient, req)
+	}
+	if req.GroupID != 0 {
+		return nil, infraerrors.BadRequest("PLAN_ALLOWANCE_CONFLICT", "choose an existing allowance or create one")
+	}
+	a := req.Allowance
+	if err := validateAllowanceLimits(a.DailyLimitUSD, a.WeeklyLimitUSD, a.MonthlyLimitUSD); err != nil {
+		return nil, err
+	}
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	g, err := tx.Group.Create().SetName(req.Name).SetDescription(req.Description).
+		SetPlatform(SubscriptionTemplatePlatform).SetSubscriptionType(SubscriptionTypeSubscription).
+		SetStatus(StatusActive).SetIsExclusive(true).SetRateMultiplier(1).
+		SetNillableDailyLimitUsd(a.DailyLimitUSD).SetNillableWeeklyLimitUsd(a.WeeklyLimitUSD).
+		SetNillableMonthlyLimitUsd(a.MonthlyLimitUSD).Save(ctx)
+	if err != nil {
+		if dbent.IsValidationError(err) {
+			return nil, infraerrors.BadRequest("PLAN_ALLOWANCE_INVALID", err.Error())
+		}
+		if dbent.IsConstraintError(err) {
+			return nil, ErrGroupExists
+		}
+		return nil, err
+	}
+	req.GroupID = g.ID
+	plan, err := insertSubscriptionPlan(ctx, tx.Client(), req)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return plan.Unwrap(), nil
+}
+
+// The database stores USD limits with eight decimal places.
+func validateAllowanceLimits(limits ...*float64) error {
+	for _, limit := range limits {
+		if limit != nil && (math.IsNaN(*limit) || math.IsInf(*limit, 0) || *limit < 0.00000001) {
+			return infraerrors.BadRequest("PLAN_ALLOWANCE_INVALID", "quota limits must be at least 0.00000001 USD when set")
+		}
+	}
+	return nil
+}
+
+func (s *PaymentConfigService) requirePlanAllowance(ctx context.Context, id int64) error {
+	ok, err := s.entClient.Group.Query().Where(group.IDEQ(id), group.PlatformEQ(SubscriptionTemplatePlatform), group.SubscriptionTypeEQ(SubscriptionTypeSubscription), group.StatusEQ(StatusActive), group.DeletedAtIsNil()).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return infraerrors.BadRequest("PLAN_ALLOWANCE_REQUIRED", "select an active subscription allowance")
+	}
+	return nil
+}
+
+func insertSubscriptionPlan(ctx context.Context, client *dbent.Client, req CreatePlanRequest) (*dbent.SubscriptionPlan, error) {
 	if err := validatePlanRequired(req.Name, req.GroupID, req.Price, req.ValidityDays, req.ValidityUnit, req.OriginalPrice); err != nil {
 		return nil, err
 	}
@@ -144,7 +219,7 @@ func (s *PaymentConfigService) CreatePlan(ctx context.Context, req CreatePlanReq
 	if err != nil {
 		return nil, err
 	}
-	b := s.entClient.SubscriptionPlan.Create().
+	b := client.SubscriptionPlan.Create().
 		SetGroupID(req.GroupID).SetName(req.Name).SetDescription(req.Description).
 		SetPrice(req.Price).SetCurrency(currency).SetValidityDays(req.ValidityDays).SetValidityUnit(req.ValidityUnit).
 		SetFeatures(req.Features).SetProductName(req.ProductName).
@@ -164,7 +239,17 @@ func (s *PaymentConfigService) UpdatePlan(ctx context.Context, id int64, req Upd
 	}
 	u := s.entClient.SubscriptionPlan.UpdateOneID(id)
 	if req.GroupID != nil {
-		u.SetGroupID(*req.GroupID)
+		// Keep existing plans editable if their allowance has been disabled.
+		current, err := s.GetPlan(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if current.GroupID != *req.GroupID {
+			if err := s.requirePlanAllowance(ctx, *req.GroupID); err != nil {
+				return nil, err
+			}
+			u.SetGroupID(*req.GroupID)
+		}
 	}
 	if req.Name != nil {
 		u.SetName(*req.Name)

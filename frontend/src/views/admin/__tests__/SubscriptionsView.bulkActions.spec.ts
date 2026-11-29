@@ -31,7 +31,7 @@ function mountView() {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
-        DataTable: { name: 'DataTable', props: ['data', 'selectedKeys'], emits: ['update:selectedKeys', 'sort'], template: '<div />' },
+        DataTable: { name: 'DataTable', props: ['data', 'selectedKeys'], emits: ['update:selectedKeys', 'sort'], template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></div>' },
         BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
         Pagination: true, Select: true, ConfirmDialog: true, Icon: true,
         GroupBadge: true, GroupOptionItem: true, EmptyState: true, Teleport: true, RouterLink: true
@@ -60,6 +60,34 @@ async function select(ids: number[]) {
   wrapper.getComponent({ name: 'DataTable' }).vm.$emit('update:selectedKeys', ids)
   await flushPromises()
 }
+
+describe('individual subscription quota reset', () => {
+  it.each([
+    ['daily'], ['weekly'], ['monthly'], ['daily', 'monthly'], ['daily', 'weekly', 'monthly']
+  ])('submits only the chosen periods starting with %s', async (...periods) => {
+    await select([2])
+    const reset = wrapper.findAll('button').find(button => button.text() === 'admin.subscriptions.resetQuota')!
+    await reset.trigger('click')
+    const form = wrapper.get('#bulk-subscription-action-form')
+    const confirm = wrapper.get('button[form="bulk-subscription-action-form"]')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await form.trigger('submit')
+    expect(bulkAction).not.toHaveBeenCalled()
+    for (const period of periods) await form.get(`input[name="${period}"]`).setValue(true)
+    expect(confirm.attributes('disabled')).toBeUndefined()
+    bulkAction.mockResolvedValue({ success_count: 1, failed_count: 0, results: [{ subscription_id: 1, success: true }] })
+    await form.trigger('submit')
+    await flushPromises()
+    expect(bulkAction).toHaveBeenCalledWith({
+      subscription_ids: [1], action: 'reset_quota',
+      daily: periods.includes('daily'), weekly: periods.includes('weekly'), monthly: periods.includes('monthly')
+    }, expect.any(String))
+    expect(wrapper.find('#bulk-subscription-action-form').exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([2])
+    await reset.trigger('click')
+    expect(wrapper.get('button[form="bulk-subscription-action-form"]').attributes('disabled')).toBeDefined()
+  })
+})
 
 describe('subscription bulk operations', () => {
   it('uses eligible selected rows and retains failures and untouched selections after a partial result', async () => {

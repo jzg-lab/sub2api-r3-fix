@@ -144,6 +144,16 @@ describe('feature route guard', () => {
     expect(next).toHaveBeenCalledWith()
   })
 
+  it.each([
+    ['/admin/orders/plans', '/admin/groups/plans', 'AdminPaymentPlans'],
+    ['/admin/subscriptions', '/admin/groups/subscriptions', 'AdminSubscriptions'],
+  ])('redirects the old %s link to its group management tab', (oldPath, path, name) => {
+    expect(routerHarness.routes.find(item => item.path === oldPath)?.redirect).toEqual({ name })
+    expect(routerHarness.routes.find(item => item.name === name)).toMatchObject({
+      path, meta: { requiresAuth: true, requiresAdmin: true },
+    })
+  })
+
   it('registers the OpenAI downgrade page as an authenticated admin route', async () => {
     const route = routerHarness.routes.find((item) => item.path === '/admin/openai-downgrade')
     expect(route).toMatchObject({

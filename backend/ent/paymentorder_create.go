@@ -211,6 +211,20 @@ func (_c *PaymentOrderCreate) SetNillableSubscriptionGroupID(v *int64) *PaymentO
 	return _c
 }
 
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (_c *PaymentOrderCreate) SetLegacyRouteGroupID(v int64) *PaymentOrderCreate {
+	_c.mutation.SetLegacyRouteGroupID(v)
+	return _c
+}
+
+// SetNillableLegacyRouteGroupID sets the "legacy_route_group_id" field if the given value is not nil.
+func (_c *PaymentOrderCreate) SetNillableLegacyRouteGroupID(v *int64) *PaymentOrderCreate {
+	if v != nil {
+		_c.SetLegacyRouteGroupID(*v)
+	}
+	return _c
+}
+
 // SetSubscriptionDays sets the "subscription_days" field.
 func (_c *PaymentOrderCreate) SetSubscriptionDays(v int) *PaymentOrderCreate {
 	_c.mutation.SetSubscriptionDays(v)
@@ -790,6 +804,10 @@ func (_c *PaymentOrderCreate) createSpec() (*PaymentOrder, *sqlgraph.CreateSpec)
 		_spec.SetField(paymentorder.FieldSubscriptionGroupID, field.TypeInt64, value)
 		_node.SubscriptionGroupID = &value
 	}
+	if value, ok := _c.mutation.LegacyRouteGroupID(); ok {
+		_spec.SetField(paymentorder.FieldLegacyRouteGroupID, field.TypeInt64, value)
+		_node.LegacyRouteGroupID = &value
+	}
 	if value, ok := _c.mutation.SubscriptionDays(); ok {
 		_spec.SetField(paymentorder.FieldSubscriptionDays, field.TypeInt, value)
 		_node.SubscriptionDays = &value
@@ -1232,6 +1250,30 @@ func (u *PaymentOrderUpsert) AddSubscriptionGroupID(v int64) *PaymentOrderUpsert
 // ClearSubscriptionGroupID clears the value of the "subscription_group_id" field.
 func (u *PaymentOrderUpsert) ClearSubscriptionGroupID() *PaymentOrderUpsert {
 	u.SetNull(paymentorder.FieldSubscriptionGroupID)
+	return u
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsert) SetLegacyRouteGroupID(v int64) *PaymentOrderUpsert {
+	u.Set(paymentorder.FieldLegacyRouteGroupID, v)
+	return u
+}
+
+// UpdateLegacyRouteGroupID sets the "legacy_route_group_id" field to the value that was provided on create.
+func (u *PaymentOrderUpsert) UpdateLegacyRouteGroupID() *PaymentOrderUpsert {
+	u.SetExcluded(paymentorder.FieldLegacyRouteGroupID)
+	return u
+}
+
+// AddLegacyRouteGroupID adds v to the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsert) AddLegacyRouteGroupID(v int64) *PaymentOrderUpsert {
+	u.Add(paymentorder.FieldLegacyRouteGroupID, v)
+	return u
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsert) ClearLegacyRouteGroupID() *PaymentOrderUpsert {
+	u.SetNull(paymentorder.FieldLegacyRouteGroupID)
 	return u
 }
 
@@ -1961,6 +2003,34 @@ func (u *PaymentOrderUpsertOne) UpdateSubscriptionGroupID() *PaymentOrderUpsertO
 func (u *PaymentOrderUpsertOne) ClearSubscriptionGroupID() *PaymentOrderUpsertOne {
 	return u.Update(func(s *PaymentOrderUpsert) {
 		s.ClearSubscriptionGroupID()
+	})
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsertOne) SetLegacyRouteGroupID(v int64) *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.SetLegacyRouteGroupID(v)
+	})
+}
+
+// AddLegacyRouteGroupID adds v to the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsertOne) AddLegacyRouteGroupID(v int64) *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.AddLegacyRouteGroupID(v)
+	})
+}
+
+// UpdateLegacyRouteGroupID sets the "legacy_route_group_id" field to the value that was provided on create.
+func (u *PaymentOrderUpsertOne) UpdateLegacyRouteGroupID() *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.UpdateLegacyRouteGroupID()
+	})
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsertOne) ClearLegacyRouteGroupID() *PaymentOrderUpsertOne {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.ClearLegacyRouteGroupID()
 	})
 }
 
@@ -2914,6 +2984,34 @@ func (u *PaymentOrderUpsertBulk) UpdateSubscriptionGroupID() *PaymentOrderUpsert
 func (u *PaymentOrderUpsertBulk) ClearSubscriptionGroupID() *PaymentOrderUpsertBulk {
 	return u.Update(func(s *PaymentOrderUpsert) {
 		s.ClearSubscriptionGroupID()
+	})
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsertBulk) SetLegacyRouteGroupID(v int64) *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.SetLegacyRouteGroupID(v)
+	})
+}
+
+// AddLegacyRouteGroupID adds v to the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsertBulk) AddLegacyRouteGroupID(v int64) *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.AddLegacyRouteGroupID(v)
+	})
+}
+
+// UpdateLegacyRouteGroupID sets the "legacy_route_group_id" field to the value that was provided on create.
+func (u *PaymentOrderUpsertBulk) UpdateLegacyRouteGroupID() *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.UpdateLegacyRouteGroupID()
+	})
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (u *PaymentOrderUpsertBulk) ClearLegacyRouteGroupID() *PaymentOrderUpsertBulk {
+	return u.Update(func(s *PaymentOrderUpsert) {
+		s.ClearLegacyRouteGroupID()
 	})
 }
 

@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/enttest"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+
+	"github.com/stretchr/testify/require"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -380,6 +383,53 @@ func TestGetPaymentConfigKeepsStoredEnabledTypes(t *testing.T) {
 			t.Fatalf("EnabledTypes[%d] = %q, want %q (full=%v)", i, cfg.EnabledTypes[i], want[i], cfg.EnabledTypes)
 		}
 	}
+}
+
+func TestCreatePlanWithUniversalAllowance(t *testing.T) {
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentConfigService{entClient: client}
+	daily := 10.0
+	req := CreatePlanRequest{Name: "通用额度", Allowance: &PlanAllowance{DailyLimitUSD: &daily}, Price: 25, ValidityDays: 30, ValidityUnit: "days", ForSale: true}
+
+	for _, bad := range []float64{0, -1, 1e-11} {
+		req.Allowance.DailyLimitUSD = &bad
+		_, err := svc.CreatePlan(t.Context(), req)
+		require.ErrorContains(t, err, "quota limits")
+	}
+	req.Allowance.DailyLimitUSD = &daily
+	req.Currency = "invalid"
+	_, err := svc.CreatePlan(t.Context(), req)
+	require.Error(t, err)
+	require.Zero(t, client.Group.Query().CountX(t.Context()), "failed sale must roll back its allowance")
+	req.Currency = "USD"
+	plan, err := svc.CreatePlan(t.Context(), req)
+	require.NoError(t, err)
+	group := client.Group.GetX(t.Context(), plan.GroupID)
+	require.Equal(t, SubscriptionTemplatePlatform, group.Platform)
+	require.Equal(t, &daily, group.DailyLimitUsd)
+	require.True(t, plan.ForSale)
+	req.Name, req.GroupID, req.Allowance = "复用额度", plan.GroupID, nil
+	reused, err := svc.CreatePlan(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, plan.GroupID, reused.GroupID)
+	require.Equal(t, 1, client.Group.Query().CountX(t.Context()))
+	req.GroupID = client.Group.Create().SetName("Model route").SetPlatform(PlatformOpenAI).SaveX(t.Context()).ID
+	_, err = svc.CreatePlan(t.Context(), req)
+	require.Error(t, err)
+	ctx := t.Context()
+	client.Group.UpdateOneID(plan.GroupID).SetStatus("inactive").SaveX(ctx)
+	list, err := svc.ListPlansForSale(ctx)
+	require.NoError(t, err)
+	require.Empty(t, list, "both offers must disappear together")
+	client.Group.UpdateOneID(plan.GroupID).SetStatus(StatusActive).SaveX(ctx)
+	list, err = svc.ListPlansForSale(ctx)
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	client.Group.UpdateOneID(plan.GroupID).SetDeletedAt(time.Now()).SaveX(ctx)
+	list, err = svc.ListPlansForSale(ctx)
+	require.NoError(t, err)
+	require.Empty(t, list)
+
 }
 
 func newPaymentConfigServiceTestClient(t *testing.T) *dbent.Client {

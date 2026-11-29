@@ -186,6 +186,26 @@ func TestGroupHandlerSimpleModeResponseUsesFieldAllowlist(t *testing.T) {
 	}
 }
 
+func TestGroupHandlerModelAndAllowanceSelectors(t *testing.T) {
+	svc := newStubAdminService()
+	svc.groups = []service.Group{
+		{ID: 1, Name: "model", Platform: service.PlatformAnthropic},
+		{ID: 2, Name: "allowance", Platform: service.SubscriptionTemplatePlatform},
+	}
+	r := gin.New()
+	r.GET("/groups/all", NewGroupHandler(svc, nil, nil).GetAll)
+	for _, tc := range []struct{ query, show, hide string }{
+		{"?include_inactive=true", "model", "allowance"},
+		{"?include_inactive=true&platform=subscription", "allowance", "model"},
+	} {
+		res := httptest.NewRecorder()
+		r.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/groups/all"+tc.query, nil))
+		require.Equal(t, http.StatusOK, res.Code)
+		require.Contains(t, res.Body.String(), `"name":"`+tc.show+`"`)
+		require.NotContains(t, res.Body.String(), `"name":"`+tc.hide+`"`)
+	}
+}
+
 func TestGroupHandlerSimpleModeListsOnlyBindableGroups(t *testing.T) {
 	svc := newStubAdminService()
 	svc.groups = []service.Group{{ID: 1, Name: "basic", Platform: service.PlatformAnthropic}, {ID: 2, Name: "composite", Platform: service.PlatformComposite}}

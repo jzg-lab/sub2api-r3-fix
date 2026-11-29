@@ -1178,7 +1178,7 @@ const handleBatchUpdate = async () => {
 // 加载订阅类型分组
 const loadSubscriptionGroups = async () => {
   try {
-    const groups = await adminAPI.groups.getAll()
+    const groups = await adminAPI.groups.getAll('subscription')
     subscriptionGroups.value = groups
   } catch (error) {
     console.error('Error loading subscription groups:', error)

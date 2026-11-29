@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -36,13 +37,13 @@ func batchSubscriptionFixture(t *testing.T, amount float64) (*service.BatchImage
 		}
 	})
 	limit := 10.0
-	group := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), SubscriptionType: service.SubscriptionTypeSubscription, DailyLimitUSD: &limit, WeeklyLimitUSD: &limit, MonthlyLimitUSD: &limit})
+	group := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.SubscriptionTemplatePlatform, IsExclusive: true, SubscriptionType: service.SubscriptionTypeSubscription, DailyLimitUSD: &limit, WeeklyLimitUSD: &limit, MonthlyLimitUSD: &limit})
 	groupIDs = append(groupIDs, group.ID)
 	destination := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.PlatformGemini})
 	groupIDs = append(groupIDs, destination.ID)
 	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, GroupID: &destination.ID, Key: uuid.NewString(), Name: "batch-subscription"})
 	sub := mustCreateSubscription(t, client, &service.UserSubscription{UserID: user.ID, GroupID: group.ID})
-	start := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	start := timezone.StartOfDay(time.Now())
 	_, err := integrationDB.ExecContext(t.Context(), `UPDATE user_subscriptions SET daily_window_start=$1, weekly_window_start=$1, monthly_window_start=$1 WHERE id=$2`, start, sub.ID)
 	require.NoError(t, err)
 	snapshot := &service.BatchImageBillingSnapshot{SubscriptionID: sub.ID, QuotaGroupID: group.ID, GroupID: destination.ID, DailyStart: &start, WeeklyStart: &start, MonthlyStart: &start}
@@ -112,6 +113,36 @@ func TestBatchSubscriptionRefundDoesNotCreditResetWindows(t *testing.T) {
 			require.NoError(t, err)
 			assertBatchSubscriptionUsage(t, cmd, expected[0], expected[1], expected[2])
 		})
+	}
+}
+
+func TestBatchSubscriptionManualDailyResetBeforeSettlement(t *testing.T) {
+	for _, release := range []bool{false, true} {
+		cmd, repo := batchSubscriptionFixture(t, 3)
+		subs := NewUserSubscriptionRepository(integrationEntClient)
+		svc := service.NewSubscriptionService(nil, subs, nil, integrationEntClient, nil)
+		t.Cleanup(svc.Stop)
+		ctx := t.Context()
+		_, err := repo.ReserveBatchImageBalance(ctx, cmd)
+		require.NoError(t, err)
+		refreshed, err := svc.AdminResetQuota(ctx, cmd.BillingSnapshot.SubscriptionID, true, false, false)
+		require.NoError(t, err)
+		require.True(t, refreshed.DailyWindowStart.Equal(*cmd.BillingSnapshot.DailyStart))
+		require.NoError(t, subs.IncrementUsage(ctx, refreshed.ID, 4))
+		settlement := *cmd
+		settlement.RequestFingerprint = ""
+		if release {
+			settlement.RequestID = service.BatchImageReleaseRequestID(cmd.BatchID)
+			_, err = repo.ReleaseBatchImageBalance(ctx, &settlement)
+			require.NoError(t, err)
+			assertBatchSubscriptionUsage(t, cmd, 4, 4, 4)
+		} else {
+			settlement.RequestID = service.BatchImageCaptureRequestID(cmd.BatchID)
+			settlement.ActualAmount = 1
+			_, err = repo.CaptureBatchImageBalance(ctx, &settlement)
+			require.NoError(t, err)
+			assertBatchSubscriptionUsage(t, cmd, 4, 5, 5)
+		}
 	}
 }
 

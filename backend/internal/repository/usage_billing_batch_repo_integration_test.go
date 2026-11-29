@@ -38,7 +38,8 @@ func newBatchBillingFixture(t *testing.T, client *dbent.Client, balance float64)
 	})
 	group := mustCreateGroup(t, client, &service.Group{
 		Name:             "usage-billing-batch-group-" + suffix,
-		Platform:         service.PlatformAnthropic,
+		Platform:         service.SubscriptionTemplatePlatform,
+		IsExclusive:      true,
 		SubscriptionType: service.SubscriptionTypeSubscription,
 	})
 	keyA := mustCreateApiKey(t, client, &service.APIKey{

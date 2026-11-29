@@ -18,6 +18,9 @@ import time
 from urllib.parse import urlsplit
 
 
+SUBSCRIPTION_BRIDGE_SOURCE = "aaa3cf925b43ac87a8680bf0cbc00088a60b664d"
+ALLOWANCE_MIGRATION = "backend/migrations/287_migrate_platform_subscription_allowances.sql"
+
 ERROR_LOG = None
 
 
@@ -446,6 +449,10 @@ def prepare(release, config_path, artifact_path):
         require(host.compose("ps", "--all", "--quiet", active["app_service"]).decode().strip() ==
                 host.inspect(active["app_container"])["Id"], "Compose points at a different application")
         host.check_applied_compose()
+        if ALLOWANCE_MIGRATION in (artifact.get("special_review") or {}).get("reviewed_files", {}):
+            from handoff_deploy import require_subscription_bridge
+            require(c.get("mode") == "handoff", "subscription migration requires a verified handoff")
+            require_subscription_bridge(host)
         migrations = host.migrations()
         for name, checksum in artifact["migrations"].items():
             recorded = name if name in migrations else c["migration_aliases"].get(name, name)

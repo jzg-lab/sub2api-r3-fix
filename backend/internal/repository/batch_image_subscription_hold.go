@@ -18,8 +18,9 @@ func applyBatchImageSubscriptionHold(ctx context.Context, tx *sql.Tx, cmd *servi
 	var state string
 	var data []byte
 	var heldAmount float64
-	err := tx.QueryRowContext(ctx, `SELECT billing_hold_state, billing_snapshot, COALESCE(hold_amount, estimated_cost)
-FROM batch_image_jobs WHERE batch_id = $1 AND user_id = $2 AND api_key_id = $3 FOR UPDATE`, cmd.BatchID, cmd.UserID, cmd.APIKeyID).Scan(&state, &data, &heldAmount)
+	var dailyGeneration int64
+	err := tx.QueryRowContext(ctx, `SELECT billing_hold_state, billing_snapshot, COALESCE(hold_amount, estimated_cost), held_daily_generation
+FROM batch_image_jobs WHERE batch_id = $1 AND user_id = $2 AND api_key_id = $3 FOR UPDATE`, cmd.BatchID, cmd.UserID, cmd.APIKeyID).Scan(&state, &data, &heldAmount, &dailyGeneration)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +29,8 @@ FROM batch_image_jobs WHERE batch_id = $1 AND user_id = $2 AND api_key_id = $3 F
 		return nil, err
 	}
 	want := cmd.BillingSnapshot
-	if snapshot.SubscriptionID <= 0 || snapshot.SubscriptionID != want.SubscriptionID || snapshot.QuotaGroupID != want.QuotaGroupID || snapshot.GroupID != want.GroupID || math.Abs(heldAmount-cmd.HoldAmount) > 0.00000001 ||
+	matchesQuotaGroup := snapshot.QuotaGroupID == want.QuotaGroupID || (snapshot.OriginalQuotaGroupID != 0 && snapshot.OriginalQuotaGroupID == want.QuotaGroupID)
+	if snapshot.SubscriptionID <= 0 || snapshot.SubscriptionID != want.SubscriptionID || !matchesQuotaGroup || snapshot.GroupID != want.GroupID || math.Abs(heldAmount-cmd.HoldAmount) > 0.00000001 ||
 		!sameBatchQuotaWindow(snapshot.DailyStart, want.DailyStart) || !sameBatchQuotaWindow(snapshot.WeeklyStart, want.WeeklyStart) || !sameBatchQuotaWindow(snapshot.MonthlyStart, want.MonthlyStart) {
 		return nil, service.ErrUsageBillingRequestConflict
 	}
@@ -49,7 +51,7 @@ FROM batch_image_jobs WHERE batch_id = $1 AND user_id = $2 AND api_key_id = $3 F
 		if state != "held" || cmd.ActualAmount-cmd.HoldAmount > 0.00000001 {
 			return nil, service.ErrBatchImageSettlementCostExceedsHold
 		}
-		if err := refundBatchSubscriptionQuota(ctx, tx, &snapshot, math.Max(0, cmd.HoldAmount-cmd.ActualAmount)); err != nil {
+		if err := refundBatchSubscriptionQuota(ctx, tx, &snapshot, dailyGeneration, math.Max(0, cmd.HoldAmount-cmd.ActualAmount)); err != nil {
 			return nil, err
 		}
 		next = "captured"
@@ -58,7 +60,7 @@ FROM batch_image_jobs WHERE batch_id = $1 AND user_id = $2 AND api_key_id = $3 F
 			return &service.BatchImageBalanceHoldResult{}, nil
 		}
 		if state == "held" {
-			if err := refundBatchSubscriptionQuota(ctx, tx, &snapshot, cmd.HoldAmount); err != nil {
+			if err := refundBatchSubscriptionQuota(ctx, tx, &snapshot, dailyGeneration, cmd.HoldAmount); err != nil {
 				return nil, err
 			}
 		}
@@ -107,16 +109,16 @@ weekly_usage_usd = weekly_usage_usd + $1, monthly_usage_usd = monthly_usage_usd 
 	return err
 }
 
-func refundBatchSubscriptionQuota(ctx context.Context, tx *sql.Tx, snapshot *service.BatchImageBillingSnapshot, amount float64) error {
+func refundBatchSubscriptionQuota(ctx context.Context, tx *sql.Tx, snapshot *service.BatchImageBillingSnapshot, dailyGeneration int64, amount float64) error {
 	if amount <= 0 {
 		return nil
 	}
 	// Each window is independent: a daily reset must not suppress a weekly refund.
 	_, err := tx.ExecContext(ctx, `UPDATE user_subscriptions SET
-daily_usage_usd = CASE WHEN daily_window_start IS NOT DISTINCT FROM $1 THEN GREATEST(0, daily_usage_usd - $4) ELSE daily_usage_usd END,
+daily_usage_usd = CASE WHEN daily_reset_generation = $6 AND daily_window_start IS NOT DISTINCT FROM $1 THEN GREATEST(0, daily_usage_usd - $4) ELSE daily_usage_usd END,
 weekly_usage_usd = CASE WHEN weekly_window_start IS NOT DISTINCT FROM $2 THEN GREATEST(0, weekly_usage_usd - $4) ELSE weekly_usage_usd END,
 monthly_usage_usd = CASE WHEN monthly_window_start IS NOT DISTINCT FROM $3 THEN GREATEST(0, monthly_usage_usd - $4) ELSE monthly_usage_usd END,
-updated_at = NOW() WHERE id = $5`, snapshot.DailyStart, snapshot.WeeklyStart, snapshot.MonthlyStart, amount, snapshot.SubscriptionID)
+updated_at = NOW() WHERE id = $5`, snapshot.DailyStart, snapshot.WeeklyStart, snapshot.MonthlyStart, amount, snapshot.SubscriptionID, dailyGeneration)
 	return err
 }
 

@@ -25,6 +25,8 @@ const (
 	FieldUserID = "user_id"
 	// FieldGroupID holds the string denoting the group_id field in the database.
 	FieldGroupID = "group_id"
+	// FieldLegacyRouteGroupID holds the string denoting the legacy_route_group_id field in the database.
+	FieldLegacyRouteGroupID = "legacy_route_group_id"
 	// FieldStartsAt holds the string denoting the starts_at field in the database.
 	FieldStartsAt = "starts_at"
 	// FieldExpiresAt holds the string denoting the expires_at field in the database.
@@ -97,6 +99,7 @@ var Columns = []string{
 	FieldDeletedAt,
 	FieldUserID,
 	FieldGroupID,
+	FieldLegacyRouteGroupID,
 	FieldStartsAt,
 	FieldExpiresAt,
 	FieldStatus,
@@ -180,6 +183,11 @@ func ByUserID(opts ...sql.OrderTermOption) OrderOption {
 // ByGroupID orders the results by the group_id field.
 func ByGroupID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldGroupID, opts...).ToFunc()
+}
+
+// ByLegacyRouteGroupID orders the results by the legacy_route_group_id field.
+func ByLegacyRouteGroupID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLegacyRouteGroupID, opts...).ToFunc()
 }
 
 // ByStartsAt orders the results by the starts_at field.

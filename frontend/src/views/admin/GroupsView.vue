@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
     <TablePageLayout>
+      <template #actions><GroupSubscriptionNav /></template>
       <template #filters>
         <div
           class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start"
@@ -103,6 +104,14 @@
               {{ t("admin.groups.sortOrder") }}
             </button>
             <button
+              v-if="!authStore.isSimpleMode"
+              type="button"
+              class="btn btn-secondary"
+              @click="openNewSubscription"
+            >
+              {{ t('admin.groups.subscription.createTemplate') }}
+            </button>
+            <button
               @click="openCreateModal"
               class="btn btn-primary"
               data-tour="groups-create-btn"
@@ -161,7 +170,7 @@
                                 : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
               ]"
             >
-              <PlatformIcon :platform="value" size="xs" />
+              <PlatformIcon v-if="value !== 'subscription'" :platform="value" size="xs" />
               {{ t("admin.groups.platforms." + value, platformLabel(value)) }}
             </span>
           </template>
@@ -180,7 +189,7 @@
                 {{
                   row.subscription_type === "subscription"
                     ? t("admin.groups.subscription.subscription")
-                    : t("admin.groups.subscription.standard")
+                    : row.subscription_type === "legacy_route" ? t("admin.groups.subscription.legacyRoute") : t("admin.groups.subscription.standard")
                 }}
               </span>
               <!-- Subscription Limits - compact single line -->
@@ -197,28 +206,7 @@
                   class="flex flex-wrap items-center gap-x-1 gap-y-0.5"
                 >
                   <span v-if="row.daily_limit_usd" class="whitespace-nowrap">
-                    <span
-                      v-if="usageLoading"
-                      class="font-medium text-gray-400 dark:text-gray-500"
-                      >—</span
-                    >
-                    <span
-                      v-else
-                      :class="
-                        getQuotaUsageClass(
-                          usageMap.get(row.id)?.today_cost ?? 0,
-                          row.daily_limit_usd
-                        )
-                      "
-                      >{{
-                        formatUsd(usageMap.get(row.id)?.today_cost ?? 0)
-                      }}</span
-                    >
-                    <span class="text-gray-400 dark:text-gray-500">
-                      / {{ formatUsd(row.daily_limit_usd) }}/{{
-                        t("admin.groups.limitDay")
-                      }}</span
-                    >
+                    {{ formatUsd(row.daily_limit_usd) }}/{{ t("admin.groups.limitDay") }}
                   </span>
                   <span
                     v-if="
@@ -247,28 +235,20 @@
                 <span v-else class="text-gray-400 dark:text-gray-500">{{
                   t("admin.groups.subscription.noLimit")
                 }}</span>
-                <div class="text-gray-400 dark:text-gray-500">
-                  {{ t("admin.groups.usageTotal") }}
-                  <span class="ml-1 font-medium text-gray-600 dark:text-gray-300"
-                    >{{
-                      usageLoading
-                        ? "—"
-                        : formatUsd(usageMap.get(row.id)?.total_cost ?? 0)
-                    }}</span
-                  >
-                </div>
               </div>
             </div>
           </template>
 
-          <template #cell-rate_multiplier="{ value }">
-            <span class="text-sm text-gray-700 dark:text-gray-300"
+          <template #cell-rate_multiplier="{ value, row }">
+            <span v-if="row.platform === 'subscription'" class="text-gray-400">—</span>
+            <span v-else class="text-sm text-gray-700 dark:text-gray-300"
               >{{ value }}x</span
             >
           </template>
 
-          <template #cell-is_exclusive="{ value }">
-            <span :class="['badge', value ? 'badge-primary' : 'badge-gray']">
+          <template #cell-is_exclusive="{ value, row }">
+            <span v-if="row.platform === 'subscription'" class="text-gray-400">—</span>
+            <span v-else :class="['badge', value ? 'badge-primary' : 'badge-gray']">
               {{
                 value ? t("admin.groups.exclusive") : t("admin.groups.public")
               }}
@@ -276,7 +256,8 @@
           </template>
 
           <template #cell-account_count="{ row }">
-            <div class="space-y-0.5 text-xs">
+            <span v-if="row.platform === 'subscription'" class="text-gray-400">—</span>
+            <div v-else class="space-y-0.5 text-xs">
               <div>
                 <span class="text-gray-500 dark:text-gray-400">{{
                   t("admin.groups.accountsAvailable")
@@ -333,7 +314,7 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <div v-if="usageLoading" class="text-xs text-gray-400">—</div>
+            <div v-if="usageLoading || row.platform === 'subscription'" class="text-xs text-gray-400">—</div>
             <div v-else class="space-y-0.5 text-xs">
               <div class="text-gray-500 dark:text-gray-400">
                 <span class="text-gray-400 dark:text-gray-500">{{
@@ -389,7 +370,7 @@
                 <span class="text-xs">{{ t("common.edit") }}</span>
               </button>
               <button
-                v-if="!authStore.isSimpleMode"
+                v-if="!authStore.isSimpleMode && row.subscription_type === 'standard'"
                 data-testid="group-duplicate"
                 :title="
                   duplicatingGroupIds.has(row.id)
@@ -421,7 +402,7 @@
                 }}</span>
               </button>
               <button
-                v-if="!authStore.isSimpleMode"
+                v-if="!authStore.isSimpleMode && row.platform !== 'subscription'"
                 data-testid="group-rate-multipliers"
                 @click="handleRateMultipliers(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-purple-600 dark:hover:bg-dark-700 dark:hover:text-purple-400"
@@ -432,7 +413,7 @@
                 }}</span>
               </button>
               <button
-                v-if="!authStore.isSimpleMode"
+                v-if="!authStore.isSimpleMode && row.platform !== 'subscription'"
                 data-testid="group-rpm-overrides"
                 @click="handleRPMOverrides(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-orange-600 dark:hover:bg-dark-700 dark:hover:text-orange-400"
@@ -474,6 +455,43 @@
         />
       </template>
     </TablePageLayout>
+
+    <PlanEditDialog v-if="showNewSubscription" :show="true" :plan="null" :groups="availableAllowances"
+      :payment-config="subscriptionPaymentConfig" :can-sell="!!subscriptionPaymentConfig?.enabled" :start-for-sale="false"
+      @close="showNewSubscription = false" @saved="loadGroups" />
+    <BaseDialog
+      :show="showSubscriptionTemplate"
+      :title="t('admin.groups.subscription.editTemplate')"
+      @close="showSubscriptionTemplate = false"
+    >
+      <form id="subscription-template-form" class="space-y-4" @submit.prevent="saveSubscriptionTemplate">
+        <label class="block">
+          <span class="input-label">{{ t('admin.groups.form.name') }}</span>
+          <input v-model.trim="subscriptionTemplateForm.name" type="text" class="input" required />
+        </label>
+        <label class="block">
+          <span class="input-label">{{ t('admin.groups.form.description') }}</span>
+          <textarea v-model="subscriptionTemplateForm.description" class="input" rows="2" />
+        </label>
+        <label v-for="(label, field) in subscriptionLimitLabels" :key="field" class="block">
+          <span class="input-label">{{ t(label) }}</span>
+          <input v-model.number="subscriptionTemplateForm[field]" type="number" min="0.00000001" step="any" class="input" :placeholder="t('payment.admin.unlimited')" />
+        </label>
+        <label class="block">
+          <span class="input-label">{{ t('common.status') }}</span>
+          <select v-model="subscriptionTemplateForm.status" class="input">
+            <option value="active">{{ t('common.active') }}</option>
+            <option value="inactive">{{ t('common.inactive') }}</option>
+          </select>
+        </label>
+      </form>
+      <template #footer>
+        <div class="flex justify-end gap-3">
+          <button type="button" class="btn btn-secondary" @click="showSubscriptionTemplate = false">{{ t('common.cancel') }}</button>
+          <button type="submit" form="subscription-template-form" class="btn btn-primary" :disabled="submitting">{{ t('common.save') }}</button>
+        </div>
+      </template>
+    </BaseDialog>
 
     <!-- Create Group Modal -->
     <BaseDialog
@@ -648,7 +666,6 @@
           v-model:mappings="createForm.reasoning_effort_mappings"
         />
         <div
-          v-if="createForm.subscription_type !== 'subscription'"
           data-tour="group-form-exclusive"
         >
           <div class="mb-1.5 flex items-center gap-1">
@@ -703,68 +720,6 @@
                   : t("admin.groups.public")
               }}
             </span>
-          </div>
-        </div>
-
-        <!-- Subscription Configuration -->
-        <div class="mt-4 border-t pt-4">
-          <div>
-            <label class="input-label">{{
-              t("admin.groups.subscription.type")
-            }}</label>
-            <Select
-              v-model="createForm.subscription_type"
-              :options="subscriptionTypeOptions"
-            />
-            <p class="input-hint">
-              {{ t("admin.groups.subscription.typeHint") }}
-            </p>
-          </div>
-
-          <!-- Subscription limits (only show when subscription type is selected) -->
-          <div
-            v-if="createForm.subscription_type === 'subscription'"
-            class="space-y-4 border-l-2 border-primary-200 pl-4 dark:border-primary-800"
-          >
-            <div>
-              <label class="input-label">{{
-                t("admin.groups.subscription.dailyLimit")
-              }}</label>
-              <input
-                v-model.number="createForm.daily_limit_usd"
-                type="number"
-                step="0.01"
-                min="0"
-                class="input"
-                :placeholder="t('admin.groups.subscription.noLimit')"
-              />
-            </div>
-            <div>
-              <label class="input-label">{{
-                t("admin.groups.subscription.weeklyLimit")
-              }}</label>
-              <input
-                v-model.number="createForm.weekly_limit_usd"
-                type="number"
-                step="0.01"
-                min="0"
-                class="input"
-                :placeholder="t('admin.groups.subscription.noLimit')"
-              />
-            </div>
-            <div>
-              <label class="input-label">{{
-                t("admin.groups.subscription.monthlyLimit")
-              }}</label>
-              <input
-                v-model.number="createForm.monthly_limit_usd"
-                type="number"
-                step="0.01"
-                min="0"
-                class="input"
-                :placeholder="t('admin.groups.subscription.noLimit')"
-              />
-            </div>
           </div>
         </div>
 
@@ -1187,52 +1142,6 @@
         </div>
 
         <!-- 高峰时段倍率配置（仅订阅类型分组） -->
-        <div v-if="createForm.subscription_type === 'subscription'" class="border-t pt-4">
-          <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-              <input
-                v-model="createForm.peak_rate_enabled"
-                type="checkbox"
-                class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <span>{{ t("admin.groups.peakRate.enable") }}</span>
-            </label>
-          </div>
-          <div
-            v-if="createForm.peak_rate_enabled"
-            class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3"
-          >
-            <div>
-              <label class="input-label">{{ t("admin.groups.peakRate.peakStart") }}</label>
-              <input
-                v-model="createForm.peak_start"
-                type="time"
-                class="input"
-              />
-            </div>
-            <div>
-              <label class="input-label">{{ t("admin.groups.peakRate.peakEnd") }}</label>
-              <input
-                v-model="createForm.peak_end"
-                type="time"
-                class="input"
-              />
-            </div>
-            <div>
-              <label class="input-label">{{ t("admin.groups.peakRate.peakMultiplier") }}</label>
-              <input
-                v-model.number="createForm.peak_rate_multiplier"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                placeholder="1"
-                :title="t('admin.groups.peakRate.multiplierHint')"
-              />
-            </div>
-          </div>
-        </div>
-
         <!-- 分组利润控制（五个平台 token 请求） -->
         <div v-if="isProfitControlPlatform(createForm.platform)" class="border-t pt-4">
           <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
@@ -1904,10 +1813,7 @@
 
         <!-- 无效请求兜底（仅 anthropic/antigravity 平台，且非订阅分组） -->
         <div
-          v-if="
-            ['anthropic', 'antigravity'].includes(createForm.platform) &&
-            createForm.subscription_type !== 'subscription'
-          "
+          v-if="['anthropic', 'antigravity'].includes(createForm.platform)"
           class="border-t pt-4"
         >
           <label class="input-label">{{
@@ -2312,7 +2218,7 @@
           v-model:over-limit="editForm.max_reasoning_effort_over_limit"
           v-model:mappings="editForm.reasoning_effort_mappings"
         />
-        <div v-if="editForm.subscription_type !== 'subscription'">
+        <div v-if="editForm.subscription_type === 'standard'">
           <div class="mb-1.5 flex items-center gap-1">
             <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
               {{ t("admin.groups.form.exclusive") }}
@@ -2370,69 +2276,6 @@
         <div>
           <label class="input-label">{{ t("admin.groups.form.status") }}</label>
           <Select v-model="editForm.status" :options="editStatusOptions" />
-        </div>
-
-        <!-- Subscription Configuration -->
-        <div class="mt-4 border-t pt-4">
-          <div>
-            <label class="input-label">{{
-              t("admin.groups.subscription.type")
-            }}</label>
-            <Select
-              v-model="editForm.subscription_type"
-              :options="subscriptionTypeOptions"
-              :disabled="true"
-            />
-            <p class="input-hint">
-              {{ t("admin.groups.subscription.typeNotEditable") }}
-            </p>
-          </div>
-
-          <!-- Subscription limits (only show when subscription type is selected) -->
-          <div
-            v-if="editForm.subscription_type === 'subscription'"
-            class="space-y-4 border-l-2 border-primary-200 pl-4 dark:border-primary-800"
-          >
-            <div>
-              <label class="input-label">{{
-                t("admin.groups.subscription.dailyLimit")
-              }}</label>
-              <input
-                v-model.number="editForm.daily_limit_usd"
-                type="number"
-                step="0.01"
-                min="0"
-                class="input"
-                :placeholder="t('admin.groups.subscription.noLimit')"
-              />
-            </div>
-            <div>
-              <label class="input-label">{{
-                t("admin.groups.subscription.weeklyLimit")
-              }}</label>
-              <input
-                v-model.number="editForm.weekly_limit_usd"
-                type="number"
-                step="0.01"
-                min="0"
-                class="input"
-                :placeholder="t('admin.groups.subscription.noLimit')"
-              />
-            </div>
-            <div>
-              <label class="input-label">{{
-                t("admin.groups.subscription.monthlyLimit")
-              }}</label>
-              <input
-                v-model.number="editForm.monthly_limit_usd"
-                type="number"
-                step="0.01"
-                min="0"
-                class="input"
-                :placeholder="t('admin.groups.subscription.noLimit')"
-              />
-            </div>
-          </div>
         </div>
 
         <div class="border-t pt-4">
@@ -2854,7 +2697,7 @@
         </div>
 
         <!-- 高峰时段倍率配置（仅订阅类型分组） -->
-        <div v-if="editForm.subscription_type === 'subscription'" class="border-t pt-4">
+        <div v-if="editForm.subscription_type === 'legacy_route'" class="border-t pt-4">
           <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
             <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
               <input
@@ -3582,7 +3425,7 @@
         <div
           v-if="
             ['anthropic', 'antigravity'].includes(editForm.platform) &&
-            editForm.subscription_type !== 'subscription'
+            editForm.subscription_type === 'standard'
           "
           class="border-t pt-4"
         >
@@ -4342,6 +4185,9 @@ import {
   GROUP_PLATFORM_OPTIONS,
 } from "@/constants/platforms";
 import type { Column } from "@/components/common/types";
+import PlanEditDialog from "./orders/PlanEditDialog.vue";
+import { adminPaymentAPI, type AdminPaymentConfig } from "@/api/admin/payment";
+import GroupSubscriptionNav from "@/components/admin/group/GroupSubscriptionNav.vue";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import TablePageLayout from "@/components/layout/TablePageLayout.vue";
 import DataTable from "@/components/common/DataTable.vue";
@@ -4625,7 +4471,7 @@ const saveColumnsToStorage = () => {
 
 const isColumnVisible = (key: string) => !hiddenColumns.has(key);
 const hasVisibleUsageSummaryConsumer = computed(
-  () => !authStore.isSimpleMode && (isColumnVisible("usage") || isColumnVisible("billing_type")),
+  () => !authStore.isSimpleMode && isColumnVisible("usage"),
 );
 const hasVisibleCapacityColumn = computed(() => !authStore.isSimpleMode && isColumnVisible("capacity"));
 
@@ -4641,7 +4487,7 @@ const toggleColumn = (key: string) => {
   }
   saveColumnsToStorage();
 
-  if (wasHidden && (key === "usage" || key === "billing_type")) {
+  if (wasHidden && key === "usage") {
     loadUsageSummary();
   }
   if (wasHidden && key === "capacity") {
@@ -4681,6 +4527,7 @@ const platformOptions = computed(() =>
 const platformFilterOptions = computed(() => [
   { value: "", label: t("admin.groups.allPlatforms") },
   ...GROUP_PLATFORM_OPTIONS,
+  ...(!authStore.isSimpleMode ? [{ value: "subscription" as const, label: t("admin.groups.platforms.subscription") }] : []),
 ]);
 
 const compositeRoutePlatformOptions = computed(() => [
@@ -4721,11 +4568,6 @@ const compositeRouteMatchOptions = computed(() => [
 const editStatusOptions = computed(() => [
   { value: "active", label: t("admin.accounts.status.active") },
   { value: "inactive", label: t("admin.accounts.status.inactive") },
-]);
-
-const subscriptionTypeOptions = computed(() => [
-  { value: "standard", label: t("admin.groups.subscription.standard") },
-  { value: "subscription", label: t("admin.groups.subscription.subscription") },
 ]);
 
 // 降级分组选项（创建时）- 仅包含 anthropic 平台且未启用 claude_code_only 的分组
@@ -4773,7 +4615,7 @@ const invalidRequestFallbackOptions = computed(() => {
     (g) =>
       g.platform === "anthropic" &&
       g.status === "active" &&
-      g.subscription_type !== "subscription" &&
+      g.subscription_type === "standard" &&
       g.fallback_group_id_on_invalid_request === null,
   );
   eligibleGroups.forEach((g) => {
@@ -4792,7 +4634,7 @@ const invalidRequestFallbackOptionsForEdit = computed(() => {
     (g) =>
       g.platform === "anthropic" &&
       g.status === "active" &&
-      g.subscription_type !== "subscription" &&
+      g.subscription_type === "standard" &&
       g.fallback_group_id_on_invalid_request === null &&
       g.id !== currentId,
   );
@@ -4883,6 +4725,27 @@ let abortController: AbortController | null = null;
 
 const showCreateModal = ref(false);
 const showEditModal = ref(false);
+const showNewSubscription = ref(false);
+const availableAllowances = ref<AdminGroup[]>([]);
+const subscriptionPaymentConfig = ref<AdminPaymentConfig | null>(null);
+const openNewSubscription = async () => {
+  showNewSubscription.value = true;
+  const [groups, config] = await Promise.allSettled([adminAPI.groups.getAll('subscription'), adminPaymentAPI.getConfig()]);
+  availableAllowances.value = groups.status === 'fulfilled' ? groups.value ?? [] : [];
+  subscriptionPaymentConfig.value = config.status === 'fulfilled' ? config.value?.data ?? null : null;
+  if (groups.status === 'rejected' || config.status === 'rejected') appStore.showError(t('common.error'));
+};
+const showSubscriptionTemplate = ref(false);
+const subscriptionTemplateID = ref<number | null>(null);
+const subscriptionLimitLabels = {
+  daily_limit_usd: 'admin.groups.subscription.dailyLimit',
+  weekly_limit_usd: 'admin.groups.subscription.weeklyLimit',
+  monthly_limit_usd: 'admin.groups.subscription.monthlyLimit',
+} as const;
+const subscriptionTemplateForm = reactive({
+  name: '', description: '', status: 'active' as AdminGroup['status'],
+  daily_limit_usd: '' as number | '', weekly_limit_usd: '' as number | '', monthly_limit_usd: '' as number | '',
+});
 const showDeleteDialog = ref(false);
 const pendingLiveForm = ref<"create" | "edit" | null>(null);
 const showUnsupportedLiveConfirm = computed(
@@ -4904,7 +4767,7 @@ const rateMultipliersGroup = ref<AdminGroup | null>(null);
 const showRPMOverridesModal = ref(false);
 const rpmOverridesGroup = ref<AdminGroup | null>(null);
 const sortableGroups = ref<AdminGroup[]>([]);
-type ConcreteGroupPlatform = Exclude<GroupPlatform, "composite">;
+type ConcreteGroupPlatform = Exclude<GroupPlatform, "composite" | "subscription">;
 type CompositeRouteFormState = {
   public_model: string;
   match_type: CompositeRouteMatchType;
@@ -5006,9 +4869,6 @@ const createForm = reactive({
   rate_multiplier: 1.0,
   is_exclusive: false,
   subscription_type: "standard" as SubscriptionType,
-  daily_limit_usd: null as number | null,
-  weekly_limit_usd: null as number | null,
-  monthly_limit_usd: null as number | null,
   long_context_pricing_enabled: true,
   force_openai_fast: false,
   force_openai_ultrafast: false,
@@ -5374,9 +5234,6 @@ const editForm = reactive({
   is_exclusive: false,
   status: "active" as "active" | "inactive",
   subscription_type: "standard" as SubscriptionType,
-  daily_limit_usd: null as number | null,
-  weekly_limit_usd: null as number | null,
-  monthly_limit_usd: null as number | null,
   long_context_pricing_enabled: true,
   force_openai_fast: false,
   force_openai_ultrafast: false,
@@ -5732,23 +5589,6 @@ const formatCost = (cost: number): string => {
 const formatUsd = (cost: number | null | undefined): string =>
   `$${formatCost(cost ?? 0)}`;
 
-const getQuotaUsageClass = (
-  used: number,
-  limit: number | null | undefined,
-): string => {
-  if (!limit || limit <= 0) {
-    return "font-medium text-gray-700 dark:text-gray-300";
-  }
-  const ratio = used / limit;
-  if (ratio >= 1) {
-    return "font-semibold text-red-600 dark:text-red-400";
-  }
-  if (ratio >= 0.8) {
-    return "font-semibold text-amber-600 dark:text-amber-400";
-  }
-  return "font-medium text-gray-700 dark:text-gray-300";
-};
-
 const loadUsageSummary = async () => {
   if (!hasVisibleUsageSummaryConsumer.value) {
     usageLoading.value = false;
@@ -5850,10 +5690,6 @@ const closeCreateModal = () => {
   createForm.platform = "anthropic";
   createForm.rate_multiplier = 1.0;
   createForm.is_exclusive = false;
-  createForm.subscription_type = "standard";
-  createForm.daily_limit_usd = null;
-  createForm.weekly_limit_usd = null;
-  createForm.monthly_limit_usd = null;
   createForm.allow_image_generation = false;
   createForm.allow_batch_image_generation = false;
   createForm.image_count_billing = false;
@@ -5904,25 +5740,6 @@ const closeCreateModal = () => {
   createReasoningEffortPolicyRef.value?.resetValidation();
   resetModelAllowlistState(createModelAllowlistState);
   createModelRoutingRules.value = [];
-};
-
-const normalizeOptionalLimit = (
-  value: number | string | null | undefined,
-): number | null => {
-  if (value === null || value === undefined) {
-    return null;
-  }
-
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return null;
-    }
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  }
-
-  return Number.isFinite(value) && value > 0 ? value : null;
 };
 
 const normalizeRateMultiplier = (
@@ -6011,15 +5828,6 @@ const handleCreateGroup = async () => {
         createForm.model_pricing,
         createForm.platform,
       ),
-      daily_limit_usd: normalizeOptionalLimit(
-        createForm.daily_limit_usd as number | string | null,
-      ),
-      weekly_limit_usd: normalizeOptionalLimit(
-        createForm.weekly_limit_usd as number | string | null,
-      ),
-      monthly_limit_usd: normalizeOptionalLimit(
-        createForm.monthly_limit_usd as number | string | null,
-      ),
       ...(Object.keys(videoModelPrices).length > 0
         ? { video_model_prices: videoModelPrices }
         : {}),
@@ -6057,11 +5865,7 @@ const handleCreateGroup = async () => {
     };
     delete (requestData as Record<string, unknown>).profit_min_margin_percent;
     delete (requestData as Record<string, unknown>).profit_safety_buffer_percent;
-    // v-model.number 清空输入框时产生 ""，转为 null 让后端设为无限制
     const emptyToNull = (v: any) => (v === "" ? null : v);
-    requestData.daily_limit_usd = emptyToNull(requestData.daily_limit_usd);
-    requestData.weekly_limit_usd = emptyToNull(requestData.weekly_limit_usd);
-    requestData.monthly_limit_usd = emptyToNull(requestData.monthly_limit_usd);
     requestData.image_rate_multiplier = normalizeRateMultiplier(
       requestData.image_rate_multiplier,
     );
@@ -6131,7 +5935,44 @@ const handleCreateGroup = async () => {
   }
 };
 
+const openSubscriptionTemplate = (group: AdminGroup) => {
+  subscriptionTemplateID.value = group.id;
+  subscriptionTemplateForm.name = group?.name ?? '';
+  subscriptionTemplateForm.description = group?.description ?? '';
+  subscriptionTemplateForm.status = group?.status ?? 'active';
+  subscriptionTemplateForm.daily_limit_usd = group?.daily_limit_usd ?? '';
+  subscriptionTemplateForm.weekly_limit_usd = group?.weekly_limit_usd ?? '';
+  subscriptionTemplateForm.monthly_limit_usd = group?.monthly_limit_usd ?? '';
+  showSubscriptionTemplate.value = true;
+};
+
+const saveSubscriptionTemplate = async () => {
+  if (!subscriptionTemplateForm.name || submitting.value || subscriptionTemplateID.value === null) return;
+  const { name, description, status, daily_limit_usd, weekly_limit_usd, monthly_limit_usd } = subscriptionTemplateForm;
+  const fields = {
+    name, description,
+    daily_limit_usd: daily_limit_usd === '' ? null : daily_limit_usd,
+    weekly_limit_usd: weekly_limit_usd === '' ? null : weekly_limit_usd,
+    monthly_limit_usd: monthly_limit_usd === '' ? null : monthly_limit_usd,
+  };
+  submitting.value = true;
+  try {
+    await adminAPI.groups.update(subscriptionTemplateID.value, { ...fields, status });
+    showSubscriptionTemplate.value = false;
+    appStore.showSuccess(t('common.saved'));
+    await loadGroups();
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('common.error')));
+  } finally {
+    submitting.value = false;
+  }
+};
+
 const handleEdit = async (group: AdminGroup) => {
+  if (group.platform === 'subscription') {
+    openSubscriptionTemplate(group);
+    return;
+  }
   editingGroup.value = group;
   editForm.name = group.name;
   editForm.description = group.description || "";
@@ -6146,9 +5987,6 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.is_exclusive = group.is_exclusive;
   editForm.status = group.status;
   editForm.subscription_type = group.subscription_type || "standard";
-  editForm.daily_limit_usd = group.daily_limit_usd;
-  editForm.weekly_limit_usd = group.weekly_limit_usd;
-  editForm.monthly_limit_usd = group.monthly_limit_usd;
   editForm.long_context_pricing_enabled =
     group.long_context_pricing_enabled ?? true;
   editForm.force_openai_fast = group.force_openai_fast ?? false;
@@ -6345,6 +6183,7 @@ const handleUpdateGroup = async () => {
     // 转换 fallback_group_id: null -> 0 (后端使用 0 表示清除)
     const payload = {
       ...editForm,
+      subscription_type: undefined,
       force_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.force_openai_fast,
@@ -6360,15 +6199,6 @@ const handleUpdateGroup = async () => {
       model_pricing: groupPricingToAPI(
         editForm.model_pricing,
         editForm.platform,
-      ),
-      daily_limit_usd: normalizeOptionalLimit(
-        editForm.daily_limit_usd as number | string | null,
-      ),
-      weekly_limit_usd: normalizeOptionalLimit(
-        editForm.weekly_limit_usd as number | string | null,
-      ),
-      monthly_limit_usd: normalizeOptionalLimit(
-        editForm.monthly_limit_usd as number | string | null,
       ),
       video_model_prices: serializeVideoModelPrices(
         editForm.video_model_prices,
@@ -6420,11 +6250,6 @@ const handleUpdateGroup = async () => {
     };
     delete (payload as Record<string, unknown>).profit_min_margin_percent;
     delete (payload as Record<string, unknown>).profit_safety_buffer_percent;
-    // v-model.number 清空输入框时产生 ""，转为 null 让后端设为无限制
-    const emptyToNull = (v: any) => (v === "" ? null : v);
-    payload.daily_limit_usd = emptyToNull(payload.daily_limit_usd);
-    payload.weekly_limit_usd = emptyToNull(payload.weekly_limit_usd);
-    payload.monthly_limit_usd = emptyToNull(payload.monthly_limit_usd);
     payload.image_rate_multiplier = normalizeRateMultiplier(
       payload.image_rate_multiplier,
     );
@@ -6747,27 +6572,11 @@ const confirmDelete = async () => {
   }
 };
 
-// 监听 subscription_type 变化，订阅模式时 is_exclusive 默认为 true；标准模式清空高峰配置
-watch(
-  () => createForm.subscription_type,
-  (newVal) => {
-    if (newVal === "subscription") {
-      createForm.is_exclusive = true;
-      createForm.fallback_group_id_on_invalid_request = null;
-    } else {
-      createForm.peak_rate_enabled = false;
-      createForm.peak_start = "";
-      createForm.peak_end = "";
-      createForm.peak_rate_multiplier = 1.0;
-    }
-  },
-);
-
 // 编辑表单：切回标准模式时清空高峰配置，避免残留随更新请求提交被后端拒绝
 watch(
   () => editForm.subscription_type,
   (newVal) => {
-    if (newVal !== "subscription") {
+    if (newVal !== "subscription" && newVal !== "legacy_route") {
       editForm.peak_rate_enabled = false;
       editForm.peak_start = "";
       editForm.peak_end = "";

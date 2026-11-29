@@ -24,6 +24,32 @@ def restore_pending_services(host, saved):
         d.save(Path(host.c["deploy_dir"]) / "handoff-active.json", {**saved, "pending_services": remaining})
 
 
+def require_subscription_bridge(host):
+    """Call under the deployment lock before executing the allowance rewrite."""
+    saved = d.read(Path(host.c["deploy_dir"]) / "handoff-active.json")
+    slot, target = saved["slot"], saved["target"]
+    d.require(slot == host.selected() and target["source"] == d.SUBSCRIPTION_BRIDGE_SOURCE,
+              "the accepted billing bridge must own ingress")
+    d.require(not any(saved.get(k) for k in ("retiring", "core_only", "pending_services"))
+              and not host.marker.exists() and not host.pending.exists(), "billing handoff has not finished")
+    state = host.runtime(slot, target, "active")
+    d.require(state["boot_id"] == saved["boot_id"], "billing bridge boot changed")
+    host.identity(slot, state["boot_id"])
+    peer = Switch.other(slot)
+    try:
+        host.use(peer)
+        status = host.inspect(host.c["app_container"])["State"]
+        d.require(not status["Restarting"], "previous billing instance restarting")
+        if status["Running"]:
+            old = host.control(peer)
+            d.require(old["phase"] == "standby" and not old["requests"] and not old["background"]
+                      and not host.connections(peer), "previous billing instance still serving")
+        else:
+            d.require(status["Status"] in ("created", "exited"), "previous billing instance unresolved")
+    finally:
+        host.use(slot)
+
+
 def retire_previous(host, saved):
     peer = saved.get("retiring")
     if not peer:

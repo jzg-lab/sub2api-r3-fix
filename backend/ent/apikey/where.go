@@ -90,6 +90,11 @@ func GroupID(v int64) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldGroupID, v))
 }
 
+// BillingSource applies equality check predicate on the "billing_source" field. It's identical to BillingSourceEQ.
+func BillingSource(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldBillingSource, v))
+}
+
 // Status applies equality check predicate on the "status" field. It's identical to StatusEQ.
 func Status(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldStatus, v))
@@ -478,6 +483,81 @@ func RouteGroupIdsIsNil() predicate.APIKey {
 // RouteGroupIdsNotNil applies the NotNil predicate on the "route_group_ids" field.
 func RouteGroupIdsNotNil() predicate.APIKey {
 	return predicate.APIKey(sql.FieldNotNull(FieldRouteGroupIds))
+}
+
+// BillingSourceEQ applies the EQ predicate on the "billing_source" field.
+func BillingSourceEQ(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldBillingSource, v))
+}
+
+// BillingSourceNEQ applies the NEQ predicate on the "billing_source" field.
+func BillingSourceNEQ(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNEQ(FieldBillingSource, v))
+}
+
+// BillingSourceIn applies the In predicate on the "billing_source" field.
+func BillingSourceIn(vs ...string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldIn(FieldBillingSource, vs...))
+}
+
+// BillingSourceNotIn applies the NotIn predicate on the "billing_source" field.
+func BillingSourceNotIn(vs ...string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotIn(FieldBillingSource, vs...))
+}
+
+// BillingSourceGT applies the GT predicate on the "billing_source" field.
+func BillingSourceGT(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGT(FieldBillingSource, v))
+}
+
+// BillingSourceGTE applies the GTE predicate on the "billing_source" field.
+func BillingSourceGTE(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGTE(FieldBillingSource, v))
+}
+
+// BillingSourceLT applies the LT predicate on the "billing_source" field.
+func BillingSourceLT(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLT(FieldBillingSource, v))
+}
+
+// BillingSourceLTE applies the LTE predicate on the "billing_source" field.
+func BillingSourceLTE(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLTE(FieldBillingSource, v))
+}
+
+// BillingSourceContains applies the Contains predicate on the "billing_source" field.
+func BillingSourceContains(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldContains(FieldBillingSource, v))
+}
+
+// BillingSourceHasPrefix applies the HasPrefix predicate on the "billing_source" field.
+func BillingSourceHasPrefix(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldHasPrefix(FieldBillingSource, v))
+}
+
+// BillingSourceHasSuffix applies the HasSuffix predicate on the "billing_source" field.
+func BillingSourceHasSuffix(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldHasSuffix(FieldBillingSource, v))
+}
+
+// BillingSourceIsNil applies the IsNil predicate on the "billing_source" field.
+func BillingSourceIsNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldIsNull(FieldBillingSource))
+}
+
+// BillingSourceNotNil applies the NotNil predicate on the "billing_source" field.
+func BillingSourceNotNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotNull(FieldBillingSource))
+}
+
+// BillingSourceEqualFold applies the EqualFold predicate on the "billing_source" field.
+func BillingSourceEqualFold(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEqualFold(FieldBillingSource, v))
+}
+
+// BillingSourceContainsFold applies the ContainsFold predicate on the "billing_source" field.
+func BillingSourceContainsFold(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldContainsFold(FieldBillingSource, v))
 }
 
 // StatusEQ applies the EQ predicate on the "status" field.

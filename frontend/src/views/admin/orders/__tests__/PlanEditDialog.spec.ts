@@ -3,6 +3,7 @@ import { defineComponent } from 'vue'
 import { mount } from '@vue/test-utils'
 
 import PlanEditDialog from '../PlanEditDialog.vue'
+import { adminPaymentAPI } from '@/api/admin/payment'
 import type { AdminGroup } from '@/types'
 
 vi.mock('vue-i18n', () => ({
@@ -14,6 +15,8 @@ vi.mock('vue-i18n', () => ({
     },
   }),
 }))
+
+vi.mock('@/api/admin', () => ({ adminAPI: { groups: { create: vi.fn() } } }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
@@ -147,7 +150,7 @@ describe('PlanEditDialog', () => {
       },
     })
 
-    await wrapper.find('input[type="number"]').setValue('9.99')
+    await wrapper.get('[name=price]').setValue('9.99')
 
     expect(wrapper.text()).toContain('preview')
     expect(wrapper.text()).toContain('¥71.43')
@@ -163,13 +166,13 @@ describe('PlanEditDialog', () => {
       },
     })
 
-    await wrapper.find('input[type="number"]').setValue('9.99')
+    await wrapper.get('[name=price]').setValue('9.99')
 
     expect(wrapper.text()).not.toContain('preview')
     expect(wrapper.text()).not.toContain('¥71.43')
   })
 
-  it('allows composite subscription groups for payment plans', () => {
+  it('offers only universal allowances for reuse', async () => {
     const wrapper = mountDialog({
       groups: [
         groupFixture({
@@ -185,12 +188,34 @@ describe('PlanEditDialog', () => {
           platform: 'openai',
           subscription_type: 'standard',
         }),
+        groupFixture({
+          id: 12,
+          name: 'Universal allowance',
+          platform: 'subscription',
+          subscription_type: 'subscription',
+        }),
       ],
     })
 
+    expect(wrapper.text()).not.toContain('admin.groups.subscription.reuseHint')
+    await wrapper.get('[name=reuse]').setValue(true)
+    expect(wrapper.text()).toContain('admin.groups.subscription.reuseHint')
     const options = wrapper.findAll('option').map(option => option.text())
 
-    expect(options).toContain('OpenAI + Claude + Gemini + Grok — composite (1.2x)')
-    expect(options).not.toContain('Standard OpenAI — openai (1x)')
+    expect(options).not.toContain('OpenAI + Claude + Gemini + Grok')
+    expect(options).toContain('Universal allowance')
+    expect(options).not.toContain('Standard OpenAI')
+    expect(options.join(' ')).not.toContain('1.2x')
+  })
+  it('submits allowance and sale in one request', async () => {
+    const wrapper = mountDialog()
+    await wrapper.get('[name=name]').setValue('Universal')
+    await wrapper.get('[name=daily_limit_usd]').setValue('10')
+    await wrapper.get('[name=price]').setValue('12')
+    await wrapper.get('form').trigger('submit')
+    expect(adminPaymentAPI.createPlan).toHaveBeenCalledWith(expect.objectContaining({
+      group_id: undefined, name: 'Universal', price: 12, for_sale: true,
+      allowance: { daily_limit_usd: 10, weekly_limit_usd: null, monthly_limit_usd: null },
+    }))
   })
 })

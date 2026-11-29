@@ -79,6 +79,20 @@ func (_c *UserSubscriptionCreate) SetGroupID(v int64) *UserSubscriptionCreate {
 	return _c
 }
 
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (_c *UserSubscriptionCreate) SetLegacyRouteGroupID(v int64) *UserSubscriptionCreate {
+	_c.mutation.SetLegacyRouteGroupID(v)
+	return _c
+}
+
+// SetNillableLegacyRouteGroupID sets the "legacy_route_group_id" field if the given value is not nil.
+func (_c *UserSubscriptionCreate) SetNillableLegacyRouteGroupID(v *int64) *UserSubscriptionCreate {
+	if v != nil {
+		_c.SetLegacyRouteGroupID(*v)
+	}
+	return _c
+}
+
 // SetStartsAt sets the "starts_at" field.
 func (_c *UserSubscriptionCreate) SetStartsAt(v time.Time) *UserSubscriptionCreate {
 	_c.mutation.SetStartsAt(v)
@@ -437,6 +451,10 @@ func (_c *UserSubscriptionCreate) createSpec() (*UserSubscription, *sqlgraph.Cre
 		_spec.SetField(usersubscription.FieldDeletedAt, field.TypeTime, value)
 		_node.DeletedAt = &value
 	}
+	if value, ok := _c.mutation.LegacyRouteGroupID(); ok {
+		_spec.SetField(usersubscription.FieldLegacyRouteGroupID, field.TypeInt64, value)
+		_node.LegacyRouteGroupID = &value
+	}
 	if value, ok := _c.mutation.StartsAt(); ok {
 		_spec.SetField(usersubscription.FieldStartsAt, field.TypeTime, value)
 		_node.StartsAt = value
@@ -651,6 +669,30 @@ func (u *UserSubscriptionUpsert) SetGroupID(v int64) *UserSubscriptionUpsert {
 // UpdateGroupID sets the "group_id" field to the value that was provided on create.
 func (u *UserSubscriptionUpsert) UpdateGroupID() *UserSubscriptionUpsert {
 	u.SetExcluded(usersubscription.FieldGroupID)
+	return u
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsert) SetLegacyRouteGroupID(v int64) *UserSubscriptionUpsert {
+	u.Set(usersubscription.FieldLegacyRouteGroupID, v)
+	return u
+}
+
+// UpdateLegacyRouteGroupID sets the "legacy_route_group_id" field to the value that was provided on create.
+func (u *UserSubscriptionUpsert) UpdateLegacyRouteGroupID() *UserSubscriptionUpsert {
+	u.SetExcluded(usersubscription.FieldLegacyRouteGroupID)
+	return u
+}
+
+// AddLegacyRouteGroupID adds v to the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsert) AddLegacyRouteGroupID(v int64) *UserSubscriptionUpsert {
+	u.Add(usersubscription.FieldLegacyRouteGroupID, v)
+	return u
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsert) ClearLegacyRouteGroupID() *UserSubscriptionUpsert {
+	u.SetNull(usersubscription.FieldLegacyRouteGroupID)
 	return u
 }
 
@@ -951,6 +993,34 @@ func (u *UserSubscriptionUpsertOne) SetGroupID(v int64) *UserSubscriptionUpsertO
 func (u *UserSubscriptionUpsertOne) UpdateGroupID() *UserSubscriptionUpsertOne {
 	return u.Update(func(s *UserSubscriptionUpsert) {
 		s.UpdateGroupID()
+	})
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsertOne) SetLegacyRouteGroupID(v int64) *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.SetLegacyRouteGroupID(v)
+	})
+}
+
+// AddLegacyRouteGroupID adds v to the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsertOne) AddLegacyRouteGroupID(v int64) *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.AddLegacyRouteGroupID(v)
+	})
+}
+
+// UpdateLegacyRouteGroupID sets the "legacy_route_group_id" field to the value that was provided on create.
+func (u *UserSubscriptionUpsertOne) UpdateLegacyRouteGroupID() *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.UpdateLegacyRouteGroupID()
+	})
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsertOne) ClearLegacyRouteGroupID() *UserSubscriptionUpsertOne {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.ClearLegacyRouteGroupID()
 	})
 }
 
@@ -1449,6 +1519,34 @@ func (u *UserSubscriptionUpsertBulk) SetGroupID(v int64) *UserSubscriptionUpsert
 func (u *UserSubscriptionUpsertBulk) UpdateGroupID() *UserSubscriptionUpsertBulk {
 	return u.Update(func(s *UserSubscriptionUpsert) {
 		s.UpdateGroupID()
+	})
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsertBulk) SetLegacyRouteGroupID(v int64) *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.SetLegacyRouteGroupID(v)
+	})
+}
+
+// AddLegacyRouteGroupID adds v to the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsertBulk) AddLegacyRouteGroupID(v int64) *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.AddLegacyRouteGroupID(v)
+	})
+}
+
+// UpdateLegacyRouteGroupID sets the "legacy_route_group_id" field to the value that was provided on create.
+func (u *UserSubscriptionUpsertBulk) UpdateLegacyRouteGroupID() *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.UpdateLegacyRouteGroupID()
+	})
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (u *UserSubscriptionUpsertBulk) ClearLegacyRouteGroupID() *UserSubscriptionUpsertBulk {
+	return u.Update(func(s *UserSubscriptionUpsert) {
+		s.ClearLegacyRouteGroupID()
 	})
 }
 

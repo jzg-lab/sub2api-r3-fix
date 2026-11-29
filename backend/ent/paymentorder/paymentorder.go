@@ -50,6 +50,8 @@ const (
 	FieldPlanID = "plan_id"
 	// FieldSubscriptionGroupID holds the string denoting the subscription_group_id field in the database.
 	FieldSubscriptionGroupID = "subscription_group_id"
+	// FieldLegacyRouteGroupID holds the string denoting the legacy_route_group_id field in the database.
+	FieldLegacyRouteGroupID = "legacy_route_group_id"
 	// FieldSubscriptionDays holds the string denoting the subscription_days field in the database.
 	FieldSubscriptionDays = "subscription_days"
 	// FieldProviderInstanceID holds the string denoting the provider_instance_id field in the database.
@@ -128,6 +130,7 @@ var Columns = []string{
 	FieldOrderType,
 	FieldPlanID,
 	FieldSubscriptionGroupID,
+	FieldLegacyRouteGroupID,
 	FieldSubscriptionDays,
 	FieldProviderInstanceID,
 	FieldProviderKey,
@@ -307,6 +310,11 @@ func ByPlanID(opts ...sql.OrderTermOption) OrderOption {
 // BySubscriptionGroupID orders the results by the subscription_group_id field.
 func BySubscriptionGroupID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSubscriptionGroupID, opts...).ToFunc()
+}
+
+// ByLegacyRouteGroupID orders the results by the legacy_route_group_id field.
+func ByLegacyRouteGroupID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLegacyRouteGroupID, opts...).ToFunc()
 }
 
 // BySubscriptionDays orders the results by the subscription_days field.

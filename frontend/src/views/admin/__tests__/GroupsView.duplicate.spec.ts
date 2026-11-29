@@ -54,6 +54,8 @@ vi.mock('@/api/admin', () => ({
   }
 }))
 
+vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getConfig: vi.fn().mockResolvedValue({ data: { enabled: true } }) } }))
+
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({ showSuccess, showError })
 }))
@@ -218,6 +220,25 @@ describe('GroupsView duplicate action', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('creates an allowance template without a model provider', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const createAllowance = wrapper.findAll('button').find(button => button.text() === 'admin.groups.subscription.createTemplate')!
+    await createAllowance.trigger('click')
+    await flushPromises()
+    const form = wrapper.get('#plan-form')
+    await form.get('input[type="text"]').setValue('Universal allowance')
+    await form.findAll('input[type="number"]')[0].setValue('10')
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(createGroup).toHaveBeenCalledWith({
+      name: 'Universal allowance', description: '', platform: 'subscription', subscription_type: 'subscription',
+      daily_limit_usd: 10, weekly_limit_usd: null, monthly_limit_usd: null,
+    })
+    wrapper.unmount()
   })
 
   it('duplicates the selected group, reports success, and refreshes the list', async () => {

@@ -5,7 +5,7 @@ export type KeyGroupProvider = 'anthropic' | 'openai' | 'domestic' | 'other'
 export const KEY_GROUP_PROVIDERS = ['anthropic', 'openai', 'domestic', 'other'] as const
 
 // Classify by the configured upstream platform, never by a group's display name.
-const PROVIDER_BY_PLATFORM: Record<GroupPlatform, KeyGroupProvider> = {
+const PROVIDER_BY_PLATFORM: Partial<Record<GroupPlatform, KeyGroupProvider>> = {
   anthropic: 'anthropic',
   openai: 'openai',
   kimi: 'domestic',

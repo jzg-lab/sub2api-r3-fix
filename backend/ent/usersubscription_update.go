@@ -85,6 +85,33 @@ func (_u *UserSubscriptionUpdate) SetNillableGroupID(v *int64) *UserSubscription
 	return _u
 }
 
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (_u *UserSubscriptionUpdate) SetLegacyRouteGroupID(v int64) *UserSubscriptionUpdate {
+	_u.mutation.ResetLegacyRouteGroupID()
+	_u.mutation.SetLegacyRouteGroupID(v)
+	return _u
+}
+
+// SetNillableLegacyRouteGroupID sets the "legacy_route_group_id" field if the given value is not nil.
+func (_u *UserSubscriptionUpdate) SetNillableLegacyRouteGroupID(v *int64) *UserSubscriptionUpdate {
+	if v != nil {
+		_u.SetLegacyRouteGroupID(*v)
+	}
+	return _u
+}
+
+// AddLegacyRouteGroupID adds value to the "legacy_route_group_id" field.
+func (_u *UserSubscriptionUpdate) AddLegacyRouteGroupID(v int64) *UserSubscriptionUpdate {
+	_u.mutation.AddLegacyRouteGroupID(v)
+	return _u
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (_u *UserSubscriptionUpdate) ClearLegacyRouteGroupID() *UserSubscriptionUpdate {
+	_u.mutation.ClearLegacyRouteGroupID()
+	return _u
+}
+
 // SetStartsAt sets the "starts_at" field.
 func (_u *UserSubscriptionUpdate) SetStartsAt(v time.Time) *UserSubscriptionUpdate {
 	_u.mutation.SetStartsAt(v)
@@ -471,6 +498,15 @@ func (_u *UserSubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err e
 	if _u.mutation.DeletedAtCleared() {
 		_spec.ClearField(usersubscription.FieldDeletedAt, field.TypeTime)
 	}
+	if value, ok := _u.mutation.LegacyRouteGroupID(); ok {
+		_spec.SetField(usersubscription.FieldLegacyRouteGroupID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedLegacyRouteGroupID(); ok {
+		_spec.AddField(usersubscription.FieldLegacyRouteGroupID, field.TypeInt64, value)
+	}
+	if _u.mutation.LegacyRouteGroupIDCleared() {
+		_spec.ClearField(usersubscription.FieldLegacyRouteGroupID, field.TypeInt64)
+	}
 	if value, ok := _u.mutation.StartsAt(); ok {
 		_spec.SetField(usersubscription.FieldStartsAt, field.TypeTime, value)
 	}
@@ -728,6 +764,33 @@ func (_u *UserSubscriptionUpdateOne) SetNillableGroupID(v *int64) *UserSubscript
 	if v != nil {
 		_u.SetGroupID(*v)
 	}
+	return _u
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (_u *UserSubscriptionUpdateOne) SetLegacyRouteGroupID(v int64) *UserSubscriptionUpdateOne {
+	_u.mutation.ResetLegacyRouteGroupID()
+	_u.mutation.SetLegacyRouteGroupID(v)
+	return _u
+}
+
+// SetNillableLegacyRouteGroupID sets the "legacy_route_group_id" field if the given value is not nil.
+func (_u *UserSubscriptionUpdateOne) SetNillableLegacyRouteGroupID(v *int64) *UserSubscriptionUpdateOne {
+	if v != nil {
+		_u.SetLegacyRouteGroupID(*v)
+	}
+	return _u
+}
+
+// AddLegacyRouteGroupID adds value to the "legacy_route_group_id" field.
+func (_u *UserSubscriptionUpdateOne) AddLegacyRouteGroupID(v int64) *UserSubscriptionUpdateOne {
+	_u.mutation.AddLegacyRouteGroupID(v)
+	return _u
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (_u *UserSubscriptionUpdateOne) ClearLegacyRouteGroupID() *UserSubscriptionUpdateOne {
+	_u.mutation.ClearLegacyRouteGroupID()
 	return _u
 }
 
@@ -1146,6 +1209,15 @@ func (_u *UserSubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *UserSu
 	}
 	if _u.mutation.DeletedAtCleared() {
 		_spec.ClearField(usersubscription.FieldDeletedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.LegacyRouteGroupID(); ok {
+		_spec.SetField(usersubscription.FieldLegacyRouteGroupID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedLegacyRouteGroupID(); ok {
+		_spec.AddField(usersubscription.FieldLegacyRouteGroupID, field.TypeInt64, value)
+	}
+	if _u.mutation.LegacyRouteGroupIDCleared() {
+		_spec.ClearField(usersubscription.FieldLegacyRouteGroupID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.StartsAt(); ok {
 		_spec.SetField(usersubscription.FieldStartsAt, field.TypeTime, value)

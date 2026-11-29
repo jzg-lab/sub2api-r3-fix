@@ -1151,7 +1151,25 @@ func TestAdminService_UpdateGroup_ClearsReasoningPolicyForUnsupportedPlatform(t 
 	require.Empty(t, repo.updated.ReasoningEffortMappings)
 }
 
-func TestAdminService_CreateGroup_InvalidPeakRateReturnsBadRequest(t *testing.T) {
+func TestAdminUniversalAllowanceLimits(t *testing.T) {
+	ctx := t.Context()
+	repo := &groupRepoStubForAdmin{getByID: &Group{ID: 1, Platform: SubscriptionTemplatePlatform}}
+	admin := &adminServiceImpl{groupRepo: repo}
+	for _, invalid := range []float64{0, -2, 1e-11} {
+		_, err := admin.CreateGroup(ctx, &CreateGroupInput{Platform: SubscriptionTemplatePlatform, WeeklyLimitUSD: &invalid})
+		require.ErrorContains(t, err, "quota limits")
+		_, err = admin.UpdateGroup(ctx, 1, &UpdateGroupInput{MonthlyLimitUSD: &invalid})
+		require.ErrorContains(t, err, "quota limits")
+	}
+	positive := 2.0
+	repo.getByID.DailyLimitUSD = &positive
+	clearLimit := -1.0
+	updated, err := admin.UpdateGroup(ctx, 1, &UpdateGroupInput{DailyLimitUSD: &clearLimit})
+	require.NoError(t, err)
+	require.Nil(t, updated.DailyLimitUSD)
+}
+
+func TestAdminService_CreateGroup_RetiredPlatformSubscriptionReturnsBadRequest(t *testing.T) {
 	repo := &groupRepoStubForAdmin{}
 	svc := &adminServiceImpl{groupRepo: repo}
 
@@ -1165,9 +1183,7 @@ func TestAdminService_CreateGroup_InvalidPeakRateReturnsBadRequest(t *testing.T)
 		PeakEnd:          "08:30",
 	})
 
-	require.ErrorContains(t, err, "peak_end")
-	require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
-	require.Equal(t, "INVALID_PEAK_RATE_CONFIG", infraerrors.Reason(err))
+	require.ErrorIs(t, err, errPlatformSubscription)
 	require.Nil(t, repo.created)
 }
 
@@ -1188,7 +1204,7 @@ func TestAdminService_UpdateGroup_PeakRateValidation(t *testing.T) {
 				Name:               "subscription-group",
 				Platform:           PlatformOpenAI,
 				Status:             StatusActive,
-				SubscriptionType:   SubscriptionTypeSubscription,
+				SubscriptionType:   legacyRouteSubscriptionType,
 				PeakRateEnabled:    true,
 				PeakStart:          "14:00",
 				PeakEnd:            "18:00",
@@ -1212,13 +1228,13 @@ func TestAdminService_UpdateGroup_PeakRateValidation(t *testing.T) {
 	}
 }
 
-func TestAdminService_UpdateGroup_ClearsPeakRateWhenChangingToStandard(t *testing.T) {
+func TestAdminService_UpdateGroup_ProtectsMigratedRouteType(t *testing.T) {
 	existingGroup := &Group{
 		ID:                 1,
 		Name:               "existing-group",
 		Platform:           PlatformOpenAI,
 		Status:             StatusActive,
-		SubscriptionType:   SubscriptionTypeSubscription,
+		SubscriptionType:   legacyRouteSubscriptionType,
 		PeakRateEnabled:    true,
 		PeakStart:          "14:00",
 		PeakEnd:            "18:00",
@@ -1230,14 +1246,10 @@ func TestAdminService_UpdateGroup_ClearsPeakRateWhenChangingToStandard(t *testin
 	group, err := svc.UpdateGroup(context.Background(), 1, &UpdateGroupInput{
 		SubscriptionType: SubscriptionTypeStandard,
 	})
-	require.NoError(t, err)
-	require.NotNil(t, group)
-	require.NotNil(t, repo.updated)
-	require.Equal(t, SubscriptionTypeStandard, repo.updated.SubscriptionType)
-	require.False(t, repo.updated.PeakRateEnabled)
-	require.Equal(t, "", repo.updated.PeakStart)
-	require.Equal(t, "", repo.updated.PeakEnd)
-	require.Equal(t, 1.0, repo.updated.PeakRateMultiplier)
+	require.ErrorIs(t, err, errPlatformSubscription)
+	require.Nil(t, group)
+	require.Nil(t, repo.updated)
+	require.True(t, existingGroup.PeakRateEnabled)
 }
 
 func TestAdminService_CreateGroup_NormalizesMessagesDispatchModelConfig(t *testing.T) {
@@ -1727,7 +1739,7 @@ func TestAdminService_CreateGroup_InvalidRequestFallbackRejectsSubscription(t *t
 		FallbackGroupIDOnInvalidRequest: &fallbackID,
 	})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "subscription groups cannot set invalid request fallback")
+	require.ErrorIs(t, err, errPlatformSubscription)
 	require.Nil(t, repo.created)
 }
 
@@ -1893,7 +1905,7 @@ func TestAdminService_UpdateGroup_InvalidRequestFallbackSubscriptionMismatch(t *
 		SubscriptionType: SubscriptionTypeSubscription,
 	})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "subscription groups cannot set invalid request fallback")
+	require.ErrorIs(t, err, errPlatformSubscription)
 	require.Nil(t, repo.updated)
 }
 

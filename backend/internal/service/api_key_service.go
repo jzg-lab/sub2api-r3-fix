@@ -65,12 +65,13 @@ const (
 // 若编辑 Key 时无条件整行回写，并发累计的配额与限流计数就会被旧快照覆盖。
 // 因此调用方必须显式声明要改的列。
 type APIKeyUpdateFields struct {
-	Name        bool
-	Status      bool
-	Quota       bool
-	GroupID     bool
-	GroupRoutes bool
-	ExpiresAt   bool
+	Name          bool
+	Status        bool
+	Quota         bool
+	GroupID       bool
+	GroupRoutes   bool
+	BillingSource bool
+	ExpiresAt     bool
 	// QuotaUsed 仅供"重置配额用量"路径声明；常规计费走 IncrementQuotaUsed。
 	QuotaUsed bool
 	// RateLimits 覆盖 rate_limit_5h / _1d / _7d 三个阈值。
@@ -231,6 +232,8 @@ type CreateAPIKeyRequest struct {
 	RateLimit5h float64 `json:"rate_limit_5h"`
 	RateLimit1d float64 `json:"rate_limit_1d"`
 	RateLimit7d float64 `json:"rate_limit_7d"`
+
+	BillingSource *string `json:"billing_source,omitempty"`
 }
 
 // UpdateAPIKeyRequest 更新API Key请求
@@ -253,6 +256,15 @@ type UpdateAPIKeyRequest struct {
 	RateLimit1d         *float64 `json:"rate_limit_1d"`
 	RateLimit7d         *float64 `json:"rate_limit_7d"`
 	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"` // Reset all usage counters to 0
+
+	BillingSource *string `json:"billing_source,omitempty"`
+}
+
+func validateAPIKeyBillingSource(source *string) error {
+	if source != nil && *source != APIKeyBillingBalance && *source != APIKeyBillingSubscription {
+		return infraerrors.BadRequest("API_KEY_BILLING_SOURCE_INVALID", "billing_source must be balance or subscription")
+	}
+	return nil
 }
 
 func validateAPIKeyLimit(v float64) error {
@@ -263,6 +275,9 @@ func validateAPIKeyLimit(v float64) error {
 }
 
 func validateCreateAPIKeyRequest(req CreateAPIKeyRequest) error {
+	if err := validateAPIKeyBillingSource(req.BillingSource); err != nil {
+		return err
+	}
 	for _, v := range []float64{req.Quota, req.RateLimit5h, req.RateLimit1d, req.RateLimit7d} {
 		if err := validateAPIKeyLimit(v); err != nil {
 			return err
@@ -275,6 +290,9 @@ func validateCreateAPIKeyRequest(req CreateAPIKeyRequest) error {
 }
 
 func validateUpdateAPIKeyRequest(req UpdateAPIKeyRequest) error {
+	if err := validateAPIKeyBillingSource(req.BillingSource); err != nil {
+		return err
+	}
 	for _, v := range []*float64{req.Quota, req.RateLimit5h, req.RateLimit1d, req.RateLimit7d} {
 		if v != nil {
 			if err := validateAPIKeyLimit(*v); err != nil {
@@ -482,20 +500,9 @@ func (s *APIKeyService) incrementAPIKeyErrorCount(ctx context.Context, userID in
 }
 
 // canUserBindGroup 检查用户是否可以绑定指定分组
-// 对于订阅类型分组：检查用户是否有有效订阅
-// 对于标准类型分组：使用原有的 AllowedGroups 和 IsExclusive 逻辑
 func (s *APIKeyService) canUserBindGroup(ctx context.Context, user *User, group *Group) bool {
-	// 订阅类型分组：需要有效订阅
-	if group.IsSubscriptionType() {
-		subs, err := s.userSubRepo.ListActiveByUserID(ctx, user.ID)
-		if err != nil {
-			return false
-		}
-		groups := activeSubscriptionGroups(subs, user.ID, time.Now())
-		return canBindSubscriptionGroup(user, group, groups)
-	}
-	// 标准类型分组：使用原有逻辑
-	return user.CanBindGroup(group.ID, group.IsExclusive)
+	allowed, err := canBindAPIKeyGroup(ctx, s.userSubRepo, user, group)
+	return err == nil && allowed
 }
 
 // Create 创建API Key
@@ -527,7 +534,6 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	if err != nil {
 		return nil, err
 	}
-	req.GroupID = primary
 
 	var key string
 
@@ -573,7 +579,6 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		UserID:        userID,
 		Key:           key,
 		Name:          html.EscapeString(req.Name),
-		GroupID:       req.GroupID,
 		RouteGroupIDs: routeIDs,
 		Status:        StatusActive,
 		IPWhitelist:   req.IPWhitelist,
@@ -583,6 +588,13 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		RateLimit5h:   req.RateLimit5h,
 		RateLimit1d:   req.RateLimit1d,
 		RateLimit7d:   req.RateLimit7d,
+	}
+	if primary != nil {
+		apiKey.GroupID, apiKey.Group = &primary.ID, primary
+	}
+	apiKey.BillingSource = apiKey.EffectiveBillingSource()
+	if req.BillingSource != nil {
+		apiKey.BillingSource = *req.BillingSource
 	}
 
 	// Set expiration time if specified
@@ -824,6 +836,10 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	// fields 只登记本次请求真正要改的列。quota_used 与 usage_5h/1d/7d 由计费热路径
 	// 原子递增，除非用户显式点了"重置"，否则这里不用快照把它们写回去。
 	var fields APIKeyUpdateFields
+	if req.BillingSource != nil {
+		apiKey.BillingSource = *req.BillingSource
+		fields.BillingSource = true
+	}
 	// 下面若干分支会顺带把 Status 改回 active（配额扩容、清除过期等），
 	// 所以用原始值比对来决定是否写 status，而不是只看 req.Status。
 	originalStatus := apiKey.Status
@@ -846,13 +862,13 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 		if err != nil {
 			return nil, err
 		}
-		apiKey.GroupID, apiKey.RouteGroupIDs = primary, ids
-		apiKey.Group = nil
+		if apiKey.BillingSource == "" {
+			apiKey.BillingSource = apiKey.EffectiveBillingSource()
+			fields.BillingSource = true
+		}
+		apiKey.GroupID, apiKey.RouteGroupIDs, apiKey.Group = nil, ids, primary
 		if primary != nil {
-			apiKey.Group, err = s.groupRepo.GetByID(ctx, *primary)
-			if err != nil {
-				return nil, err
-			}
+			apiKey.GroupID = &primary.ID
 		}
 		fields.GroupID, fields.GroupRoutes = true, true
 	}
@@ -1050,7 +1066,7 @@ func (s *APIKeyService) IncrementUsage(ctx context.Context, keyID int64) error {
 // GetAvailableGroups 获取用户有权限绑定的分组列表
 // 返回用户可以选择的分组：
 // - 标准类型分组：公开的（非专属）或用户被明确允许的
-// - 订阅类型分组：用户有有效订阅的
+// - 旧订阅分组：分组授权或有效的原套餐权益
 func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([]Group, error) {
 	// 获取用户信息
 	user, err := s.userRepo.GetByID(ctx, userID)
@@ -1086,8 +1102,10 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 
 // canUserBindGroupInternal 内部方法，检查用户是否可以绑定分组（使用预加载的订阅数据）
 func (s *APIKeyService) canUserBindGroupInternal(user *User, group *Group, subscribedGroupIDs map[int64]bool) bool {
-	// 订阅类型分组：需要有效订阅
-	if group.IsSubscriptionType() {
+	if group.IsSubscriptionTemplate() {
+		return false
+	}
+	if group.UsesSubscriptionGroupAccess() {
 		return canBindSubscriptionGroup(user, group, subscribedGroupIDs)
 	}
 	// 标准类型分组：使用原有逻辑
@@ -1120,8 +1138,8 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 	if err != nil {
 		return nil, false, fmt.Errorf("list active subscriptions: %w", err)
 	}
-	for _, sub := range subscriptions {
-		allowed[sub.GroupID] = struct{}{}
+	for groupID := range activeSubscriptionGroups(subscriptions, userID, time.Now()) {
+		allowed[groupID] = struct{}{}
 	}
 	return allowed, user.RestrictPublicGroups, nil
 }

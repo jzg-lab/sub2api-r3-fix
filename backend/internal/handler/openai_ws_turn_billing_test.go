@@ -37,6 +37,7 @@ func TestOpenAIWSTurnBillingSnapshots(t *testing.T) {
 	conn := wsTurnBillingFixture()
 	fresh := wsTurnBillingFixture()
 	fresh.Group.RateMultiplier = 2
+	fresh.BillingSource = service.APIKeyBillingSubscription
 	fresh.User = &service.User{ID: conn.UserID}
 	lookup := &wsTurnBillingLookup{key: fresh}
 	var turns openAIWSTurnBillingAPIKeys
@@ -46,6 +47,8 @@ func TestOpenAIWSTurnBillingSnapshots(t *testing.T) {
 	require.NotSame(t, conn, second)
 	require.Same(t, fresh.Group, second.Group)
 	require.Same(t, conn.User, second.User)
+	require.Equal(t, service.APIKeyBillingBalance, conn.EffectiveBillingSource())
+	require.Equal(t, service.APIKeyBillingSubscription, second.EffectiveBillingSource())
 	require.Equal(t, float64(1), conn.Group.RateMultiplier)
 	require.Same(t, second, turns.begin(t.Context(), lookup, 2, conn))
 	require.Equal(t, 1, lookup.calls, "BeforeRequest and BeforeTurn must share one snapshot")
@@ -57,6 +60,8 @@ func TestOpenAIWSTurnBillingSnapshots(t *testing.T) {
 	lookup.key = latest
 	third := turns.begin(t.Context(), lookup, 3, conn)
 	require.Same(t, latest.Group, third.Group)
+	require.Equal(t, service.APIKeyBillingBalance, third.EffectiveBillingSource())
+	require.Equal(t, service.APIKeyBillingSubscription, second.EffectiveBillingSource())
 	require.Same(t, second, turns.forTurn(2, conn), "late completion retains its own price")
 	require.Len(t, turns.keys, 2)
 	require.NotContains(t, turns.keys, 1)
@@ -84,7 +89,11 @@ func TestOpenAIWSTurnBillingRejectsIdentityChanges(t *testing.T) {
 		{"key id", func(k *service.APIKey) { k.ID++ }},
 		{"user", func(k *service.APIKey) { k.UserID++ }},
 		{"missing group id", func(k *service.APIKey) { k.GroupID = nil }},
-		{"changed group", func(k *service.APIKey) { *k.GroupID++ }},
+		{"changed group and source", func(k *service.APIKey) {
+			*k.GroupID++
+			k.Group.ID++
+			k.BillingSource = service.APIKeyBillingSubscription
+		}},
 		{"missing group", func(k *service.APIKey) { k.Group = nil }},
 		{"incomplete group", func(k *service.APIKey) { k.Group.Hydrated = false }},
 		{"inconsistent group", func(k *service.APIKey) { k.Group.ID++ }},
@@ -95,13 +104,13 @@ func TestOpenAIWSTurnBillingRejectsIdentityChanges(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			conn, fresh := wsTurnBillingFixture(), wsTurnBillingFixture()
 			tt.mutate(fresh)
-			require.Same(t, conn, refreshOpenAIWSTurnBillingAPIKey(t.Context(), &wsTurnBillingLookup{key: fresh}, conn))
+			require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(t.Context(), &wsTurnBillingLookup{key: fresh}, conn))
 		})
 	}
 	conn := wsTurnBillingFixture()
-	require.Same(t, conn, refreshOpenAIWSTurnBillingAPIKey(t.Context(), nil, conn))
-	require.Same(t, conn, refreshOpenAIWSTurnBillingAPIKey(t.Context(), &wsTurnBillingLookup{}, conn))
-	require.Same(t, conn, refreshOpenAIWSTurnBillingAPIKey(t.Context(), &wsTurnBillingLookup{err: errors.New("unavailable")}, conn))
+	require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(t.Context(), nil, conn))
+	require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(t.Context(), &wsTurnBillingLookup{}, conn))
+	require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(t.Context(), &wsTurnBillingLookup{err: errors.New("unavailable")}, conn))
 	require.Nil(t, refreshOpenAIWSTurnBillingAPIKey(t.Context(), &wsTurnBillingLookup{}, nil))
 }
 

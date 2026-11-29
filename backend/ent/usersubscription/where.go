@@ -80,6 +80,11 @@ func GroupID(v int64) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldEQ(FieldGroupID, v))
 }
 
+// LegacyRouteGroupID applies equality check predicate on the "legacy_route_group_id" field. It's identical to LegacyRouteGroupIDEQ.
+func LegacyRouteGroupID(v int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldEQ(FieldLegacyRouteGroupID, v))
+}
+
 // StartsAt applies equality check predicate on the "starts_at" field. It's identical to StartsAtEQ.
 func StartsAt(v time.Time) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldEQ(FieldStartsAt, v))
@@ -308,6 +313,56 @@ func GroupIDIn(vs ...int64) predicate.UserSubscription {
 // GroupIDNotIn applies the NotIn predicate on the "group_id" field.
 func GroupIDNotIn(vs ...int64) predicate.UserSubscription {
 	return predicate.UserSubscription(sql.FieldNotIn(FieldGroupID, vs...))
+}
+
+// LegacyRouteGroupIDEQ applies the EQ predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDEQ(v int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldEQ(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDNEQ applies the NEQ predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDNEQ(v int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNEQ(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDIn applies the In predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDIn(vs ...int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldIn(FieldLegacyRouteGroupID, vs...))
+}
+
+// LegacyRouteGroupIDNotIn applies the NotIn predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDNotIn(vs ...int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNotIn(FieldLegacyRouteGroupID, vs...))
+}
+
+// LegacyRouteGroupIDGT applies the GT predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDGT(v int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldGT(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDGTE applies the GTE predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDGTE(v int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldGTE(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDLT applies the LT predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDLT(v int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldLT(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDLTE applies the LTE predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDLTE(v int64) predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldLTE(FieldLegacyRouteGroupID, v))
+}
+
+// LegacyRouteGroupIDIsNil applies the IsNil predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDIsNil() predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldIsNull(FieldLegacyRouteGroupID))
+}
+
+// LegacyRouteGroupIDNotNil applies the NotNil predicate on the "legacy_route_group_id" field.
+func LegacyRouteGroupIDNotNil() predicate.UserSubscription {
+	return predicate.UserSubscription(sql.FieldNotNull(FieldLegacyRouteGroupID))
 }
 
 // StartsAtEQ applies the EQ predicate on the "starts_at" field.

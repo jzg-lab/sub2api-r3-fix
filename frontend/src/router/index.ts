@@ -505,7 +505,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: true,
       title: 'Group Management',
-      titleKey: 'admin.groups.title',
+      titleKey: 'nav.groupsAndAllowances',
       descriptionKey: 'admin.groups.description'
     }
   },
@@ -550,13 +550,17 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/admin/subscriptions',
+    redirect: { name: 'AdminSubscriptions' }
+  },
+  {
+    path: '/admin/groups/subscriptions',
     name: 'AdminSubscriptions',
     component: () => import('@/views/admin/SubscriptionsView.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
       title: 'Subscription Management',
-      titleKey: 'admin.subscriptions.title',
+      titleKey: 'nav.userSubscriptions',
       descriptionKey: 'admin.subscriptions.description'
     }
   },
@@ -751,6 +755,10 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/admin/orders/plans',
+    redirect: { name: 'AdminPaymentPlans' }
+  },
+  {
+    path: '/admin/groups/plans',
     name: 'AdminPaymentPlans',
     component: () => import('@/views/admin/orders/AdminPaymentPlansView.vue'),
     meta: {
@@ -996,7 +1004,7 @@ router.beforeEach(async (to, _from, next) => {
   // 简易模式下限制访问某些页面
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
-      '/admin/subscriptions',
+      '/admin/groups/subscriptions',
       '/admin/redeem',
       '/subscriptions',
       '/redeem'

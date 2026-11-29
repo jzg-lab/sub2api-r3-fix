@@ -13,7 +13,7 @@ type openAIWSTurnAPIKeyLookup interface {
 }
 
 // Retain the previous turn until its asynchronous usage submission has captured
-// its snapshot. Refresh pricing only, never the connection's routing identity.
+// its snapshot. Keep the connection route but refresh its funding and price for each new turn.
 type openAIWSTurnBillingAPIKeys struct {
 	mu            sync.Mutex
 	keys          map[int]*service.APIKey
@@ -98,12 +98,20 @@ func (k *openAIWSTurnBillingAPIKeys) set(turn int, key *service.APIKey) {
 }
 
 func refreshOpenAIWSTurnBillingAPIKey(ctx context.Context, lookup openAIWSTurnAPIKeyLookup, conn *service.APIKey) *service.APIKey {
-	if lookup == nil || conn == nil || conn.Key == "" || conn.GroupID == nil || !service.IsGroupContextValid(conn.Group) {
-		return conn
+	if lookup == nil || conn == nil || conn.Key == "" {
+		return nil
 	}
 	latest, err := lookup.GetByKey(ctx, conn.Key)
-	if err != nil || latest == nil || latest.ID != conn.ID || latest.UserID != conn.UserID || latest.GroupID == nil {
-		return conn
+	if err != nil || latest == nil || latest.ID != conn.ID || latest.UserID != conn.UserID {
+		return nil
+	}
+	turnKey := *conn
+	turnKey.BillingSource = latest.EffectiveBillingSource()
+	if conn.GroupID == nil && latest.GroupID == nil && conn.Group == nil && latest.Group == nil {
+		return &turnKey
+	}
+	if conn.GroupID == nil || latest.GroupID == nil || !service.IsGroupContextValid(conn.Group) {
+		return nil
 	}
 	if *latest.GroupID != *conn.GroupID {
 		// A smart-routed connection keeps billing its bound customer package.
@@ -111,20 +119,19 @@ func refreshOpenAIWSTurnBillingAPIKey(ctx context.Context, lookup openAIWSTurnAP
 			APIKeyForRoute(context.Context, *service.APIKey, int64) (*service.APIKey, error)
 		})
 		if !ok || !latest.HasSmartRoutes() {
-			return conn
+			return nil
 		}
 		latest, err = routes.APIKeyForRoute(ctx, latest, *conn.GroupID)
 		if err != nil || latest == nil {
-			return conn
+			return nil
 		}
 	}
 	group := latest.Group
-	if !service.IsGroupContextValid(group) || group.ID != conn.Group.ID || conn.Group.ID != *conn.GroupID ||
+	if !service.IsGroupContextValid(group) || !group.IsActive() || group.ID != conn.Group.ID || conn.Group.ID != *conn.GroupID ||
 		group.Platform != conn.Group.Platform ||
 		group.SubscriptionType != conn.Group.SubscriptionType {
-		return conn
+		return nil
 	}
-	turnKey := *conn
 	turnKey.Group = group
 	return &turnKey
 }

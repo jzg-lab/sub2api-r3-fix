@@ -359,6 +359,33 @@ func (_u *PaymentOrderUpdate) ClearSubscriptionGroupID() *PaymentOrderUpdate {
 	return _u
 }
 
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (_u *PaymentOrderUpdate) SetLegacyRouteGroupID(v int64) *PaymentOrderUpdate {
+	_u.mutation.ResetLegacyRouteGroupID()
+	_u.mutation.SetLegacyRouteGroupID(v)
+	return _u
+}
+
+// SetNillableLegacyRouteGroupID sets the "legacy_route_group_id" field if the given value is not nil.
+func (_u *PaymentOrderUpdate) SetNillableLegacyRouteGroupID(v *int64) *PaymentOrderUpdate {
+	if v != nil {
+		_u.SetLegacyRouteGroupID(*v)
+	}
+	return _u
+}
+
+// AddLegacyRouteGroupID adds value to the "legacy_route_group_id" field.
+func (_u *PaymentOrderUpdate) AddLegacyRouteGroupID(v int64) *PaymentOrderUpdate {
+	_u.mutation.AddLegacyRouteGroupID(v)
+	return _u
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (_u *PaymentOrderUpdate) ClearLegacyRouteGroupID() *PaymentOrderUpdate {
+	_u.mutation.ClearLegacyRouteGroupID()
+	return _u
+}
+
 // SetSubscriptionDays sets the "subscription_days" field.
 func (_u *PaymentOrderUpdate) SetSubscriptionDays(v int) *PaymentOrderUpdate {
 	_u.mutation.ResetSubscriptionDays()
@@ -959,6 +986,15 @@ func (_u *PaymentOrderUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if _u.mutation.SubscriptionGroupIDCleared() {
 		_spec.ClearField(paymentorder.FieldSubscriptionGroupID, field.TypeInt64)
 	}
+	if value, ok := _u.mutation.LegacyRouteGroupID(); ok {
+		_spec.SetField(paymentorder.FieldLegacyRouteGroupID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedLegacyRouteGroupID(); ok {
+		_spec.AddField(paymentorder.FieldLegacyRouteGroupID, field.TypeInt64, value)
+	}
+	if _u.mutation.LegacyRouteGroupIDCleared() {
+		_spec.ClearField(paymentorder.FieldLegacyRouteGroupID, field.TypeInt64)
+	}
 	if value, ok := _u.mutation.SubscriptionDays(); ok {
 		_spec.SetField(paymentorder.FieldSubscriptionDays, field.TypeInt, value)
 	}
@@ -1446,6 +1482,33 @@ func (_u *PaymentOrderUpdateOne) AddSubscriptionGroupID(v int64) *PaymentOrderUp
 // ClearSubscriptionGroupID clears the value of the "subscription_group_id" field.
 func (_u *PaymentOrderUpdateOne) ClearSubscriptionGroupID() *PaymentOrderUpdateOne {
 	_u.mutation.ClearSubscriptionGroupID()
+	return _u
+}
+
+// SetLegacyRouteGroupID sets the "legacy_route_group_id" field.
+func (_u *PaymentOrderUpdateOne) SetLegacyRouteGroupID(v int64) *PaymentOrderUpdateOne {
+	_u.mutation.ResetLegacyRouteGroupID()
+	_u.mutation.SetLegacyRouteGroupID(v)
+	return _u
+}
+
+// SetNillableLegacyRouteGroupID sets the "legacy_route_group_id" field if the given value is not nil.
+func (_u *PaymentOrderUpdateOne) SetNillableLegacyRouteGroupID(v *int64) *PaymentOrderUpdateOne {
+	if v != nil {
+		_u.SetLegacyRouteGroupID(*v)
+	}
+	return _u
+}
+
+// AddLegacyRouteGroupID adds value to the "legacy_route_group_id" field.
+func (_u *PaymentOrderUpdateOne) AddLegacyRouteGroupID(v int64) *PaymentOrderUpdateOne {
+	_u.mutation.AddLegacyRouteGroupID(v)
+	return _u
+}
+
+// ClearLegacyRouteGroupID clears the value of the "legacy_route_group_id" field.
+func (_u *PaymentOrderUpdateOne) ClearLegacyRouteGroupID() *PaymentOrderUpdateOne {
+	_u.mutation.ClearLegacyRouteGroupID()
 	return _u
 }
 
@@ -2078,6 +2141,15 @@ func (_u *PaymentOrderUpdateOne) sqlSave(ctx context.Context) (_node *PaymentOrd
 	}
 	if _u.mutation.SubscriptionGroupIDCleared() {
 		_spec.ClearField(paymentorder.FieldSubscriptionGroupID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.LegacyRouteGroupID(); ok {
+		_spec.SetField(paymentorder.FieldLegacyRouteGroupID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedLegacyRouteGroupID(); ok {
+		_spec.AddField(paymentorder.FieldLegacyRouteGroupID, field.TypeInt64, value)
+	}
+	if _u.mutation.LegacyRouteGroupIDCleared() {
+		_spec.ClearField(paymentorder.FieldLegacyRouteGroupID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.SubscriptionDays(); ok {
 		_spec.SetField(paymentorder.FieldSubscriptionDays, field.TypeInt, value)

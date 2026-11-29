@@ -166,7 +166,7 @@ checkFailed: 'Unable to check for updates',
       },
       groupManage: {
         title: '📦 Step 1: Group Management',
-        description: '<div style="line-height: 1.7;"><p style="margin-bottom: 12px;"><b>What is a Group?</b></p><p style="margin-bottom: 12px;">Groups are the core concept of Sub2API, like a "service package":</p><ul style="margin-left: 20px; margin-bottom: 12px; font-size: 13px;"><li>🎯 Each group can contain multiple upstream accounts</li><li>💰 Each group has independent billing multiplier</li><li>👥 Can be set as public or exclusive</li></ul><p style="margin-top: 12px; padding: 8px 12px; background: #f0fdf4; border-left: 3px solid #10b981; border-radius: 4px; font-size: 13px;"><b>💡 Example:</b> You can create "VIP Premium" (high rate) and "Free Trial" (low rate) groups</p><p style="margin-top: 16px; color: #10b981; font-weight: 600;">👉 Click "Group Management" on the left sidebar</p></div>'
+        description: '<div style="line-height: 1.7;"><p style="margin-bottom: 12px;"><b>What is a Group?</b></p><p style="margin-bottom: 12px;">Groups are the core concept of Sub2API, like a "service package":</p><ul style="margin-left: 20px; margin-bottom: 12px; font-size: 13px;"><li>🎯 Each group can contain multiple upstream accounts</li><li>💰 Each group has independent billing multiplier</li><li>👥 Can be set as public or exclusive</li></ul><p style="margin-top: 12px; padding: 8px 12px; background: #f0fdf4; border-left: 3px solid #10b981; border-radius: 4px; font-size: 13px;"><b>💡 Example:</b> You can create "VIP Premium" (high rate) and "Free Trial" (low rate) groups</p><p style="margin-top: 16px; color: #10b981; font-weight: 600;">👉 Click "Groups &amp; Subscriptions" on the left sidebar</p></div>'
       },
       createGroup: {
         title: '➕ Create New Group',
@@ -475,7 +475,7 @@ checkFailed: 'Unable to check for updates',
     planCard: {
       universal: 'Site-wide',
       pendingHolds: 'Used quota includes pending batch image holds.',
-      groupPricing: 'Quota is shared across accessible groups; each request uses its group pricing and rates',
+      groupPricing: 'Select subscription allowance on your key to use it in any group you can access. The group used determines the price.',
       rate: 'Rate',
       peakRate: 'Peak Rate',
       dailyLimit: 'Daily',
@@ -614,7 +614,7 @@ checkFailed: 'Unable to check for updates',
       tabPlanConfig: 'Plan Configuration',
       tabUserSubs: 'User Subscriptions',
       selectGroup: 'Select a group',
-      groupRequired: 'Please select a subscription group',
+      groupRequired: 'Select the subscription allowance to use',
       priceRequired: 'Price must be greater than 0',
       validityRequired: 'Validity must be greater than 0',
       groupMissing: 'Missing',

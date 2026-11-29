@@ -364,6 +364,17 @@ class UtilityTests(unittest.TestCase):
                 b.check_contract("repo", "old", "new", {**review, "changed_paths": changed,
                                  "reviewed_files": {**review["reviewed_files"], path: "0" * 64}})
 
+    def test_allowance_migration_requires_verified_bridge(self):
+        path = d.ALLOWANCE_MIGRATION
+        content = (Path(__file__).resolve().parents[2] / path).read_bytes()
+        review = {"status": "approved", "source": "new", "previous_source": d.SUBSCRIPTION_BRIDGE_SOURCE,
+                  "changed_paths": [path], "reviewed_by": "fixture", "evidence": "cross-version billing",
+                  "reviewed_files": {path: hashlib.sha256(content).hexdigest()}}
+        with patch.object(b, "git", side_effect=lambda *a: path if a[1] == "diff" else ""), patch.object(b, "run", return_value=content):
+            with self.assertRaisesRegex(RuntimeError, "billing bridge"):
+                b.check_contract("repo", "r17.17", "new", {**review, "previous_source": "r17.17"})
+            b.check_contract("repo", d.SUBSCRIPTION_BRIDGE_SOURCE, "new", review)
+
     def test_reviewed_migration_must_be_additive_and_exact(self):
         path = "backend/migrations/265_account_manual_quality_tests.sql"
         content = (Path(__file__).resolve().parents[2] / path).read_bytes()
