@@ -213,3 +213,50 @@ export const userAPI = {
 }
 
 export default userAPI
+
+export interface DailyCheckin {
+  milestones?: { days: number; reward: number; progress: number; credited: boolean }[]
+  eligible: boolean
+  permanent: boolean
+  expires_at?: string
+  checked_in: boolean
+  streak: number
+  reward: number
+  min_reward: number
+  max_reward: number
+  week_bonus: number
+  next_day: string
+}
+
+export async function getDailyCheckin(): Promise<DailyCheckin> {
+  const { data } = await apiClient.get<DailyCheckin>('/user/checkin')
+  return data
+}
+
+export async function claimDailyCheckin(): Promise<DailyCheckin> {
+  const { data } = await apiClient.post<DailyCheckin>('/user/checkin')
+  return data
+}
+
+export async function getCheckinMonth(month: string): Promise<{day: string; reward: number}[]> {
+  const { data } = await apiClient.get('/user/checkin/history', { params: { month } })
+  return data
+}
+
+export interface DailyGiftBoxes {
+  day: string
+  next_day: string
+  available: boolean
+  reward?: number
+  tier?: 'daily' | 'double' | 'rare' | 'hidden'
+}
+
+export async function getDailyGiftBoxes(): Promise<DailyGiftBoxes> {
+  const { data } = await apiClient.get<DailyGiftBoxes>('/user/gift-boxes')
+  return data
+}
+
+export async function openDailyGiftBox(day: string): Promise<DailyGiftBoxes> {
+  const { data } = await apiClient.post<DailyGiftBoxes>('/user/gift-boxes', { day })
+  return data
+}

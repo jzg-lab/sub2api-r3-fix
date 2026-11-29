@@ -918,3 +918,9 @@ TOTP 密钥通过管理员 `GET/PUT /api/v1/admin/openai/accounts/:id/totp` 管�
 `openai_reauthorization_local_test.go`、`openai_auth_browser_automation_test.go`、
 `audit_log_oauth_test.go`、`useAutomaticReauth.spec.ts` 和 `deploy/auth-browser/tests`。
 Wire 的探针/救治/浏览器依赖已回归正式 provider，重新生成不会丢失启动/停止连接。
+
+## 每日签到（本地实现）
+
+用户可从主侧边栏「每日签到」或用户区右侧快捷入口进入独立签到页 `/activities/checkin`，展示七日进度和可翻月的签到日历；日历按本人的实际奖励记录显示每日入账和选中月份合计。领取到账后弹出奖励金额，分别列出本次七日奖和长期加奖。「坚持的小奖励」按三档展示当期进度。迁移 `281_checkin_milestones.sql` 在签到记录中保存当日实际发放的长期奖励档次，和余额入账同事务提交。页面通过已登录的 `GET /api/v1/user/checkin` 查看资格及连签，通过同路径 POST 领取。后端在用户行锁内写当日唯一记录、增加普通余额，提交后刷新计费缓存。日奖按整美分等概率抽取，奖励明细独立于充值记录。
+
+迁移 `279_daily_checkin.sql` 用现存兑卡记录与支付订单初始化资格，后续跟随兑换、履约和退款事务更新；首次安装回填期间暂时阻止这两张表写入。资格一旦达到永久门槛会保留，删除已计入的兑换码也不会丢失累计。上线前已删除且无独立订单的卡密无法回填。现有用户资料的 `total_recharged` 和网关订阅扣费顺序沿用原口径。每日充值盲盒从签到页或余额码兑换成功后开启。迁移 `282_daily_gift_boxes.sql` 保留每日兑卡面额，`284_daily_mystery_boxes.sql` 按用户和北京时间日期唯一保存开盒时的充值基数与实际奖励。迁移 `285_daily_surprise_tiers.sql` 保存开盒档位以便重试后展示相同结果，旧盒保留原金额。线上订单按履约完成日扣除赠金和退款；当日已领取旧礼盒也视为已开。回归入口为 `TestDailyCheckinPostgres` 与 `UserDailyCheckin.spec.ts`。
