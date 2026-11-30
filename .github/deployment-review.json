@@ -1,22 +1,22 @@
 {
   "status": "approved",
   "channel": "special",
-  "source": "5c0b84695c422ff428c4762a1eb26851ea529d2e",
-  "previous_source": "25792a26aceada81bcdd5553bc747d4f5356efa4",
+  "source": "b5c0b49671d0675d0a49a032ac614714c881703c",
+  "previous_source": "766ab2775a3d8d58c6cb361f646b86136e490121",
   "official_version": "0.2.23",
   "official_source": "5af9afb588c4b014b3df9db7d4073af1f8ae01b6",
   "integration_source": "fc257e1d94e2d76b167ab85776e8676edf7ef3d8",
-  "official_evidence": "See docs/upstream-sync-state.md, official v0.2.23 integration and subsequent Antigravity review. The maintainer chose official pricing with shared subscriptions, official parent cache keys and SSE errors after an Antigravity heartbeat.",
-  "reviewed_by": "维护者授权模型广场展示及 Gorilla WebSocket 最小安全修复、完整测试与候选登记。Codex 核对 r17.16 至本次源码的完整差异。",
-  "summary": "模型广场显示人民币折扣价，升级 Gorilla WebSocket 修复 GO-2026-6278。",
-  "evidence": "相对已记录的生产 r17.16，应用差异为广场价格展示、翻译、回归测试和 WebSocket 模块 d67f41855da4。其他差异为历史发布元数据、文档，以及已有的构建审核和热交接工具与测试，包括 274–278 校验和、迁移执行器文件校验及回退保护。没有新增迁移或计费逻辑。广场 66 项专项测试通过。Go 1.27.4 本机依赖自身两个代理测试报 unexpected EOF，旧版 v1.5.3 的相同用例也报相同错误。固定候选的项目测试和安全扫描由专项 CI 执行。",
+  "official_evidence": "沿用 r17.17 已审核官方 v0.2.23 基线。本轮为项目采集、渠道、签到和订阅变更。",
+  "reviewed_by": "用户授权准备四项更新的部署登记，Codex 逐阶段核对源码、迁移和隔离验证。",
+  "summary": "恢复 Rawdata v2 采集，更新渠道实时状态与密钥分组，增加签到和充值盲盒，将计费来源绑定到 API Key。",
+  "evidence": "兼容版 CI 46285840751 和四项合并 CI 46286309911 完整通过。兼容版与合并源码共库演练验证迁移前保留旧扣费、迁移后按 Key 分流、幂等重放及回退。阶段二相对兼容版增加七份 279–285 SQL、三份 287 和一份 288，原 SQL 校验和保留。插件包和协议声明、运行依赖与配置格式一致，采集传输行为升级为 Rawdata v2。 本次审核提交只增加专项校验工具和审核元数据，应用提交已由四项合并 CI 固定验证。",
   "compatibility": {
-    "data": "unchanged",
+    "data": "reviewed_change",
     "config": "unchanged",
-    "plugins": "unchanged",
-    "runtime": "reviewed_change",
+    "plugins": "reviewed_change",
+    "runtime": "unchanged",
     "rollback": "conditional"
   },
-  "special_plan": "本次仅登记。后续部署另行核对实际生产基线、部署工具及依赖摘要，验证最终镜像和 SSE/WebSocket 交接。",
-  "rollback_plan": "若后续部署需要回退，核对已封存的 r17.16 制品及共库和单活交接条件，保留在途连接和账目。回退应用会重新引入旧 WebSocket 依赖。"
+  "special_plan": "仅在 r17.17 至固定订阅兼容版 766ab2775a3d8d58c6cb361f646b86136e490121 的交接验收并退休旧槽后准入。先核对 279–285 回填及锁影响并审核工具，再在部署锁内检查兼容版身份后执行审核的 287–288。正式准备另需最终镜像、现网两份原签名插件、迁移账本、新备份和入口验收。",
+  "rollback_plan": "287 后只允许回退到同一个已验证订阅兼容版；保留迁移和业务数据，反向单活交接并复核扣费及在途结算。兼容版会恢复 Rawdata v1，采集暂停至修复版本重新上线。当前登记不执行生产操作。"
 }
