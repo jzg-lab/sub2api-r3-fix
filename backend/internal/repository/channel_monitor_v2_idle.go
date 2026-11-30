@@ -55,7 +55,7 @@ func (r *channelMonitorV2Repository) ListProbeKeys(ctx context.Context, userID i
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	keys := []service.ChannelProbeKey{}
 	for rows.Next() {
 		var k service.ChannelProbeKey
