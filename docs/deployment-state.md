@@ -24,6 +24,10 @@
 
 生产回执保存在私有目录 `/opt/sub2api-control/preparations/staged-rollout.0IUvkXP4/`，
 正式制品及隔离回执在 `/opt/sub2api-control/preparations/four-updates-r17-18.yDbTcyfn/`。
+专项任务在独立目录完成，部署对话框起初仍显示 `r17.17` 的旧受管任务。核对生产镜像、迁移账本及切换回执后，
+已将 `r17.18` 的验收结果登记为当前任务 `job-3afbc0bd8b5f4b91b46cdb5527ada45f`。
+部署接口返回 `r17.18` / `ACCEPTED`，公网设置接口与绿槽版本接口均返回 `r17.18`。
+该页面任务仅登记验收证据，回退仍按本节的专项手工交接流程执行。
 
 ## Rawdata v2 采集修复候选（2026-11-29，未切流）
 
