@@ -33,6 +33,20 @@ func channelMonitorV2IsAdmin(c *gin.Context) bool {
 	return ok && role == service.RoleAdmin
 }
 
+func (h *ChannelMonitorV2Handler) ListProbeKeys(c *gin.Context) {
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "user not found in context")
+		return
+	}
+	keys, err := h.service.ListProbeKeys(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, keys)
+}
+
 func (h *ChannelMonitorV2Handler) GetConfig(c *gin.Context) {
 	cfg, err := h.service.GetConfig(c.Request.Context())
 	if err != nil {

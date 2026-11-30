@@ -52,6 +52,10 @@ func (s *channelMonitorV2RepoStub) GetSnapshot(_ context.Context, _ ChannelMonit
 func (s *channelMonitorV2RepoStub) GetModels(context.Context, ChannelMonitorV2Filter, ChannelMonitorV2Config, bool) (*ChannelMonitorV2List[ChannelMonitorV2ModelRow], error) {
 	return nil, nil
 }
+func (s *channelMonitorV2RepoStub) ListProbeKeys(context.Context, int64) ([]ChannelProbeKey, error) {
+	return nil, nil
+}
+
 func (s *channelMonitorV2RepoStub) GetLiveGroups(context.Context, []int64, ChannelMonitorV2Config) ([]ChannelGroupState, error) {
 	return nil, nil
 }

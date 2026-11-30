@@ -6,6 +6,7 @@ import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import type { MonitorConfig } from '@/api/channelMonitorV2'
 
 const mocks = vi.hoisted(() => ({
+  keys: vi.fn(),
   getConfig: vi.fn(),
   updateConfig: vi.fn(),
   groups: vi.fn(),
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   showSuccess: vi.fn(),
 }))
 vi.mock('@/api/channelMonitorV2', () => ({
+  getProbeKeys: mocks.keys,
   getConfig: mocks.getConfig,
   updateConfig: mocks.updateConfig,
   MONITOR_ERROR_CATEGORIES: ['authentication', 'network'],
@@ -70,6 +72,7 @@ async function add(wrapper: Awaited<ReturnType<typeof panel>>, platform: string)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.keys.mockResolvedValue([])
   mocks.groups.mockResolvedValue([])
   mocks.updateConfig.mockImplementation(async (value) => JSON.parse(JSON.stringify(value)))
 })
@@ -115,11 +118,15 @@ describe('MonitorSettingsPanel platform configuration', () => {
 
   it('saves and removes an idle check for a selected group', async () => {
     mocks.groups.mockResolvedValue([{ id: 42, name: 'Text group', platform: 'custom-provider', status: 'active' }])
+    mocks.keys.mockResolvedValue([{group_id: 42, id: 9, name: 'Probe key'}, {group_id: 42, id: 12, name: 'Backup'}, {group_id: 6, id: 15, name: 'Other group'}])
     const wrapper = await panel()
     const select = wrapper.get('select')
     await select.setValue('42')
     await wrapper.get('input[maxlength="200"]').setValue('text-model')
-    await wrapper.get('input[min="1"][type="number"]').setValue(9)
+    const key = wrapper.get('[data-testid="probe-key"]')
+    expect(key.text()).not.toContain('Other group')
+    expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
+    await key.setValue('9')
     await button(wrapper, 'save').trigger('click')
     await flushPromises()
     expect(mocks.updateConfig.mock.calls[0][0].idle_probes).toEqual([{ group_id: 42, key_id: 9, model: 'text-model', platform: 'custom-provider' }])
@@ -127,6 +134,16 @@ describe('MonitorSettingsPanel platform configuration', () => {
     await button(wrapper, 'save').trigger('click')
     await flushPromises()
     expect(mocks.updateConfig.mock.calls[1][0].idle_probes).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('preselects the only matching key for a new probe', async () => {
+    mocks.groups.mockResolvedValue([{ id: 42, platform: 'custom-provider', status: 'active' }])
+    mocks.keys.mockResolvedValue([{ group_id: 42, id: 9, name: 'Monitor' }])
+    const wrapper = await panel()
+    await wrapper.get('select').setValue('42')
+    expect((wrapper.get('[data-testid="probe-key"]').element as HTMLSelectElement).value).toBe('9')
+    expect(mocks.updateConfig).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

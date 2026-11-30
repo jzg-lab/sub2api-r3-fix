@@ -46,6 +46,27 @@ const eligibleIdleKey = `g.deleted_at IS NULL AND g.status='active'
           AND k.deleted_at IS NULL AND k.status='active' AND u.deleted_at IS NULL AND u.role='admin' AND u.status='active'
           AND (k.route_group_ids IS NULL OR k.route_group_ids IN ('[]'::jsonb, jsonb_build_array(g.id)))`
 
+func (r *channelMonitorV2Repository) ListProbeKeys(ctx context.Context, userID int64) ([]service.ChannelProbeKey, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT k.id,k.group_id,k.name FROM api_keys k
+        JOIN users u ON u.id=k.user_id JOIN groups g ON g.id=k.group_id
+        WHERE k.user_id=$1 AND `+eligibleIdleKey+`
+          AND (k.expires_at IS NULL OR k.expires_at>now()) AND (k.quota=0 OR k.quota_used<k.quota)
+        ORDER BY k.group_id,k.name,k.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	keys := []service.ChannelProbeKey{}
+	for rows.Next() {
+		var k service.ChannelProbeKey
+		if err := rows.Scan(&k.ID, &k.GroupID, &k.Name); err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, rows.Err()
+}
+
 // Reserve before dispatch so another replica or a restarted process cannot immediately spend again.
 func (r *channelMonitorV2Repository) ClaimIdleProbe(ctx context.Context, lease string) (*service.ChannelIdleProbeJob, error) {
 	var job service.ChannelIdleProbeJob

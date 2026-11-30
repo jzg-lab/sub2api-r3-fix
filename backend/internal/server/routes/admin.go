@@ -897,6 +897,7 @@ func registerChannelMonitorV2Routes(admin *gin.RouterGroup, h *handler.Handlers,
 		config := monitor.Group("")
 		config.Use(featureGuard)
 		{
+			config.GET("/probe-keys", h.ChannelMonitorV2.ListProbeKeys)
 			config.GET("/config", h.ChannelMonitorV2.GetConfig)
 			config.PUT("/config", h.ChannelMonitorV2.UpdateConfig)
 		}
