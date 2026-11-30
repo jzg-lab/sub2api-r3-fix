@@ -183,6 +183,8 @@ python3 /opt/sub2api-control/tools/managed_deploy.py prepare-special \
 新备份及独立 systemd 工作进程，最终停在后台可见的 `PREPARED`。它不执行 activate。
 页面/API 不接受 `special_review` 或此维护命令；管理员仍通过原 TOTP 确认上线。
 专项审核文件或源码差异变化也会使验收复用失效，不能把历史准备任务改成新候选。
+专项切换在独立目录执行时，收尾同时核对公网版本接口和部署对话框的当前任务。若对话框仍指向历史任务，
+先用实际接流镜像和验收回执确认新版本，再单独登记已完成的专项任务，保留旧任务与原回执。
 
 ### CI 的固定流程
 
