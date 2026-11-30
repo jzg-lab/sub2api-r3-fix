@@ -48,6 +48,18 @@ func TestChannelIdleProbePostgres(t *testing.T) {
 			require.NoError(t, e)
 		}
 	})
+	// The picker exposes only usable single-group keys owned by the signed-in admin.
+	keys, err := repo.ListProbeKeys(ctx, uid)
+	require.NoError(t, err)
+	require.Equal(t, []service.ChannelProbeKey{{ID: kid, GroupID: gid, Name: "monitor"}}, keys)
+	keys, err = repo.ListProbeKeys(ctx, uid+1)
+	require.NoError(t, err)
+	require.Empty(t, keys)
+	exec(`UPDATE api_keys SET expires_at=now()-interval '1 minute' WHERE id=$1`, kid)
+	keys, err = repo.ListProbeKeys(ctx, uid)
+	require.NoError(t, err)
+	require.Empty(t, keys)
+	exec(`UPDATE api_keys SET expires_at=NULL WHERE id=$1`, kid)
 	cfg.UpdatedBy = &uid
 	cfg.Enabled = true
 	cfg.GroupIDs = []int64{gid}

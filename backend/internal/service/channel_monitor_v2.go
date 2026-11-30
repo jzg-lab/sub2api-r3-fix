@@ -314,6 +314,7 @@ type ChannelMonitorV2Repository interface {
 	GetDimensions(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config) (*ChannelMonitorV2Dimensions, error)
 	GetSnapshot(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2Snapshot, error)
 	GetModels(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2List[ChannelMonitorV2ModelRow], error)
+	ListProbeKeys(context.Context, int64) ([]ChannelProbeKey, error)
 	GetLiveGroups(context.Context, []int64, ChannelMonitorV2Config) ([]ChannelGroupState, error)
 	GetMatrix(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, groupBy ChannelMonitorV2GroupBy, includeAdmin bool) (*ChannelMonitorV2Matrix, error)
 	// GetErrors loads category rates. When includeAdmin is false, implementations
@@ -529,6 +530,16 @@ func (s *ChannelMonitorV2Service) Models(ctx context.Context, filter ChannelMoni
 		}
 	}
 	return list, nil
+}
+
+type ChannelProbeKey struct {
+	ID      int64  `json:"id"`
+	GroupID int64  `json:"group_id"`
+	Name    string `json:"name"`
+}
+
+func (s *ChannelMonitorV2Service) ListProbeKeys(ctx context.Context, userID int64) ([]ChannelProbeKey, error) {
+	return s.repo.ListProbeKeys(ctx, userID)
 }
 
 func (s *ChannelMonitorV2Service) LiveGroups(ctx context.Context, allowed []int64) ([]ChannelGroupState, error) {

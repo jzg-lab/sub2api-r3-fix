@@ -98,7 +98,13 @@
             <input v-model.trim="probe.model" class="input mt-1" maxlength="200" />
           </label>
           <label class="text-xs">{{ t('channelMonitorV2.settings.probeKey') }}
-            <input v-model.number="probe.key_id" class="input mt-1 w-28" type="number" min="1" />
+            <select v-model="probe.key_id" class="input mt-1" data-testid="probe-key">
+              <option disabled :value="0">{{ t(keysForGroup(probe.group_id).length ? 'channelMonitorV2.settings.selectKey' : 'channelMonitorV2.settings.noKeys') }}</option>
+              <option v-if="probe.key_id && !keysForGroup(probe.group_id).some(k => k.id === probe.key_id)" disabled :value="probe.key_id">
+                {{ t('channelMonitorV2.settings.savedKey', { id: probe.key_id }) }}
+              </option>
+              <option v-for="key in keysForGroup(probe.group_id)" :key="key.id" :value="key.id">{{ key.name }} (#{{ key.id }})</option>
+            </select>
           </label>
           <button type="button" class="btn btn-secondary btn-sm" @click="draft.idle_probes = draft.idle_probes?.filter(p => p !== probe)">{{ t('common.remove') }}</button>
         </div>
@@ -312,6 +318,8 @@ import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { getChannelMonitorMode, isChannelMonitorV2Mode } from '@/utils/featureFlags'
 import {
+  getProbeKeys,
+  type ProbeKey,
   getConfig,
   updateConfig,
   MONITOR_ERROR_CATEGORIES,
@@ -327,6 +335,8 @@ const saving = ref(false)
 const draft = ref<MonitorConfig | null>(null)
 const original = ref('')
 const groups = ref<AdminGroup[]>([])
+const probeKeys = ref<ProbeKey[]>([])
+const keysForGroup = (id: number) => probeKeys.value.filter(key => key.group_id === id)
 const selectedPlatform = ref('')
 const availablePlatforms = computed(() =>
   CONCRETE_PLATFORM_OPTIONS.filter(
@@ -346,7 +356,8 @@ function addProbe(event: Event) {
   const group = eligibleProbeGroups.value.find(g => g.id === id)
   if (draft.value && group) {
     const platform = group.platform === 'composite' ? draft.value.platforms.find(p => p.enabled)!.platform : group.platform
-    draft.value.idle_probes = [...(draft.value.idle_probes ?? []), { group_id: id, key_id: 0, platform, model: '' }]
+    const keys = keysForGroup(id)
+    draft.value.idle_probes = [...(draft.value.idle_probes ?? []), { group_id: id, key_id: keys.length === 1 ? keys[0].id : 0, platform, model: '' }]
   }
   select.value = ''
 }
@@ -483,7 +494,8 @@ function normalizeConfig(value: MonitorConfig): MonitorConfig {
 async function load() {
   loading.value = true
   try {
-    const [value, groupRows] = await Promise.all([getConfig(), adminAPI.groups.getAllIncludingInactive()])
+    const [value, groupRows, keys] = await Promise.all([getConfig(), adminAPI.groups.getAllIncludingInactive(), getProbeKeys()])
+    probeKeys.value = keys
     const normalized = normalizeConfig(value)
     draft.value = structuredClone(normalized)
     groups.value = groupRows

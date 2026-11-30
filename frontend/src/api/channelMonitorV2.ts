@@ -288,6 +288,17 @@ export async function getUsers(filter: MonitorFilter, admin = false, signal?: Ab
   const { data } = await apiClient.get<{ coverage: MonitorCoverage; items: MonitorUserRow[] }>(`${base(admin)}/users`, requestConfig(filter, signal))
   return data
 }
+export interface ProbeKey {
+  id: number
+  group_id: number
+  name: string
+}
+
+export async function getProbeKeys() {
+  const { data } = await apiClient.get<ProbeKey[]>('/admin/channel-monitor-v2/probe-keys')
+  return data
+}
+
 export async function getConfig() {
   const { data } = await apiClient.get<MonitorConfig>('/admin/channel-monitor-v2/config')
   return data
