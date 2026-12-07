@@ -94,12 +94,19 @@
 .plaza-model-tags { display: flex; gap: 8px; font-size: 10px; color: var(--plaza-muted); margin: 6px 0 12px; }
 .plaza-pricing-type { font-size: 11px; color: var(--plaza-blue); margin-bottom: 8px; }
 .plaza-pricing-type small { color: var(--plaza-dim); margin-left: 7px; font-size: 10px; }
+.plaza-rate-notice { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; gap: 2px 8px; padding: 5px 9px; margin-top: 5px; border-radius: 8px; background: var(--plaza-raised); font-size: 12px; color: var(--plaza-text); font-variant-numeric: tabular-nums; }
+.plaza-rate-notice.peak { background: #ffe4eb; color: #98223f; }
+.plaza-rate-notice.offpeak { background: #def7ed; color: #116149; }
+.dark .plaza-rate-notice.peak { background: #39212b; color: #ffa2b7; }
+.dark .plaza-rate-notice.offpeak { background: #19362d; color: #94e4c2; }
 .plaza-price-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 16px; }
 .plaza-price-cell { min-width: 0; }
 .plaza-price-cell > span { display: block; font-size: 10px; color: var(--plaza-muted); margin-bottom: 5px; white-space: nowrap; }
 .plaza-price-cell strong { font: 600 13px/1.5 var(--plaza-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; letter-spacing: -.5px; }
 .plaza-price-cell small { display: block; font: 9px/1.6 var(--plaza-mono); color: var(--plaza-dim); overflow-wrap: anywhere; }
 .plaza-price-grid.per-request { grid-template-columns: 1fr; }
+.plaza-price-grid.tiered { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; row-gap: 8px; }
+.plaza-tier-label { font: 12px var(--plaza-mono); overflow-wrap: anywhere; }
 .plaza-model-meta { display: flex; align-items: center; gap: 5px; margin-top: auto; color: var(--plaza-muted); font-size: 10px; padding-bottom: 10px; }
 .plaza-model-meta label { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .plaza-model-meta select { min-width: 0; max-width: 155px; color: var(--plaza-text); background: var(--plaza-surface); border: 0; padding: 2px; font-size: 10px; }
@@ -197,7 +204,7 @@
   .plaza-model-card { padding: 19px 17px 0; }
   .plaza-model-heading h2, .plaza-price-cell strong { font-size: 14px; }
   .plaza-status { gap: 10px; }
-  .plaza-detail-prices .plaza-price-grid { grid-template-columns: 1fr 1fr; gap: 20px; }
+  .plaza-detail-prices .plaza-price-grid:not(.tiered) { grid-template-columns: 1fr 1fr; gap: 20px; }
   .plaza-status.expanded { grid-template-columns: 1.5fr 1fr 1fr; gap: 12px; }
   .plaza-status.expanded .plaza-metric strong { font-size: 18px; }
 }

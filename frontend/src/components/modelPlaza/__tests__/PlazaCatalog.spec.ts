@@ -99,6 +99,10 @@ describe('plaza interactions', () => {
       { ...pricing, min_tokens: 0, max_tokens: 200000, tier_label: 'Base tier', input_price: 6e-6, cache_write_1h_price: 2e-6 },
       { ...pricing, min_tokens: 200000, max_tokens: null, tier_label: 'Long tier', input_price: 12e-6, cache_write_1h_price: 4e-6 }
     ]
+    Object.assign(data.groups[0], { subscription_type: 'subscription', peak_rate_enabled: true, peak_start: '15:00', peak_end: '16:00', peak_rate_multiplier: 3 })
+    model.time_pricing = { timezone: 'Asia/Shanghai', weekdays_only: true, periods: [
+      { start_time: '09:00', end_time: '12:00', multiplier: 2 }, { start_time: '14:00', end_time: '18:00', multiplier: 2 }
+    ] }
     const other = structuredClone(model)
     other.name = 'gpt-other'
     other.pricing!.intervals[0].input_price = 8e-6
@@ -107,9 +111,19 @@ describe('plaza interactions', () => {
     const wrapper = mount(ModelPlazaContent, { props: { response: data, loading: false }, global: { stubs: { BaseDialog: { props: ['show'], template: '<section v-if="show" class="test-dialog"><slot /></section>' } } } })
     await wrapper.find('.plaza-toolbar select').setValue('price')
     expect(wrapper.find('.plaza-model-heading h2').text()).toBe('gpt-other')
+    const card = wrapper.findAll('.plaza-model-card')[1]
+    expect(card.findAll('.plaza-rate-notice.peak').map(el => el.text())).toEqual([expect.stringContaining('09:00–12:00 · 14:00–18:00')])
+    expect(card.findAll('.plaza-tier-label').map(el => el.text())).toEqual(['Base tier', 'Long tier'])
+    expect(card.findAll('.plaza-price-grid strong').map(el => el.text())).toEqual(['¥0.3', '¥0.75', '¥0.6', '¥0.75'])
     await wrapper.findAll('.plaza-card-price-detail')[1].trigger('click')
     expect(wrapper.find('.test-dialog .plaza-price-grid strong').text()).toBe('¥0.3')
+    const expectSchedules = () => {
+      const detail = wrapper.find('.test-dialog').text()
+      for (const text of ['Asia/Shanghai', 'timePricingWeekdays', '09:00–12:00 ×2', '14:00–18:00 ×2', '15:00-16:00 ×3']) expect(detail).toContain(text)
+    }
+    expectSchedules()
     await wrapper.find('.plaza-price-switch button').trigger('click')
+    expectSchedules()
     expect(wrapper.find('.plaza-model-heading h2').text()).toBe('gpt-5')
     expect(wrapper.find('.test-dialog .plaza-price-grid strong').text()).toBe('$6')
     const rows = wrapper.findAll('.test-dialog tbody tr')
