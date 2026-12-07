@@ -65,8 +65,21 @@
             <button class="plaza-icon-button" :aria-label="t('modelPlaza.catalog.copyModel', { name: offer(entry).model.name })" @click="copy(offer(entry).model.name)"><Icon name="copy" size="sm" /></button>
           </div>
           <p class="plaza-model-description">{{ offer(entry).group.description || t('modelPlaza.catalog.configuredPrice') }}</p>
-          <div class="plaza-model-tags"><span v-if="offer(entry).group.is_exclusive">{{ t('modelPlaza.badges.exclusive') }}</span><span v-if="offer(entry).group.subscription_type === 'subscription'">{{ t('modelPlaza.badges.subscription') }}</span><span>{{ modeLabel(offer(entry).model) }}</span><span v-if="pricingRows(offer(entry).model).length > 1">{{ t('modelPlaza.catalog.tiered') }}</span><span v-if="!beforeMultiplier && (offer(entry).model.time_pricing || offer(entry).group.peak_rate_enabled)">{{ t('modelPlaza.catalog.timed') }}</span></div>
-          <div class="plaza-pricing-type">{{ priceTitle }}<small>{{ priceUnit(offer(entry).model) }}<template v-if="firstTierLabel(offer(entry).model)"> · {{ firstTierLabel(offer(entry).model) }}</template></small></div>
+          <div class="plaza-model-tags"><span v-if="offer(entry).group.is_exclusive">{{ t('modelPlaza.badges.exclusive') }}</span><span v-if="offer(entry).group.subscription_type === 'subscription'">{{ t('modelPlaza.badges.subscription') }}</span><span>{{ modeLabel(offer(entry).model) }}</span><span v-if="pricingRows(offer(entry).model).length > 1">{{ t('modelPlaza.catalog.tiered') }}</span><span v-if="offer(entry).model.time_pricing || showsGroupPeak(offer(entry))">{{ t('modelPlaza.catalog.timed') }}</span></div>
+          <div class="plaza-pricing-type">
+            {{ priceTitle }}<small>{{ priceUnit(offer(entry).model) }}<template v-if="billingMode(offer(entry).model) !== 'token' && pricingRows(offer(entry).model)[0]?.tier_label"> · {{ pricingRows(offer(entry).model)[0].tier_label }}</template></small>
+            <template v-if="offer(entry).model.time_pricing?.periods.length">
+              <p v-for="[rate, windows] in rateWindows(offer(entry).model)" :key="rate" class="plaza-rate-notice" :class="rate > 1 ? 'peak' : 'offpeak'">
+                <strong>{{ t(rate > 1 ? 'modelPlaza.catalog.peakRate' : 'modelPlaza.catalog.discountRate', { rate }) }}</strong>
+                <span>{{ t(offer(entry).model.time_pricing?.weekdays_only ? 'modelPlaza.catalog.weekdayRate' : 'modelPlaza.catalog.dailyRate') }} {{ windows.join(' · ') }}</span>
+              </p>
+              <p class="plaza-rate-notice offpeak"><strong>{{ t(offer(entry).model.time_pricing?.periods.every(p => p.multiplier > 1) ? 'modelPlaza.catalog.offPeakRate' : 'modelPlaza.catalog.otherHoursRate') }}</strong><span>{{ offer(entry).model.time_pricing?.timezone }}</span></p>
+            </template>
+            <p v-if="showsGroupPeak(offer(entry))" class="plaza-rate-notice">
+              <strong>{{ t('modelPlaza.catalog.groupPeakSchedule') }}</strong>
+              <span>{{ groupPeakWindow(offer(entry)) }}</span>
+            </p>
+          </div>
           <PlazaPriceGrid :offer="offer(entry)" :before-multiplier="beforeMultiplier" />
           <div class="plaza-model-meta"><label>{{ t('modelPlaza.filters.groupLabel') }}<select :value="offer(entry).group.id" :aria-label="t('modelPlaza.filters.groupLabel') + ' ' + offer(entry).model.name" @change="chosenGroups[entry.key] = Number(($event.target as HTMLSelectElement).value)"><option v-for="item in entry.offers" :key="item.group.id" :value="item.group.id">{{ item.group.name }}</option></select></label><span>{{ protocol(offer(entry).model) }}</span></div>
           <PlazaStatus :row="status(offer(entry))" :coverage="monitor?.coverage" @details="openDetail(entry.key, 'status')" />
@@ -96,10 +109,11 @@
         <p v-if="offer(detailEntry).model.pricing?.image_input_price != null" class="plaza-detail-note">{{ t('modelPlaza.catalog.imageInput') }}: {{ formattedPrice(offer(detailEntry).model.pricing?.image_input_price, offer(detailEntry), unit) }} / {{ unitLabel }}</p>
         <p v-if="offer(detailEntry).model.pricing?.image_output_price != null" class="plaza-detail-note">{{ t('modelPlaza.catalog.imageOutput') }}: {{ formattedPrice(offer(detailEntry).model.pricing?.image_output_price, offer(detailEntry), unit) }} / {{ unitLabel }}</p>
         <p v-if="offer(detailEntry).model.long_context_basis" class="plaza-detail-note">{{ t('modelPlaza.table.tierHint') }}</p>
+          <p v-if="offer(detailEntry).model.time_pricing" class="plaza-detail-note">{{ t('modelPlaza.catalog.timeSchedule') }} ({{ offer(detailEntry).model.time_pricing?.timezone }})<span v-for="period in offer(detailEntry).model.time_pricing?.periods" :key="period.start_time"> · {{ period.start_time }}–{{ period.end_time }} ×{{ period.multiplier }}</span><span v-if="offer(detailEntry).model.time_pricing?.weekdays_only"> · {{ t('modelPlaza.table.timePricingWeekdays') }}</span></p>
+        <p v-if="showsGroupPeak(offer(detailEntry))" class="plaza-detail-note">{{ t('modelPlaza.catalog.groupPeakSchedule') }} · {{ groupPeakWindow(offer(detailEntry)) }}</p>
         <template v-if="!beforeMultiplier">
           <p v-if="!offer(detailEntry).group.long_context_pricing_enabled && (offer(detailEntry).model.official_pricing?.intervals?.length ?? 0) > 1" class="plaza-detail-note">{{ t('modelPlaza.detail.longContextDisabledNote') }}</p>
           <p v-for="(multiplier, effort) in offer(detailEntry).model.pricing?.reasoning_effort_multipliers" :key="effort" class="plaza-detail-note">{{ t('modelPlaza.table.reasoningMultiplierHint', { effort, multiplier }) }}</p>
-          <p v-if="offer(detailEntry).model.time_pricing" class="plaza-detail-note">{{ t('modelPlaza.catalog.timeSchedule') }} ({{ offer(detailEntry).model.time_pricing?.timezone }})<span v-for="period in offer(detailEntry).model.time_pricing?.periods" :key="period.start_time"> · {{ period.start_time }}–{{ period.end_time }} ×{{ period.multiplier }}</span><span v-if="offer(detailEntry).model.time_pricing?.weekdays_only"> · {{ t('modelPlaza.table.timePricingWeekdays') }}</span></p>
           <h3>{{ t('modelPlaza.catalog.groupComparison') }}</h3>
           <div class="plaza-detail-table-wrap"><table class="plaza-detail-table"><thead><tr><th>{{ t('modelPlaza.filters.groupLabel') }}</th><th>{{ t('modelPlaza.catalog.currentRate') }}</th><th>{{ t(billingMode(offer(detailEntry).model) === 'token' ? 'modelPlaza.catalog.input_price' : 'modelPlaza.catalog.per_request_price') }}</th><th>{{ t('modelPlaza.catalog.output_price') }}</th></tr></thead><tbody><tr v-for="item in allDetailOffers" :key="item.group.id"><td><button @click="chosenGroups[detailEntry.key] = item.group.id">{{ item.group.name }}</button></td><td>×{{ item.model.current_rate_multiplier ?? '—' }}</td><td>{{ formattedPrice(primaryPrice(item), item, billingMode(item.model) === 'token' ? unit : 1) }}</td><td>{{ billingMode(item.model) === 'token' ? formattedPrice(pricingRows(item.model)[0]?.output_price, item, unit) : '—' }}</td></tr></tbody></table></div>
           <p class="plaza-detail-note">{{ t('modelPlaza.catalog.requestOptionsHint') }}</p>
@@ -131,6 +145,7 @@ import type { ModelPlazaResponse, PlazaModel } from '@/api/modelPlaza'
 import type { MonitorMatrixResponse } from '@/api/channelMonitorV2'
 import { getPlatformSpec, platformDisplayName } from '@/constants/platformCatalog'
 import { useAppStore } from '@/stores/app'
+import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
 import { billingMode, catalogue, displayPrice, formatPrice, monitorKey, priceFields, pricingRows, primaryPrice, TOKEN_UNIT, type PlazaEntry, type PlazaOffer } from './plazaPricing'
 const props = defineProps<{ response: ModelPlazaResponse | null; loading: boolean; error?: boolean; updatedAt?: Date | null; monitor?: MonitorMatrixResponse | null; monitorUnavailable?: boolean }>()
 defineEmits<{ retry: [] }>()
@@ -169,7 +184,21 @@ function capabilities(m: PlazaModel) {
   if (m.long_context_basis) values.push('context')
   return values
 }
-function firstTierLabel(m: PlazaModel) { return pricingRows(m)[0]?.tier_label ?? '' }
+function rateWindows(model: PlazaModel) {
+  const grouped = new Map<number, string[]>()
+  for (const { multiplier, start_time, end_time } of model.time_pricing?.periods ?? []) {
+    if (!grouped.has(multiplier)) grouped.set(multiplier, [])
+    grouped.get(multiplier)!.push(`${start_time}–${end_time}`)
+  }
+  return Array.from(grouped)
+}
+function showsGroupPeak({ group, model }: PlazaOffer) {
+  const mode = billingMode(model)
+  return group.subscription_type === 'subscription' && hasPeakRate(group) && mode !== 'image' && mode !== 'video'
+}
+function groupPeakWindow({ group }: PlazaOffer) {
+  return formatPeakRateWindow(group, serverTimezoneLabel(app.cachedPublicSettings?.server_utc_offset))
+}
 function modeLabel(m: PlazaModel) { return t(`modelPlaza.catalog.mode_${billingMode(m)}`) }
 function priceUnit(m: PlazaModel) { return billingMode(m) === 'token' ? `/ ${unitLabel}` : t(`modelPlaza.catalog.unit_${billingMode(m)}`) }
 function offer(entry: PlazaEntry): PlazaOffer { return entry.offers.find(item => item.group.id === chosenGroups[entry.key]) ?? entry.offers[0] }
