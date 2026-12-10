@@ -157,6 +157,7 @@ func (s *OpenAIGatewayService) BuildGroupConfiguredCodexModelsManifest(
 		nil,
 		group.ModelAllowlist.Models,
 		group.ModelAllowlistEnabled(),
+		false,
 		nil,
 	)
 	if err != nil {
@@ -203,6 +204,7 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 		configuredModels,
 		group.ModelAllowlist.Models,
 		group.ModelAllowlistEnabled(),
+		group.CodexModelsManifestConfig.KeepHiddenAutoModes,
 		func(model string) bool {
 			for i := range accounts {
 				if accounts[i].Platform == PlatformOpenAI && accounts[i].IsModelSupported(model) {
@@ -1402,6 +1404,7 @@ func mergeConfiguredCodexModelsManifest(
 	configuredModels []string,
 	selectedModels []string,
 	filterBySelection bool,
+	keepHiddenAutoModes bool,
 	isSupported func(string) bool,
 ) ([]byte, bool, error) {
 	var envelope map[string]json.RawMessage
@@ -1427,7 +1430,8 @@ func mergeConfiguredCodexModelsManifest(
 	changed := false
 	for _, rawModel := range upstreamModels {
 		var descriptor struct {
-			Slug string `json:"slug"`
+			Slug       string          `json:"slug"`
+			Visibility json.RawMessage `json:"visibility"`
 		}
 		if err := json.Unmarshal(rawModel, &descriptor); err != nil || strings.TrimSpace(descriptor.Slug) == "" {
 			if filterBySelection || isSupported != nil {
@@ -1454,6 +1458,11 @@ func mergeConfiguredCodexModelsManifest(
 			_, explicitlyEnabled := selected[descriptor.Slug]
 			explicitlyEnabled = filterBySelection && explicitlyEnabled
 			if !explicitlyEnabled {
+				if keepHiddenAutoModes && codexModelVisibilityHidden(descriptor.Visibility) {
+					seen[descriptor.Slug] = struct{}{}
+					merged = append(merged, rawModel)
+					continue
+				}
 				changed = true
 				continue
 			}
@@ -1508,6 +1517,11 @@ func mergeConfiguredCodexModelsManifest(
 		return nil, false, err
 	}
 	return mergedBody, true, nil
+}
+
+func codexModelVisibilityHidden(raw json.RawMessage) bool {
+	var visibility string
+	return json.Unmarshal(raw, &visibility) == nil && strings.EqualFold(strings.TrimSpace(visibility), "hide")
 }
 
 func codexModelWithVisibility(rawModel json.RawMessage, visibility string) (json.RawMessage, bool, error) {

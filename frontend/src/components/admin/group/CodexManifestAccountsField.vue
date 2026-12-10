@@ -158,6 +158,24 @@
     <p v-else class="text-xs text-gray-500 dark:text-gray-400">
       {{ t("admin.groups.codexModelsManifest.disabledHint") }}
     </p>
+
+    <!-- Independent of pinned accounts: also applies to scheduler discovery. -->
+    <div class="mt-3 flex items-start justify-between gap-3">
+      <div class="min-w-0 flex-1">
+        <label class="text-sm text-gray-700 dark:text-gray-300">
+          {{ t("admin.groups.codexModelsManifest.keepHiddenAutoModes") }}
+        </label>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ t("admin.groups.codexModelsManifest.keepHiddenAutoModesHint") }}
+        </p>
+      </div>
+      <Toggle
+        data-testid="codex-manifest-keep-hidden-auto-modes-toggle"
+        :aria-label="t('admin.groups.codexModelsManifest.keepHiddenAutoModes')"
+        :model-value="config.keep_hidden_auto_modes ?? false"
+        @update:model-value="emitUpdate({ keep_hidden_auto_modes: $event })"
+      />
+    </div>
   </div>
 </template>
 
@@ -165,6 +183,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import Icon from "@/components/icons/Icon.vue";
+import Toggle from "@/components/common/Toggle.vue";
 import { useKeyedDebouncedSearch } from "@/composables/useKeyedDebouncedSearch";
 import { adminAPI } from "@/api/admin";
 import type { CodexModelsManifestConfig } from "@/types";
