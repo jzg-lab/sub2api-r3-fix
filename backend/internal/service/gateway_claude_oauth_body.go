@@ -1095,7 +1095,7 @@ func enforceCacheControlLimit(body []byte) []byte {
 }
 
 // enforceCacheControlBlockLimit 强制执行 cache_control 块数量限制（最多 4 个）
-// 超限时优先移除工具断点，再移除 messages 断点，最后才移除 system 断点。
+// 顶层对象占用一个名额。超限时优先移除工具断点，再移除 messages 断点，最后才移除 system 断点。
 func enforceCacheControlBlockLimit(body []byte) []byte {
 	if len(body) == 0 {
 		return body
@@ -1120,6 +1120,9 @@ func enforceCacheControlBlockLimit(body []byte) []byte {
 	}
 
 	count := len(messagePaths) + len(toolPaths) + len(systemPaths)
+	if gjson.GetBytes(out, "cache_control").IsObject() {
+		count++
+	}
 	if count <= maxCacheControlBlocks {
 		if modified {
 			return out
