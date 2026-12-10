@@ -2164,7 +2164,7 @@ func (r *OpenAIDowngradeProbeRunner) probe(
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Host = "chatgpt.com"
 		setOpenAIChatGPTAccountHeaders(req.Header, account)
-		account.ApplyHeaderOverrides(req.Header)
+		account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 
 		// 探针走一次性专用传输（DoProbeWithTLS）：与账号共享连接池隔离。
 		// 共享池中探针与真实 turn 同连接复用会被服务端按连接降级

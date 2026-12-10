@@ -709,6 +709,7 @@
 
             <HeaderOverrideEditor
               :rows="headerOverrideRows"
+              :allow-variables="headerOverrideAllowVariables"
               @update:rows="headerOverrideRows = $event"
             />
           </div>
@@ -1556,6 +1557,8 @@ import {
   isHeaderOverrideCapable,
   validateHeaderOverrideRows,
   HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY,
+  HEADER_OVERRIDE_VARIABLES_ENABLED,
+  headerOverrideHasVariable,
   HEADER_OVERRIDES_CREDENTIAL_KEY,
   type HeaderOverrideRow
 } from '@/components/account/credentialsBuilder'
@@ -1709,6 +1712,12 @@ const enableBaseUrl = ref(false)
 const enableModelRestriction = ref(false)
 const enableCustomErrorCodes = ref(false)
 const enableInterceptWarmup = ref(false)
+// 身份上报变量仅 api_key 账号可用：所选账号里只要混有其它类型就不开放
+const headerOverrideAllowVariables = computed(
+  () =>
+    targetSelectedTypes.value.length > 0 &&
+    targetSelectedTypes.value.every((type) => type === 'apikey')
+)
 const enableHeaderOverride = ref(false)
 const enableProxy = ref(false)
 const enableConcurrency = ref(false)
@@ -2116,6 +2125,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
 
   if (enableHeaderOverride.value) {
     // 后端使用 JSONB || merge 语义：关闭时显式写入 false + 空对象以清除旧配置
+    credentials[HEADER_OVERRIDE_VARIABLES_ENABLED] = headerOverrideEnabled.value && headerOverrideRows.value.some(row => headerOverrideHasVariable(row.value))
     credentials[HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY] = headerOverrideEnabled.value
     credentials[HEADER_OVERRIDES_CREDENTIAL_KEY] = headerOverrideEnabled.value
       ? buildHeaderOverridesObject(headerOverrideRows.value)
@@ -2322,7 +2332,9 @@ const handleSubmit = async () => {
       appStore.showError(t('admin.accounts.headerOverride.bulkEmptyRows'))
       return
     }
-    const headerError = validateHeaderOverrideRows(headerOverrideRows.value)
+    const headerError = validateHeaderOverrideRows(headerOverrideRows.value, {
+      allowVariables: headerOverrideAllowVariables.value
+    })
     if (headerError) {
       appStore.showError(t(`admin.accounts.headerOverride.${headerError}`))
       return

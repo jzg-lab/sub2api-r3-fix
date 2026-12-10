@@ -470,6 +470,7 @@ func abortIfAPIKeyLookupClientGone(c *gin.Context, err error) bool {
 
 func setGatewayAccessContext(c *gin.Context, apiKey *service.APIKey) {
 	ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, apiKey.User.ID)
+	ctx = service.WithHeaderOverrideRequestScope(ctx, apiKey.User.ID, apiKey.ID, apiKey.GroupID)
 	ctx = service.WithGatewayGroupAccess(ctx, apiKey)
 	c.Request = c.Request.WithContext(ctx)
 }

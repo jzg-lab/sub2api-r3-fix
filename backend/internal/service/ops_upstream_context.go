@@ -484,6 +484,9 @@ type OpsUpstreamErrorEvent struct {
 	Message string `json:"message,omitempty"`
 	Detail  string `json:"detail,omitempty"`
 
+	// Only the variable parts of configured identity headers may enter the error log.
+	ReportedHeaders map[string]string `json:"reported_headers,omitempty"`
+
 	StreamFailure *OpenAIStreamFailureObservation `json:"stream_failure,omitempty"`
 
 	// SkipMonitoring is request-local rule state. It is intentionally excluded
@@ -530,6 +533,9 @@ func appendOpsUpstreamError(c *gin.Context, ev OpsUpstreamErrorEvent) {
 	ev.Detail = strings.TrimSpace(ev.Detail)
 	if ev.Message != "" {
 		ev.Message = sanitizeUpstreamErrorMessage(ev.Message)
+	}
+	if ev.ReportedHeaders == nil && c.Request != nil {
+		ev.ReportedHeaders = headerOverrideReportedHeaders(c.Request.Context(), ev.AccountID)
 	}
 
 	var existing []*OpsUpstreamErrorEvent
