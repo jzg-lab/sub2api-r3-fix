@@ -733,7 +733,7 @@ func TestDefaultPricingIncludesGemini36FlashRates(t *testing.T) {
 }
 
 func TestPricingService_Gemini4ArgonThinkingTiersUseBasePricing(t *testing.T) {
-	basePricing := &LiteLLMModelPricing{InputCostPerToken: 2e-6, OutputCostPerToken: 10e-6, CacheReadInputTokenCost: 0.1e-6}
+	basePricing := &LiteLLMModelPricing{InputCostPerToken: 4e-6, OutputCostPerToken: 20e-6, CacheReadInputTokenCost: 0.2e-6}
 	cyberPricing := &LiteLLMModelPricing{InputCostPerToken: 4e-6, OutputCostPerToken: 20e-6, CacheReadInputTokenCost: 0.2e-6}
 	svc := &PricingService{pricingData: map[string]*LiteLLMModelPricing{
 		"gemini-4-argon":                  basePricing,
@@ -763,11 +763,11 @@ func TestBillingService_Gemini4ArgonFallbacksAreBillable(t *testing.T) {
 		model               string
 		input, output, read float64
 	}{
-		{"gemini-4-argon", 2, 10, 0.1},
-		{"gemini-4-argon-high", 2, 10, 0.1},
-		{"gemini-4-argon-low", 2, 10, 0.1},
-		{"gemini-4-argon-medium", 2, 10, 0.1},
-		{"models/gemini-4-argon", 2, 10, 0.1},
+		{"gemini-4-argon", 4, 20, 0.2},
+		{"gemini-4-argon-high", 4, 20, 0.2},
+		{"gemini-4-argon-low", 4, 20, 0.2},
+		{"gemini-4-argon-medium", 4, 20, 0.2},
+		{"models/gemini-4-argon", 4, 20, 0.2},
 		{"gemini-4-argon-cyber-permissive", 4, 20, 0.2},
 		{"gemini-4-argon-cyber", 4, 20, 0.2},
 		{"publishers/google/models/gemini-4-argon-cyber-permissive", 4, 20, 0.2},
@@ -779,6 +779,9 @@ func TestBillingService_Gemini4ArgonFallbacksAreBillable(t *testing.T) {
 			require.InDelta(t, tc.output, cost.OutputCost, 1e-12)
 			require.InDelta(t, tc.read, cost.CacheReadCost, 1e-12)
 			require.InDelta(t, tc.input+tc.output+tc.read, cost.TotalCost, 1e-12)
+			priority, err := svc.CalculateCostWithServiceTier(tc.model, tokens, 1, "priority")
+			require.NoError(t, err)
+			require.InDelta(t, (tc.input+tc.output+tc.read)*1.8, priority.TotalCost, 1e-12)
 		})
 	}
 }
@@ -797,8 +800,8 @@ func TestDefaultPricingIncludesGemini4ArgonRates(t *testing.T) {
 		provider            string
 		input, output, read float64
 	}{
-		{"gemini-4-argon", "gemini", 2e-6, 10e-6, 0.1e-6},
-		{"gemini-4-argon-high", "gemini", 2e-6, 10e-6, 0.1e-6},
+		{"gemini-4-argon", "gemini", 4e-6, 20e-6, 0.2e-6},
+		{"gemini-4-argon-high", "gemini", 4e-6, 20e-6, 0.2e-6},
 		{"gemini-4-argon-cyber-permissive", "vertex_ai-language-models", 4e-6, 20e-6, 0.2e-6},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
@@ -1401,5 +1404,67 @@ func TestBillingService_AntigravityClaude55TierFallbacksUseBaseRates(t *testing.
 			require.NoError(t, err)
 			require.InDelta(t, ref.TotalCost, got.TotalCost, 1e-12, base+"-"+tier)
 		}
+	}
+}
+
+// Coding Plan aliases use the official USD API rates as proxy billing defaults,
+// not as the subscription provider's actual token charges.
+// Source: https://platform.kimi.ai/docs/pricing/chat (2026-10-26).
+func TestKimiK31BundledPricing(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Pricing.FallbackFile = filepath.Join("..", "..", "resources", "model-pricing", "model_prices_and_context_window.json")
+	svc := &PricingService{cfg: cfg}
+	data, _, err := svc.buildPricingData([]byte(`{"unrelated-model":{"input_cost_per_token":0.000001,"output_cost_per_token":0.000002,"mode":"chat","litellm_provider":"test"}}`))
+	require.NoError(t, err)
+	svc.pricingData = data
+	billing := NewBillingService(cfg, svc)
+	for _, tt := range []struct {
+		model                  string
+		input, output, write1h float64
+	}{
+		{"k3.1-pro", 2e-6, 10e-6, 4e-6},
+		{"k3.1-pro-highspeed", 4e-6, 20e-6, 8e-6},
+	} {
+		t.Run(tt.model, func(t *testing.T) {
+			pricing, err := billing.GetModelPricing(tt.model)
+			require.NoError(t, err)
+			require.InDelta(t, tt.input, pricing.InputPricePerToken, 1e-12)
+			require.InDelta(t, tt.output, pricing.OutputPricePerToken, 1e-12)
+			require.InDelta(t, 0.2e-6, pricing.CacheReadPricePerToken, 1e-12)
+			require.InDelta(t, tt.input, pricing.CacheCreation5mPrice, 1e-12)
+			require.InDelta(t, tt.write1h, pricing.CacheCreation1hPrice, 1e-12)
+			require.True(t, pricing.SupportsCacheBreakdown)
+			cost, err := billing.CalculateCost(tt.model, UsageTokens{
+				InputTokens: 1000, OutputTokens: 100, CacheReadTokens: 400,
+				CacheCreationTokens: 500, CacheCreation5mTokens: 200, CacheCreation1hTokens: 300,
+			}, 1)
+			require.NoError(t, err)
+			require.InDelta(t, 1200*tt.input+100*tt.output+400*0.2e-6+300*tt.write1h, cost.TotalCost, 1e-12)
+			customInput := 7e-6
+			custom, err := billing.GetModelPricingWithChannel(tt.model, &ChannelModelPricing{InputPrice: &customInput})
+			require.NoError(t, err)
+			require.InDelta(t, customInput, custom.InputPricePerToken, 1e-12)
+			require.InDelta(t, tt.write1h, custom.CacheCreation1hPrice, 1e-12)
+			require.InDelta(t, tt.input, pricing.InputPricePerToken, 1e-12)
+		})
+	}
+}
+
+func TestKimiK31RemotePricingOverridesBundledDefaults(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Pricing.FallbackFile = filepath.Join("..", "..", "resources", "model-pricing", "model_prices_and_context_window.json")
+	svc := &PricingService{cfg: cfg}
+	for _, model := range []string{"k3.1-pro", "k3.1-pro-highspeed"} {
+		t.Run(model, func(t *testing.T) {
+			remote, err := json.Marshal(map[string]any{model: map[string]any{
+				"input_cost_per_token": 9e-6, "output_cost_per_token": 19e-6,
+				"litellm_provider": "moonshot", "mode": "chat",
+			}})
+			require.NoError(t, err)
+			data, _, err := svc.buildPricingData(remote)
+			require.NoError(t, err)
+			require.InDelta(t, 9e-6, data[model].InputCostPerToken, 1e-12)
+			require.InDelta(t, 19e-6, data[model].OutputCostPerToken, 1e-12)
+		})
 	}
 }
