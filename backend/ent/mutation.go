@@ -109,54 +109,56 @@ const (
 // APIKeyMutation represents an operation that mutates the APIKey nodes in the graph.
 type APIKeyMutation struct {
 	config
-	op                    Op
-	typ                   string
-	id                    *int64
-	created_at            *time.Time
-	updated_at            *time.Time
-	deleted_at            *time.Time
-	key                   *string
-	name                  *string
-	route_group_ids       *[]int64
-	appendroute_group_ids []int64
-	billing_source        *string
-	status                *string
-	last_used_at          *time.Time
-	ip_whitelist          *[]string
-	appendip_whitelist    []string
-	ip_blacklist          *[]string
-	appendip_blacklist    []string
-	quota                 *float64
-	addquota              *float64
-	quota_used            *float64
-	addquota_used         *float64
-	expires_at            *time.Time
-	rate_limit_5h         *float64
-	addrate_limit_5h      *float64
-	rate_limit_1d         *float64
-	addrate_limit_1d      *float64
-	rate_limit_7d         *float64
-	addrate_limit_7d      *float64
-	usage_5h              *float64
-	addusage_5h           *float64
-	usage_1d              *float64
-	addusage_1d           *float64
-	usage_7d              *float64
-	addusage_7d           *float64
-	window_5h_start       *time.Time
-	window_1d_start       *time.Time
-	window_7d_start       *time.Time
-	clearedFields         map[string]struct{}
-	user                  *int64
-	cleareduser           bool
-	group                 *int64
-	clearedgroup          bool
-	usage_logs            map[int64]struct{}
-	removedusage_logs     map[int64]struct{}
-	clearedusage_logs     bool
-	done                  bool
-	oldValue              func(context.Context) (*APIKey, error)
-	predicates            []predicate.APIKey
+	op                         Op
+	typ                        string
+	id                         *int64
+	created_at                 *time.Time
+	updated_at                 *time.Time
+	deleted_at                 *time.Time
+	key                        *string
+	name                       *string
+	route_group_ids            *[]int64
+	appendroute_group_ids      []int64
+	billing_source             *string
+	billing_subscription_id    *int64
+	addbilling_subscription_id *int64
+	status                     *string
+	last_used_at               *time.Time
+	ip_whitelist               *[]string
+	appendip_whitelist         []string
+	ip_blacklist               *[]string
+	appendip_blacklist         []string
+	quota                      *float64
+	addquota                   *float64
+	quota_used                 *float64
+	addquota_used              *float64
+	expires_at                 *time.Time
+	rate_limit_5h              *float64
+	addrate_limit_5h           *float64
+	rate_limit_1d              *float64
+	addrate_limit_1d           *float64
+	rate_limit_7d              *float64
+	addrate_limit_7d           *float64
+	usage_5h                   *float64
+	addusage_5h                *float64
+	usage_1d                   *float64
+	addusage_1d                *float64
+	usage_7d                   *float64
+	addusage_7d                *float64
+	window_5h_start            *time.Time
+	window_1d_start            *time.Time
+	window_7d_start            *time.Time
+	clearedFields              map[string]struct{}
+	user                       *int64
+	cleareduser                bool
+	group                      *int64
+	clearedgroup               bool
+	usage_logs                 map[int64]struct{}
+	removedusage_logs          map[int64]struct{}
+	clearedusage_logs          bool
+	done                       bool
+	oldValue                   func(context.Context) (*APIKey, error)
+	predicates                 []predicate.APIKey
 }
 
 var _ ent.Mutation = (*APIKeyMutation)(nil)
@@ -647,6 +649,76 @@ func (m *APIKeyMutation) BillingSourceCleared() bool {
 func (m *APIKeyMutation) ResetBillingSource() {
 	m.billing_source = nil
 	delete(m.clearedFields, apikey.FieldBillingSource)
+}
+
+// SetBillingSubscriptionID sets the "billing_subscription_id" field.
+func (m *APIKeyMutation) SetBillingSubscriptionID(i int64) {
+	m.billing_subscription_id = &i
+	m.addbilling_subscription_id = nil
+}
+
+// BillingSubscriptionID returns the value of the "billing_subscription_id" field in the mutation.
+func (m *APIKeyMutation) BillingSubscriptionID() (r int64, exists bool) {
+	v := m.billing_subscription_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBillingSubscriptionID returns the old "billing_subscription_id" field's value of the APIKey entity.
+// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *APIKeyMutation) OldBillingSubscriptionID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBillingSubscriptionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBillingSubscriptionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBillingSubscriptionID: %w", err)
+	}
+	return oldValue.BillingSubscriptionID, nil
+}
+
+// AddBillingSubscriptionID adds i to the "billing_subscription_id" field.
+func (m *APIKeyMutation) AddBillingSubscriptionID(i int64) {
+	if m.addbilling_subscription_id != nil {
+		*m.addbilling_subscription_id += i
+	} else {
+		m.addbilling_subscription_id = &i
+	}
+}
+
+// AddedBillingSubscriptionID returns the value that was added to the "billing_subscription_id" field in this mutation.
+func (m *APIKeyMutation) AddedBillingSubscriptionID() (r int64, exists bool) {
+	v := m.addbilling_subscription_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearBillingSubscriptionID clears the value of the "billing_subscription_id" field.
+func (m *APIKeyMutation) ClearBillingSubscriptionID() {
+	m.billing_subscription_id = nil
+	m.addbilling_subscription_id = nil
+	m.clearedFields[apikey.FieldBillingSubscriptionID] = struct{}{}
+}
+
+// BillingSubscriptionIDCleared returns if the "billing_subscription_id" field was cleared in this mutation.
+func (m *APIKeyMutation) BillingSubscriptionIDCleared() bool {
+	_, ok := m.clearedFields[apikey.FieldBillingSubscriptionID]
+	return ok
+}
+
+// ResetBillingSubscriptionID resets all changes to the "billing_subscription_id" field.
+func (m *APIKeyMutation) ResetBillingSubscriptionID() {
+	m.billing_subscription_id = nil
+	m.addbilling_subscription_id = nil
+	delete(m.clearedFields, apikey.FieldBillingSubscriptionID)
 }
 
 // SetStatus sets the "status" field.
@@ -1650,7 +1722,7 @@ func (m *APIKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *APIKeyMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 26)
 	if m.created_at != nil {
 		fields = append(fields, apikey.FieldCreatedAt)
 	}
@@ -1677,6 +1749,9 @@ func (m *APIKeyMutation) Fields() []string {
 	}
 	if m.billing_source != nil {
 		fields = append(fields, apikey.FieldBillingSource)
+	}
+	if m.billing_subscription_id != nil {
+		fields = append(fields, apikey.FieldBillingSubscriptionID)
 	}
 	if m.status != nil {
 		fields = append(fields, apikey.FieldStatus)
@@ -1752,6 +1827,8 @@ func (m *APIKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.RouteGroupIds()
 	case apikey.FieldBillingSource:
 		return m.BillingSource()
+	case apikey.FieldBillingSubscriptionID:
+		return m.BillingSubscriptionID()
 	case apikey.FieldStatus:
 		return m.Status()
 	case apikey.FieldLastUsedAt:
@@ -1811,6 +1888,8 @@ func (m *APIKeyMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldRouteGroupIds(ctx)
 	case apikey.FieldBillingSource:
 		return m.OldBillingSource(ctx)
+	case apikey.FieldBillingSubscriptionID:
+		return m.OldBillingSubscriptionID(ctx)
 	case apikey.FieldStatus:
 		return m.OldStatus(ctx)
 	case apikey.FieldLastUsedAt:
@@ -1914,6 +1993,13 @@ func (m *APIKeyMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetBillingSource(v)
+		return nil
+	case apikey.FieldBillingSubscriptionID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBillingSubscriptionID(v)
 		return nil
 	case apikey.FieldStatus:
 		v, ok := value.(string)
@@ -2035,6 +2121,9 @@ func (m *APIKeyMutation) SetField(name string, value ent.Value) error {
 // this mutation.
 func (m *APIKeyMutation) AddedFields() []string {
 	var fields []string
+	if m.addbilling_subscription_id != nil {
+		fields = append(fields, apikey.FieldBillingSubscriptionID)
+	}
 	if m.addquota != nil {
 		fields = append(fields, apikey.FieldQuota)
 	}
@@ -2067,6 +2156,8 @@ func (m *APIKeyMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *APIKeyMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
+	case apikey.FieldBillingSubscriptionID:
+		return m.AddedBillingSubscriptionID()
 	case apikey.FieldQuota:
 		return m.AddedQuota()
 	case apikey.FieldQuotaUsed:
@@ -2092,6 +2183,13 @@ func (m *APIKeyMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *APIKeyMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case apikey.FieldBillingSubscriptionID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBillingSubscriptionID(v)
+		return nil
 	case apikey.FieldQuota:
 		v, ok := value.(float64)
 		if !ok {
@@ -2168,6 +2266,9 @@ func (m *APIKeyMutation) ClearedFields() []string {
 	if m.FieldCleared(apikey.FieldBillingSource) {
 		fields = append(fields, apikey.FieldBillingSource)
 	}
+	if m.FieldCleared(apikey.FieldBillingSubscriptionID) {
+		fields = append(fields, apikey.FieldBillingSubscriptionID)
+	}
 	if m.FieldCleared(apikey.FieldLastUsedAt) {
 		fields = append(fields, apikey.FieldLastUsedAt)
 	}
@@ -2214,6 +2315,9 @@ func (m *APIKeyMutation) ClearField(name string) error {
 		return nil
 	case apikey.FieldBillingSource:
 		m.ClearBillingSource()
+		return nil
+	case apikey.FieldBillingSubscriptionID:
+		m.ClearBillingSubscriptionID()
 		return nil
 	case apikey.FieldLastUsedAt:
 		m.ClearLastUsedAt()
@@ -2270,6 +2374,9 @@ func (m *APIKeyMutation) ResetField(name string) error {
 		return nil
 	case apikey.FieldBillingSource:
 		m.ResetBillingSource()
+		return nil
+	case apikey.FieldBillingSubscriptionID:
+		m.ResetBillingSubscriptionID()
 		return nil
 	case apikey.FieldStatus:
 		m.ResetStatus()

@@ -112,6 +112,38 @@ func TestSharedSubscriptionSelectsEarliestUsableAllowance(t *testing.T) {
 	}
 }
 
+func TestSharedSubscriptionPinnedKey(t *testing.T) {
+	svc, repo, key, _ := sharedSubscriptionFixture(t)
+	chosen := repo.subs[0]
+	chosen.ID++
+	chosen.ExpiresAt = chosen.ExpiresAt.Add(time.Hour)
+	repo.subs = append(repo.subs, chosen)
+	key.BillingSubscriptionID = &chosen.ID
+	sub, err := svc.ResolveBillingSubscription(t.Context(), key)
+	require.NoError(t, err)
+	require.Equal(t, chosen.ID, sub.ID)
+
+	keys := &APIKeyService{userSubRepo: repo}
+	require.NoError(t, keys.validateBillingSubscription(t.Context(), key.User.ID, APIKeyBillingSubscription, &chosen.ID))
+	require.ErrorIs(t, keys.validateBillingSubscription(t.Context(), 88, APIKeyBillingSubscription, &chosen.ID), ErrSubscriptionNotFound)
+	require.Error(t, keys.validateBillingSubscription(t.Context(), key.User.ID, APIKeyBillingSubscription, nil))
+	require.Error(t, keys.validateBillingSubscription(t.Context(), key.User.ID, APIKeyBillingBalance, &chosen.ID))
+
+	repo.subs[1].DailyUsageUSD = 9
+	sub, err = svc.ResolveBillingSubscriptionForCost(t.Context(), key, 2)
+	require.ErrorIs(t, err, ErrDailyLimitExceeded)
+	require.Equal(t, chosen.ID, sub.ID)
+	repo.subs[1].DailyUsageUSD = 10
+	_, err = svc.ResolveBillingSubscription(t.Context(), key)
+	require.ErrorIs(t, err, ErrDailyLimitExceeded)
+	require.ErrorContains(t, err, "#32")
+	require.ErrorContains(t, err, "resets at")
+	repo.subs[1].ExpiresAt = svc.now()
+	_, err = svc.ResolveBillingSubscription(t.Context(), key)
+	require.ErrorIs(t, err, ErrSubscriptionNotFound)
+	require.Equal(t, 100.0, key.User.Balance)
+}
+
 func TestSharedSubscriptionDoesNotSpendWalletWhenExhausted(t *testing.T) {
 	svc, repo, key, _ := sharedSubscriptionFixture(t)
 	repo.subs[0].DailyUsageUSD = 10
