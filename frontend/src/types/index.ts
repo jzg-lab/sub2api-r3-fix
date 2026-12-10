@@ -760,6 +760,7 @@ export interface ApiKey {
   group_id: number | null
   group_ids?: number[]
   billing_source?: ApiKeyBillingSource
+  billing_subscription_id?: number | null
   status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'
   ip_whitelist: string[]
   ip_blacklist: string[]
@@ -791,6 +792,7 @@ export interface CreateApiKeyRequest {
   group_id?: number | null
   group_ids?: number[]
   billing_source?: ApiKeyBillingSource
+  billing_subscription_id?: number | null
   custom_key?: string // Optional custom API Key
   ip_whitelist?: string[]
   ip_blacklist?: string[]
@@ -806,6 +808,7 @@ export interface UpdateApiKeyRequest {
   group_id?: number | null
   group_ids?: number[]
   billing_source?: ApiKeyBillingSource
+  billing_subscription_id?: number | null
   status?: 'active' | 'inactive'
   ip_whitelist?: string[]
   ip_blacklist?: string[]

@@ -200,8 +200,8 @@
                   />
                 </svg>
               </button>
-              <span v-if="row.group" class="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-                {{ t(billingSourceForKey(row) === 'subscription' ? 'keys.billingSubscription' : 'keys.billingBalance') }}
+              <span class="mt-1 block max-w-56 break-words text-xs text-gray-500 dark:text-gray-400">
+                {{ billingLabel(row) }}
               </span>
             </div>
           </template>
@@ -625,11 +625,23 @@
 
         <div>
           <label for="api-key-billing-source" class="input-label">{{ t('keys.billingSource') }}</label>
-          <select id="api-key-billing-source" v-model="formData.billing_source" class="input">
-            <option value="balance">{{ t('keys.billingBalance') }}</option>
-            <option value="subscription">{{ t('keys.billingSubscription') }}</option>
-          </select>
-          <p class="input-hint">{{ t('keys.billingSourceHint') }}</p>
+          <Select id="api-key-billing-source" v-model="formData.billing_choice" :options="billingOptions"
+            :placeholder="t(billingLoading ? 'common.loading' : 'keys.chooseFunding')" :disabled="billingLoading"
+            :aria-label="t('keys.billingSource')" aria-describedby="api-key-funding-detail">
+            <template #option="{ option, selected }">
+              <span class="min-w-0 flex-1 whitespace-normal text-left">
+                <span class="block break-words font-medium">{{ option.label }}</span>
+                <span v-if="option.description" class="mt-0.5 block break-words text-xs text-gray-500 dark:text-dark-300">{{ option.description }}</span>
+              </span>
+              <Icon v-if="selected" name="check" size="sm" class="shrink-0 text-primary-500" />
+            </template>
+          </Select>
+          <div id="api-key-funding-detail" class="input-hint">
+            <template v-if="billingFailed">{{ t('keys.fundingLoadError') }}
+              <button type="button" class="text-primary-600 underline" @click="loadBillingOptions">{{ t('common.refresh') }}</button>
+            </template>
+            <template v-else>{{ billingOptions.find(option => option.value === formData.billing_choice)?.description }}</template>
+          </div>
         </div>
 
         <!-- Custom Key Section (only for create) -->
@@ -1262,7 +1274,7 @@ import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { useKeyGroupStatus } from '@/features/channel-monitor-v2/useKeyGroupStatus'
 import GroupProviderFilter from '@/components/keys/GroupProviderFilter.vue'
 import { keyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProvider'
-	import { ref, reactive, computed, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+	import { ref, reactive, computed, onMounted, onUnmounted, watch, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
 	import { useOnboardingStore } from '@/stores/onboarding'
@@ -1289,7 +1301,10 @@ import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 	import type { ApiKey, ApiKeyBillingSource, Group, PublicSettings, SubscriptionType, GroupPlatform, UpdateApiKeyRequest } from '@/types'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
-import { formatDateTime } from '@/utils/format'
+import { useAuthStore } from '@/stores/auth'
+import { getMySubscriptions } from '@/api/subscriptions'
+import type { UserSubscription } from '@/types'
+import { formatDateOnly, formatCurrency, formatDateTime } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
 import {
   CC_SWITCH_USAGE_SCRIPT,
@@ -1318,6 +1333,7 @@ interface GroupOption {
   platform: GroupPlatform
 }
 
+const authStore = useAuthStore()
 const appStore = useAppStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
@@ -1496,7 +1512,7 @@ const setGroupButtonRef = (keyId: number, el: Element | ComponentPublicInstance 
 
 const formData = ref({
   name: '',
-  billing_source: 'balance' as ApiKeyBillingSource,
+  billing_choice: null as number | 'balance' | 'subscription' | null,
   group_id: null as number | null,
   group_ids: [] as number[],
   smart_routing: true,
@@ -1787,6 +1803,79 @@ const handleSort = (key: string, order: 'asc' | 'desc') => {
 const billingSourceForKey = (key: ApiKey): ApiKeyBillingSource =>
   key.billing_source ?? ((key.group?.subscription_type === 'subscription' || key.group?.subscription_type === 'legacy_route') ? 'subscription' : 'balance')
 
+const subscriptions = ref<UserSubscription[]>([])
+const billingLoading = ref(true)
+const billingFailed = ref(false)
+let billingRequest = 0
+const activeFunding = computed(() => subscriptions.value.filter(sub =>
+  sub.status === 'active' && Date.parse(sub.starts_at) <= now.value.getTime() &&
+  (!sub.expires_at || Date.parse(sub.expires_at) > now.value.getTime())
+))
+const subscriptionLabel = (id: number) => {
+  const sub = subscriptions.value.find(item => item.id === id)
+  const name = sub?.group?.name
+  if (!name) return `${t('keys.billingSubscription')} #${id}`
+  const sameName = subscriptions.value.filter(item => item.group?.name === name)
+  if (sameName.length === 1) return name
+  const date = formatDateOnly(sub.expires_at)
+  if (date && sameName.filter(item => formatDateOnly(item.expires_at) === date).length === 1) {
+    return `${name} · ${t('keys.fundingExpires', { date })}`
+  }
+  return `${name} · #${id}`
+}
+const billingLabel = (key: ApiKey) => key.billing_subscription_id
+  ? subscriptionLabel(key.billing_subscription_id)
+  : t(billingSourceForKey(key) === 'subscription' ? 'keys.automaticFunding' : 'keys.billingBalance')
+
+const billingOptions = computed(() => {
+  const options: { value: number | string; label: string; description: string; disabled?: boolean }[] = [{
+    value: 'balance', label: t('keys.billingBalance'),
+    description: authStore.user ? formatCurrency(authStore.user.balance) : ''
+  }]
+  if (showEditModal.value && selectedKey.value && billingSourceForKey(selectedKey.value) === 'subscription' && !selectedKey.value.billing_subscription_id) {
+    options.push({ value: 'subscription', label: t('keys.automaticFunding'), description: t('keys.automaticFundingHint') })
+  }
+  for (const sub of activeFunding.value) {
+    const details: string[] = []
+    for (const period of ['daily', 'weekly', 'monthly'] as const) {
+      const limit = sub.group?.[`${period}_limit_usd`]
+      if (limit != null && limit > 0) {
+        details.push(t(`keys.remaining.${period}`, { amount: formatCurrency(Math.max(0, limit - sub[`${period}_usage_usd`])) }))
+      }
+    }
+    const label = subscriptionLabel(sub.id)
+    const expiry = sub.expires_at ? t('keys.fundingExpires', { date: formatDateOnly(sub.expires_at) }) : ''
+    if (expiry && !label.endsWith(expiry)) details.push(expiry)
+    options.push({ value: sub.id, label, description: details.join(' · ') })
+  }
+  const id = selectedKey.value?.billing_subscription_id
+  if (showEditModal.value && id && !activeFunding.value.some(sub => sub.id === id)) {
+    options.push({ value: id, label: subscriptionLabel(id), description: t('keys.fundingUnavailable'), disabled: true })
+  }
+  return options
+})
+
+async function loadBillingOptions() {
+  const request = ++billingRequest
+  billingLoading.value = true
+  billingFailed.value = false
+  try {
+    const items = await getMySubscriptions()
+    if (request !== billingRequest) return
+    subscriptions.value = items
+    if (showCreateModal.value && formData.value.billing_choice == null && !activeFunding.value.length) {
+      formData.value.billing_choice = 'balance'
+    }
+  } catch {
+    if (request === billingRequest) billingFailed.value = true
+  } finally {
+    if (request === billingRequest) billingLoading.value = false
+  }
+}
+watch([showCreateModal, showEditModal], ([creating, editing]) => {
+  if (creating || editing) void loadBillingOptions()
+})
+
 const editKey = (key: ApiKey) => {
   formProvider.value = null
   selectedKey.value = key
@@ -1794,7 +1883,7 @@ const editKey = (key: ApiKey) => {
   const hasExpiration = !!key.expires_at
   formData.value = {
     name: key.name,
-    billing_source: billingSourceForKey(key),
+    billing_choice: key.billing_subscription_id ?? billingSourceForKey(key),
     group_id: key.group_id,
     group_ids: [...(key.group_ids ?? (key.group_id ? [key.group_id] : []))],
     smart_routing: (key.group_ids?.length ?? 0) > 1,
@@ -1906,6 +1995,15 @@ const handleSubmit = async () => {
     return
   }
 
+  const choice = formData.value.billing_choice
+  if (billingLoading.value || choice === null || (typeof choice === 'number' &&
+      !activeFunding.value.some(sub => sub.id === choice) && choice !== selectedKey.value?.billing_subscription_id)) {
+    appStore.showError(t('keys.chooseFunding'))
+    return
+  }
+  const billingSource = choice === 'balance' ? 'balance' : 'subscription'
+  const subscriptionId = typeof choice === 'number' ? choice : undefined
+
   // Validate custom key if enabled
   if (!showEditModal.value && formData.value.use_custom_key) {
     if (!formData.value.custom_key) {
@@ -1958,7 +2056,8 @@ const handleSubmit = async () => {
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
         name: formData.value.name,
-        billing_source: formData.value.billing_source,
+        billing_source: billingSource,
+        billing_subscription_id: subscriptionId,
         group_id: formData.value.group_id,
         group_ids: formData.value.smart_routing ? formData.value.group_ids : [formData.value.group_id],
         ip_whitelist: ipWhitelist,
@@ -1986,7 +2085,8 @@ const handleSubmit = async () => {
         expiresInDays,
         rateLimitData,
         formData.value.smart_routing ? formData.value.group_ids : undefined,
-        formData.value.billing_source
+        billingSource,
+        subscriptionId
       )
       appStore.showSuccess(t('keys.keyCreatedSuccess'))
       // Only advance tour if active, on submit step, and creation succeeded
@@ -2032,7 +2132,7 @@ const closeModals = () => {
   selectedKey.value = null
   formData.value = {
     name: '',
-    billing_source: 'balance',
+    billing_choice: null,
     group_id: null,
     group_ids: [],
     smart_routing: true,
@@ -2189,6 +2289,7 @@ function formatResetTime(resetAt: string | null): string {
 }
 
 onMounted(() => {
+  void loadBillingOptions()
   loadSavedColumns()
   loadApiKeys()
   loadGroups()
