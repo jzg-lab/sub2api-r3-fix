@@ -71,10 +71,6 @@ func RegisterGatewayRoutes(
 	groupModelAllowlist := middleware.GroupModelAllowlist()
 	rejectConflictingFields := middleware.RejectConflictingRequestFields()
 
-	isOpenAIResponsesCompatibleGatewayPlatform := func(c *gin.Context) bool {
-		// openai、grok 与多协议 API Key 供应商经 OpenAI 网关转发（平台清单）。
-		return domain.UsesOpenAIGateway(getGroupPlatform(c))
-	}
 	smart := func(next gin.HandlerFunc) gin.HandlerFunc {
 		return h.Gateway.WithSmartRoutes(func(c *gin.Context) {
 			before := c.Writer.Size()
@@ -206,7 +202,7 @@ func RegisterGatewayRoutes(
 				return
 			}
 			if service.IsOpenAIResponsesInputTokensRequestPath(c) {
-				if isOpenAIResponsesCompatibleGatewayPlatform(c) {
+				if isOpenAICompatibleGatewayFamilyPlatform(getGroupPlatform(c)) {
 					h.OpenAIGateway.ResponsesInputTokens(c)
 					return
 				}
@@ -673,15 +669,7 @@ func isOpenAIResponsesCompatibleGatewayPlatform(c *gin.Context) bool {
 // 选中账号的协议能力分发转发，不信任「一定有 anthropic 能力」；单目标沿用
 // 既有族判断落通用网关。
 func dispatchOpenAICompatibleGateway(c *gin.Context, openAIHandler, genericHandler gin.HandlerFunc) {
-	if candidates, ok := compositePoolCandidatePlatforms(c); ok {
-		if isCompositeOpenAIFamilyPool(candidates) {
-			openAIHandler(c)
-			return
-		}
-		genericHandler(c)
-		return
-	}
-	if isOpenAICompatibleGatewayFamilyPlatform(getGroupPlatform(c)) {
+	if isOpenAIResponsesCompatibleGatewayPlatform(c) {
 		openAIHandler(c)
 		return
 	}

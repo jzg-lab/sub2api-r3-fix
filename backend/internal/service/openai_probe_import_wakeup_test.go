@@ -34,7 +34,7 @@ func TestAdminCreateAccountWakesQualificationAfterCommit(t *testing.T) {
 			wakes := 0
 			svc := &adminServiceImpl{
 				accountRepo: repo, accountDuplicateRepo: repo,
-				groupRepo:   openAIProbeCreateGroupRepoStub{},
+				groupRepo: openAIProbeCreateGroupRepoStub{},
 				openAIProbeWakeup: func() {
 					require.Equal(t, 1, repo.calls)
 					require.Equal(t, []AccountGroup{{GroupID: 9, Priority: 1}}, repo.groups)
