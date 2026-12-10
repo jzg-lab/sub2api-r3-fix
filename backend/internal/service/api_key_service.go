@@ -233,7 +233,8 @@ type CreateAPIKeyRequest struct {
 	RateLimit1d float64 `json:"rate_limit_1d"`
 	RateLimit7d float64 `json:"rate_limit_7d"`
 
-	BillingSource *string `json:"billing_source,omitempty"`
+	BillingSource         *string `json:"billing_source,omitempty"`
+	BillingSubscriptionID *int64  `json:"billing_subscription_id,omitempty"`
 }
 
 // UpdateAPIKeyRequest 更新API Key请求
@@ -257,7 +258,34 @@ type UpdateAPIKeyRequest struct {
 	RateLimit7d         *float64 `json:"rate_limit_7d"`
 	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"` // Reset all usage counters to 0
 
-	BillingSource *string `json:"billing_source,omitempty"`
+	BillingSource         *string `json:"billing_source,omitempty"`
+	BillingSubscriptionID *int64  `json:"billing_subscription_id,omitempty"`
+}
+
+func (s *APIKeyService) validateBillingSubscription(ctx context.Context, userID int64, source string, id *int64) error {
+	if source != APIKeyBillingSubscription {
+		if id == nil {
+			return nil
+		}
+		return infraerrors.BadRequest("API_KEY_BILLING_SOURCE_INVALID", "A wallet key cannot select a subscription")
+	}
+	if id == nil || *id <= 0 {
+		return infraerrors.BadRequest("API_KEY_SUBSCRIPTION_REQUIRED", "Select a subscription")
+	}
+	if s.userSubRepo == nil {
+		return ErrBillingServiceUnavailable
+	}
+	subs, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
+	if err != nil {
+		return ErrBillingServiceUnavailable.WithCause(err)
+	}
+	now := time.Now()
+	for _, sub := range subs {
+		if sub.ID == *id && sub.UserID == userID && sub.DeletedAt == nil && sub.Status == SubscriptionStatusActive && !sub.StartsAt.After(now) && sub.ExpiresAt.After(now) {
+			return nil
+		}
+	}
+	return ErrSubscriptionNotFound
 }
 
 func validateAPIKeyBillingSource(source *string) error {
@@ -597,6 +625,11 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		apiKey.BillingSource = *req.BillingSource
 	}
 
+	if err := s.validateBillingSubscription(ctx, userID, apiKey.BillingSource, req.BillingSubscriptionID); err != nil {
+		return nil, err
+	}
+	apiKey.BillingSubscriptionID = req.BillingSubscriptionID
+
 	// Set expiration time if specified
 	if req.ExpiresInDays != nil && *req.ExpiresInDays > 0 {
 		expiresAt := time.Now().AddDate(0, 0, *req.ExpiresInDays)
@@ -836,9 +869,24 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	// fields 只登记本次请求真正要改的列。quota_used 与 usage_5h/1d/7d 由计费热路径
 	// 原子递增，除非用户显式点了"重置"，否则这里不用快照把它们写回去。
 	var fields APIKeyUpdateFields
-	if req.BillingSource != nil {
-		apiKey.BillingSource = *req.BillingSource
-		fields.BillingSource = true
+	if req.BillingSource != nil || req.BillingSubscriptionID != nil {
+		source := apiKey.EffectiveBillingSource()
+		if req.BillingSource != nil {
+			source = *req.BillingSource
+		}
+		id := req.BillingSubscriptionID
+		if source == APIKeyBillingSubscription && id == nil && apiKey.EffectiveBillingSource() == source {
+			// Older clients repeat the source on unrelated edits. Keep the existing binding.
+			id = apiKey.BillingSubscriptionID
+		}
+		changedSubscription := id != nil && (apiKey.BillingSubscriptionID == nil || *apiKey.BillingSubscriptionID != *id)
+		if source != apiKey.EffectiveBillingSource() || changedSubscription {
+			if err := s.validateBillingSubscription(ctx, userID, source, id); err != nil {
+				return nil, err
+			}
+			apiKey.BillingSource, apiKey.BillingSubscriptionID = source, id
+			fields.BillingSource = true
+		}
 	}
 	// 下面若干分支会顺带把 Status 改回 active（配额扩容、清除过期等），
 	// 所以用原始值比对来决定是否写 status，而不是只看 req.Status。

@@ -62,14 +62,16 @@ func (s *APIKeyRepoSuite) TestGetByID_NotFound() {
 func (s *APIKeyRepoSuite) TestGetByKey() {
 	user := s.mustCreateUser("getbykey@test.com")
 	group := s.mustCreateGroup("g-key")
+	sub := s.client.UserSubscription.Create().SetUserID(user.ID).SetGroupID(group.ID).SetStartsAt(time.Now()).SetExpiresAt(time.Now().AddDate(0, 1, 0)).SaveX(s.ctx)
 
 	key := &service.APIKey{
-		UserID:        user.ID,
-		Key:           "sk-getbykey",
-		Name:          "My Key",
-		GroupID:       &group.ID,
-		Status:        service.StatusActive,
-		BillingSource: service.APIKeyBillingSubscription,
+		UserID:                user.ID,
+		Key:                   "sk-getbykey",
+		BillingSubscriptionID: &sub.ID,
+		Name:                  "My Key",
+		GroupID:               &group.ID,
+		Status:                service.StatusActive,
+		BillingSource:         service.APIKeyBillingSubscription,
 	}
 	s.Require().NoError(s.repo.Create(s.ctx, key))
 
@@ -81,11 +83,17 @@ func (s *APIKeyRepoSuite) TestGetByKey() {
 	s.Require().NotNil(got.Group, "expected Group preload")
 	s.Require().Equal(group.ID, got.Group.ID)
 	s.Require().Equal(service.APIKeyBillingSubscription, got.BillingSource)
+	s.Require().Equal(&sub.ID, got.BillingSubscriptionID)
+	bound, err := s.repo.GetByKeyForAuth(s.ctx, key.Key)
+	s.Require().NoError(err)
+	s.Require().Equal(&sub.ID, bound.BillingSubscriptionID)
+	got.BillingSubscriptionID = nil
 	got.BillingSource = service.APIKeyBillingBalance
 	s.Require().NoError(s.repo.Update(s.ctx, got, service.APIKeyUpdateFields{BillingSource: true}))
 	auth, err := s.repo.GetByKeyForAuth(s.ctx, key.Key)
 	s.Require().NoError(err)
 	s.Require().Equal(service.APIKeyBillingBalance, auth.BillingSource)
+	s.Require().Nil(auth.BillingSubscriptionID)
 	s.Require().Equal(group.ID, auth.Group.ID)
 }
 

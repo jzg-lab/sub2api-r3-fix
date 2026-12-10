@@ -107,6 +107,7 @@ func refreshOpenAIWSTurnBillingAPIKey(ctx context.Context, lookup openAIWSTurnAP
 	}
 	turnKey := *conn
 	turnKey.BillingSource = latest.EffectiveBillingSource()
+	turnKey.BillingSubscriptionID = latest.BillingSubscriptionID
 	if conn.GroupID == nil && latest.GroupID == nil && conn.Group == nil && latest.Group == nil {
 		return &turnKey
 	}

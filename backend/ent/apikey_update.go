@@ -158,6 +158,33 @@ func (_u *APIKeyUpdate) ClearBillingSource() *APIKeyUpdate {
 	return _u
 }
 
+// SetBillingSubscriptionID sets the "billing_subscription_id" field.
+func (_u *APIKeyUpdate) SetBillingSubscriptionID(v int64) *APIKeyUpdate {
+	_u.mutation.ResetBillingSubscriptionID()
+	_u.mutation.SetBillingSubscriptionID(v)
+	return _u
+}
+
+// SetNillableBillingSubscriptionID sets the "billing_subscription_id" field if the given value is not nil.
+func (_u *APIKeyUpdate) SetNillableBillingSubscriptionID(v *int64) *APIKeyUpdate {
+	if v != nil {
+		_u.SetBillingSubscriptionID(*v)
+	}
+	return _u
+}
+
+// AddBillingSubscriptionID adds value to the "billing_subscription_id" field.
+func (_u *APIKeyUpdate) AddBillingSubscriptionID(v int64) *APIKeyUpdate {
+	_u.mutation.AddBillingSubscriptionID(v)
+	return _u
+}
+
+// ClearBillingSubscriptionID clears the value of the "billing_subscription_id" field.
+func (_u *APIKeyUpdate) ClearBillingSubscriptionID() *APIKeyUpdate {
+	_u.mutation.ClearBillingSubscriptionID()
+	return _u
+}
+
 // SetStatus sets the "status" field.
 func (_u *APIKeyUpdate) SetStatus(v string) *APIKeyUpdate {
 	_u.mutation.SetStatus(v)
@@ -648,6 +675,15 @@ func (_u *APIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.BillingSourceCleared() {
 		_spec.ClearField(apikey.FieldBillingSource, field.TypeString)
 	}
+	if value, ok := _u.mutation.BillingSubscriptionID(); ok {
+		_spec.SetField(apikey.FieldBillingSubscriptionID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedBillingSubscriptionID(); ok {
+		_spec.AddField(apikey.FieldBillingSubscriptionID, field.TypeInt64, value)
+	}
+	if _u.mutation.BillingSubscriptionIDCleared() {
+		_spec.ClearField(apikey.FieldBillingSubscriptionID, field.TypeInt64)
+	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)
 	}
@@ -997,6 +1033,33 @@ func (_u *APIKeyUpdateOne) SetNillableBillingSource(v *string) *APIKeyUpdateOne 
 // ClearBillingSource clears the value of the "billing_source" field.
 func (_u *APIKeyUpdateOne) ClearBillingSource() *APIKeyUpdateOne {
 	_u.mutation.ClearBillingSource()
+	return _u
+}
+
+// SetBillingSubscriptionID sets the "billing_subscription_id" field.
+func (_u *APIKeyUpdateOne) SetBillingSubscriptionID(v int64) *APIKeyUpdateOne {
+	_u.mutation.ResetBillingSubscriptionID()
+	_u.mutation.SetBillingSubscriptionID(v)
+	return _u
+}
+
+// SetNillableBillingSubscriptionID sets the "billing_subscription_id" field if the given value is not nil.
+func (_u *APIKeyUpdateOne) SetNillableBillingSubscriptionID(v *int64) *APIKeyUpdateOne {
+	if v != nil {
+		_u.SetBillingSubscriptionID(*v)
+	}
+	return _u
+}
+
+// AddBillingSubscriptionID adds value to the "billing_subscription_id" field.
+func (_u *APIKeyUpdateOne) AddBillingSubscriptionID(v int64) *APIKeyUpdateOne {
+	_u.mutation.AddBillingSubscriptionID(v)
+	return _u
+}
+
+// ClearBillingSubscriptionID clears the value of the "billing_subscription_id" field.
+func (_u *APIKeyUpdateOne) ClearBillingSubscriptionID() *APIKeyUpdateOne {
+	_u.mutation.ClearBillingSubscriptionID()
 	return _u
 }
 
@@ -1519,6 +1582,15 @@ func (_u *APIKeyUpdateOne) sqlSave(ctx context.Context) (_node *APIKey, err erro
 	}
 	if _u.mutation.BillingSourceCleared() {
 		_spec.ClearField(apikey.FieldBillingSource, field.TypeString)
+	}
+	if value, ok := _u.mutation.BillingSubscriptionID(); ok {
+		_spec.SetField(apikey.FieldBillingSubscriptionID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedBillingSubscriptionID(); ok {
+		_spec.AddField(apikey.FieldBillingSubscriptionID, field.TypeInt64, value)
+	}
+	if _u.mutation.BillingSubscriptionIDCleared() {
+		_spec.ClearField(apikey.FieldBillingSubscriptionID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)

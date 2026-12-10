@@ -119,6 +119,20 @@ func (_c *APIKeyCreate) SetNillableBillingSource(v *string) *APIKeyCreate {
 	return _c
 }
 
+// SetBillingSubscriptionID sets the "billing_subscription_id" field.
+func (_c *APIKeyCreate) SetBillingSubscriptionID(v int64) *APIKeyCreate {
+	_c.mutation.SetBillingSubscriptionID(v)
+	return _c
+}
+
+// SetNillableBillingSubscriptionID sets the "billing_subscription_id" field if the given value is not nil.
+func (_c *APIKeyCreate) SetNillableBillingSubscriptionID(v *int64) *APIKeyCreate {
+	if v != nil {
+		_c.SetBillingSubscriptionID(*v)
+	}
+	return _c
+}
+
 // SetStatus sets the "status" field.
 func (_c *APIKeyCreate) SetStatus(v string) *APIKeyCreate {
 	_c.mutation.SetStatus(v)
@@ -559,6 +573,10 @@ func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
 		_spec.SetField(apikey.FieldBillingSource, field.TypeString, value)
 		_node.BillingSource = value
 	}
+	if value, ok := _c.mutation.BillingSubscriptionID(); ok {
+		_spec.SetField(apikey.FieldBillingSubscriptionID, field.TypeInt64, value)
+		_node.BillingSubscriptionID = &value
+	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)
 		_node.Status = value
@@ -842,6 +860,30 @@ func (u *APIKeyUpsert) UpdateBillingSource() *APIKeyUpsert {
 // ClearBillingSource clears the value of the "billing_source" field.
 func (u *APIKeyUpsert) ClearBillingSource() *APIKeyUpsert {
 	u.SetNull(apikey.FieldBillingSource)
+	return u
+}
+
+// SetBillingSubscriptionID sets the "billing_subscription_id" field.
+func (u *APIKeyUpsert) SetBillingSubscriptionID(v int64) *APIKeyUpsert {
+	u.Set(apikey.FieldBillingSubscriptionID, v)
+	return u
+}
+
+// UpdateBillingSubscriptionID sets the "billing_subscription_id" field to the value that was provided on create.
+func (u *APIKeyUpsert) UpdateBillingSubscriptionID() *APIKeyUpsert {
+	u.SetExcluded(apikey.FieldBillingSubscriptionID)
+	return u
+}
+
+// AddBillingSubscriptionID adds v to the "billing_subscription_id" field.
+func (u *APIKeyUpsert) AddBillingSubscriptionID(v int64) *APIKeyUpsert {
+	u.Add(apikey.FieldBillingSubscriptionID, v)
+	return u
+}
+
+// ClearBillingSubscriptionID clears the value of the "billing_subscription_id" field.
+func (u *APIKeyUpsert) ClearBillingSubscriptionID() *APIKeyUpsert {
+	u.SetNull(apikey.FieldBillingSubscriptionID)
 	return u
 }
 
@@ -1309,6 +1351,34 @@ func (u *APIKeyUpsertOne) UpdateBillingSource() *APIKeyUpsertOne {
 func (u *APIKeyUpsertOne) ClearBillingSource() *APIKeyUpsertOne {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.ClearBillingSource()
+	})
+}
+
+// SetBillingSubscriptionID sets the "billing_subscription_id" field.
+func (u *APIKeyUpsertOne) SetBillingSubscriptionID(v int64) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetBillingSubscriptionID(v)
+	})
+}
+
+// AddBillingSubscriptionID adds v to the "billing_subscription_id" field.
+func (u *APIKeyUpsertOne) AddBillingSubscriptionID(v int64) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.AddBillingSubscriptionID(v)
+	})
+}
+
+// UpdateBillingSubscriptionID sets the "billing_subscription_id" field to the value that was provided on create.
+func (u *APIKeyUpsertOne) UpdateBillingSubscriptionID() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateBillingSubscriptionID()
+	})
+}
+
+// ClearBillingSubscriptionID clears the value of the "billing_subscription_id" field.
+func (u *APIKeyUpsertOne) ClearBillingSubscriptionID() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearBillingSubscriptionID()
 	})
 }
 
@@ -1989,6 +2059,34 @@ func (u *APIKeyUpsertBulk) UpdateBillingSource() *APIKeyUpsertBulk {
 func (u *APIKeyUpsertBulk) ClearBillingSource() *APIKeyUpsertBulk {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.ClearBillingSource()
+	})
+}
+
+// SetBillingSubscriptionID sets the "billing_subscription_id" field.
+func (u *APIKeyUpsertBulk) SetBillingSubscriptionID(v int64) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetBillingSubscriptionID(v)
+	})
+}
+
+// AddBillingSubscriptionID adds v to the "billing_subscription_id" field.
+func (u *APIKeyUpsertBulk) AddBillingSubscriptionID(v int64) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.AddBillingSubscriptionID(v)
+	})
+}
+
+// UpdateBillingSubscriptionID sets the "billing_subscription_id" field to the value that was provided on create.
+func (u *APIKeyUpsertBulk) UpdateBillingSubscriptionID() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateBillingSubscriptionID()
+	})
+}
+
+// ClearBillingSubscriptionID clears the value of the "billing_subscription_id" field.
+func (u *APIKeyUpsertBulk) ClearBillingSubscriptionID() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearBillingSubscriptionID()
 	})
 }
 

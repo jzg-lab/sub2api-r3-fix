@@ -33,6 +33,8 @@ const (
 	FieldRouteGroupIds = "route_group_ids"
 	// FieldBillingSource holds the string denoting the billing_source field in the database.
 	FieldBillingSource = "billing_source"
+	// FieldBillingSubscriptionID holds the string denoting the billing_subscription_id field in the database.
+	FieldBillingSubscriptionID = "billing_subscription_id"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
 	// FieldLastUsedAt holds the string denoting the last_used_at field in the database.
@@ -108,6 +110,7 @@ var Columns = []string{
 	FieldGroupID,
 	FieldRouteGroupIds,
 	FieldBillingSource,
+	FieldBillingSubscriptionID,
 	FieldStatus,
 	FieldLastUsedAt,
 	FieldIPWhitelist,
@@ -222,6 +225,11 @@ func ByGroupID(opts ...sql.OrderTermOption) OrderOption {
 // ByBillingSource orders the results by the billing_source field.
 func ByBillingSource(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBillingSource, opts...).ToFunc()
+}
+
+// ByBillingSubscriptionID orders the results by the billing_subscription_id field.
+func ByBillingSubscriptionID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBillingSubscriptionID, opts...).ToFunc()
 }
 
 // ByStatus orders the results by the status field.
