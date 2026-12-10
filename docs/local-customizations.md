@@ -60,6 +60,15 @@ WebSocket 在每轮开始时固定扣费来源。后续轮次无法确认 Key �
 287 保留迁移前批量任务的原额度组标识，重试可匹配原账务凭据。
 到期前预占的任务可继续结算，查询／下载／取消保留归属校验并免于再次余额／额度准入。
 
+## 按账号配置上游身份请求头
+
+API Key 类型账号可在请求头覆写中选择发送站内用户 ID、API Key 记录 ID、分组 ID 和请求 ID。
+身份变量仅在管理员启用后解析，未启用、OAuth 账号或后台探针请求均不会发送身份值。
+新建账号插入变量时会自动启用；编辑已有账号须明确勾选，原有静态请求头覆写不会自动上报身份。
+WS 握手按实际身份隔离连接，请求 ID 不用于 WS 握手复用；运维错误详情只显示变量生成的身份字段，隐藏固定文本和密钥。
+回归入口为 `account_header_override_vars_test.go`、`api_key_auth_test.go`、`openai_ws_pool_test.go`、
+`HeaderOverrideEditor.spec.ts` 和 `OpsErrorDetailModal.spec.ts`。
+
 入口：`batch_image_billing_hold.go`、`batch_image_subscription_hold.go`、
 `batch_image_public.go`、`batch_image_settlement.go`；前端套餐和订阅页标识“全站通用”，
 批量提交说明预占与跨周期释放规则。测试入口为 `TestSharedSubscription*`、`TestBatchSubscription*`、

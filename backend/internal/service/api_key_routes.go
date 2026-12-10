@@ -135,6 +135,9 @@ func (s *APIKeyService) APIKeyForRoute(ctx context.Context, key *APIKey, groupID
 }
 
 func ContextWithAPIKeyRoute(ctx context.Context, key *APIKey) context.Context {
+	if scope := headerOverrideScopeFromContext(ctx); scope != nil {
+		ctx = WithHeaderOverrideRequestScope(ctx, scope.userID, scope.apiKeyID, key.GroupID)
+	}
 	return context.WithValue(ctx, ctxkey.Group, key.Group)
 }
 

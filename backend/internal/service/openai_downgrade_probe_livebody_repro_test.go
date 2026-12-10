@@ -71,7 +71,7 @@ func TestOpenAIProbeLiveBodyRepro(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Host = "chatgpt.com"
 		setOpenAIChatGPTAccountHeaders(req.Header, &account)
-		account.ApplyHeaderOverrides(req.Header)
+		account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 
 		transport := &http.Transport{ForceAttemptHTTP2: true}
 		if proxyURL != "" {

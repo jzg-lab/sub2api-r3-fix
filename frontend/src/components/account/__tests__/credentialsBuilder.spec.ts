@@ -11,6 +11,9 @@ import {
   applyOpenCodeGoProtocolRules,
   applyPlanType,
   buildHeaderOverridesObject,
+  getHeaderOverrideRowErrors,
+  headerOverrideVariableToken,
+  parseHeaderOverrideTemplate,
   buildPlanTypeOptions,
   cloneOpenCodeGoProtocolRules,
   cnQuotaCellVisible,
@@ -384,6 +387,17 @@ describe('buildHeaderOverridesObject / splitHeaderOverridesObject', () => {
 })
 
 describe('applyHeaderOverride', () => {
+  it('requires explicit identity reporting when editing legacy templates', () => {
+    const creds: Record<string, unknown> = {}
+    const rows = [{ name: 'x-id', value: '{{user_id}}' }]
+    applyHeaderOverride(creds, true, rows, 'edit')
+    expect(creds.header_override_variables_enabled).toBeUndefined()
+    applyHeaderOverride(creds, true, rows, 'edit', true)
+    expect(creds.header_override_variables_enabled).toBe(true)
+    applyHeaderOverride(creds, false, [], 'edit')
+    expect(creds.header_override_variables_enabled).toBeUndefined()
+  })
+
   it('create + enabled: writes enabled flag and overrides object', () => {
     const creds: Record<string, unknown> = { api_key: 'sk' }
     applyHeaderOverride(creds, true, [{ name: 'User-Agent', value: 'ua' }], 'create')
@@ -575,5 +589,61 @@ describe('Codex subscription analytics labels', () => {
     ['unknown', 'Account'], ['promax', 'Pro 500']
   ])('groups %s without changing its status label', (sku, label) => {
     expect(openAIPlanTypeLabel(sku, 'analytics')).toBe(label)
+  })
+})
+
+describe('header override variables', () => {
+  it('builds the placeholder token in code', () => {
+    expect(headerOverrideVariableToken('user_id')).toBe('{{user_id}}')
+  })
+
+  it('parses known variables mixed with literals', () => {
+    expect(parseHeaderOverrideTemplate('u={{ user_id }};k={{api_key_id}}')).toEqual([
+      { kind: 'literal', text: 'u=' },
+      { kind: 'variable', name: 'user_id' },
+      { kind: 'literal', text: ';k=' },
+      { kind: 'variable', name: 'api_key_id' }
+    ])
+    expect(parseHeaderOverrideTemplate('{"team":"a"}')).toEqual([
+      { kind: 'literal', text: '{"team":"a"}' }
+    ])
+  })
+
+  it('rejects unknown, mistyped and malformed placeholders like the backend', () => {
+    for (const value of [
+      '{{user_email}}',
+      '{{userid}}',
+      '{{}}',
+      'id-{{user_id',
+      '{{USER_ID}}',
+      '{{ {{user_id}} }}',
+      '{{{user_id}}}'
+    ]) {
+      expect(parseHeaderOverrideTemplate(value), value).toBeNull()
+    }
+  })
+
+  it('reports per-row errors', () => {
+    expect(
+      getHeaderOverrideRowErrors([
+        { name: 'x-user', value: '{{user_id}}' },
+        { name: 'x-bad', value: '{{nope}}' },
+        { name: 'X-USER', value: 'dup' },
+        { name: 'authorization', value: 'x' },
+        { name: '', value: '' },
+        { name: '', value: 'orphan' }
+      ])
+    ).toEqual([null, 'invalidVariable', 'duplicateName', 'blockedName', null, 'invalidName'])
+  })
+
+  it('rejects variables on accounts that cannot report identity', () => {
+    const rows = [
+      { name: 'x-relay', value: 'fixed' },
+      { name: 'x-user', value: '{{user_id}}' }
+    ]
+    expect(validateHeaderOverrideRows(rows)).toBeNull()
+    expect(validateHeaderOverrideRows(rows, { allowVariables: true })).toBeNull()
+    expect(validateHeaderOverrideRows(rows, { allowVariables: false })).toBe('variableNotAllowed')
+    expect(validateHeaderOverrideRows([{ name: 'x-user', value: '{{nope}}' }])).toBe('invalidVariable')
   })
 })
