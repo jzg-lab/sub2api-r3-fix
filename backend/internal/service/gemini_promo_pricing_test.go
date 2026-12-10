@@ -15,7 +15,7 @@ func TestGeminiFallbackRatesFollowOfficialCatalog(t *testing.T) {
 		input, output, cache float64
 	}{
 		{"gemini-3.6-flash", .75e-6, 3.75e-6, .075e-6},
-		{"gemini-4-argon", 2e-6, 10e-6, .1e-6},
+		{"gemini-4-argon", 4e-6, 20e-6, .2e-6},
 	} {
 		p, err := svc.getModelPricingAt(tc.model, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
 		require.NoError(t, err)

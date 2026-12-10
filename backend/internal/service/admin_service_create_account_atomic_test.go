@@ -20,6 +20,7 @@ type atomicAccountCreateTestRepo struct {
 	err         error
 	calls       int
 	groups      []AccountGroup
+	created     *Account
 	legacyCalls int
 }
 
@@ -35,6 +36,7 @@ func (r *atomicAccountCreateTestRepo) BindGroups(context.Context, int64, []int64
 
 func (r *atomicAccountCreateTestRepo) CreateWithAccountGroups(_ context.Context, account *Account, groups []AccountGroup) error {
 	r.calls++
+	r.created = account
 	r.groups = append([]AccountGroup(nil), groups...)
 	if r.err != nil {
 		return r.err
@@ -63,7 +65,11 @@ func atomicAccountCreateInput(groupIDs []int64) *CreateAccountInput {
 func TestAdminCreateAccountUsesAtomicGroupAndOutboxWriter(t *testing.T) {
 	for _, groupIDs := range [][]int64{nil, {9, 3}} {
 		repo := &atomicAccountCreateTestRepo{}
-		svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo}
+		groups := newDuplicateGroupRepoStub(nil)
+		for _, id := range groupIDs {
+			groups.groups[id] = &Group{ID: id, Platform: PlatformAnthropic, Status: StatusActive}
+		}
+		svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo, groupRepo: groups}
 		account, err := svc.CreateAccount(context.Background(), atomicAccountCreateInput(groupIDs))
 		require.NoError(t, err)
 		require.Equal(t, 1, repo.calls)
@@ -81,7 +87,9 @@ func TestAdminCreateAccountUsesAtomicGroupAndOutboxWriter(t *testing.T) {
 func TestAdminCreateAccountDoesNotPublishFailedAtomicWrite(t *testing.T) {
 	writeErr := errors.New("group or outbox write failed")
 	repo := &atomicAccountCreateTestRepo{err: writeErr}
-	svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo}
+	groups := newDuplicateGroupRepoStub(nil)
+	groups.groups[9] = &Group{ID: 9, Platform: PlatformAnthropic, Status: StatusActive}
+	svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo, groupRepo: groups}
 	account, err := svc.CreateAccount(context.Background(), atomicAccountCreateInput([]int64{9}))
 	require.ErrorIs(t, err, writeErr)
 	require.Nil(t, account)
@@ -107,4 +115,22 @@ func TestAdminCreateAccountNilInputDoesNotWrite(t *testing.T) {
 	require.Nil(t, account)
 	require.Zero(t, repo.calls)
 	require.Zero(t, repo.legacyCalls)
+}
+
+func TestAdminCreateOllamaCloudAccountWithoutGlobalModelPrice(t *testing.T) {
+	repo := &atomicAccountCreateTestRepo{}
+	svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo}
+	account, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
+		Name:                 "ollama-cloud",
+		Platform:             PlatformOllamaCloud,
+		Type:                 AccountTypeAPIKey,
+		Credentials:          map[string]any{"api_key": "test-key"},
+		Extra:                map[string]any{OllamaCloudAllowedModelsExtraKey: []any{"channel-only-model"}},
+		SkipDefaultGroupBind: true,
+	})
+
+	require.NoError(t, err)
+	require.Same(t, repo.created, account)
+	require.Equal(t, 1, repo.calls)
+	require.Equal(t, PlatformOllamaCloud, account.Platform)
 }

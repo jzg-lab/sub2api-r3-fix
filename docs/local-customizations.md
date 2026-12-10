@@ -60,6 +60,14 @@ WebSocket 在每轮开始时固定扣费来源。后续轮次无法确认 Key �
 287 保留迁移前批量任务的原额度组标识，重试可匹配原账务凭据。
 到期前预占的任务可继续结算，查询／下载／取消保留归属校验并免于再次余额／额度准入。
 
+## 内容审核图片输入与新用户平台额度
+
+内容审核开启时，Claude `/v1/messages` 的 URL 图片也送到管理员配置的图片审核服务，保留 URL 参数；Anthropic data URI 图片继续按原规则处理。不支持的图片 URL 协议不会作为图片送审。此规则不改变审核时点或上游账号豁免选择。
+
+管理员后台新建普通用户时，将系统默认平台额度写入该用户。该入口使用全局默认额度，不读取注册来源的额度覆盖；管理员账号跳过。没有配置限额时不建立额度行。读取或写入额度失败会记录日志，用户仍然创建成功。
+
+回归入口为 `content_moderation_input_test.go` 和 `admin_service_create_user_test.go`。
+
 ## 按账号配置上游身份请求头
 
 API Key 类型账号可在请求头覆写中选择发送站内用户 ID、API Key 记录 ID、分组 ID 和请求 ID。
@@ -68,6 +76,16 @@ API Key 类型账号可在请求头覆写中选择发送站内用户 ID、API Ke
 WS 握手按实际身份隔离连接，请求 ID 不用于 WS 握手复用；运维错误详情只显示变量生成的身份字段，隐藏固定文本和密钥。
 回归入口为 `account_header_override_vars_test.go`、`api_key_auth_test.go`、`openai_ws_pool_test.go`、
 `HeaderOverrideEditor.spec.ts` 和 `OpsErrorDetailModal.spec.ts`。
+
+## Ollama Cloud 账号与渠道价格
+
+Ollama Cloud API Key 账号可先保存，不要求模型存在全局价格。账号的 `model_mapping` 或
+`extra.allowed_models` 仍决定可请求的公开模型。转发前按 API Key 实际计费分组解析组价、渠道价、
+模型目录价格及回退价；没有适用价格时返回 400，且不调用上游、不切换账号或记录账号失败。
+组合账号池与 WebSocket 路径也在各次上游请求前执行同一预检。
+
+回归入口为 `account_service_openai_downgrade_test.go`、`admin_service_create_account_atomic_test.go`、
+`openai_gateway_ollama_cloud_pricing_preflight_test.go` 和 `gateway_ollama_cloud_pricing_preflight_test.go`。
 
 入口：`batch_image_billing_hold.go`、`batch_image_subscription_hold.go`、
 `batch_image_public.go`、`batch_image_settlement.go`；前端套餐和订阅页标识“全站通用”，

@@ -3,8 +3,7 @@ package service
 import (
 	"context"
 	"strings"
-
-	"github.com/Wei-Shaw/sub2api/internal/config"
+	"time"
 )
 
 // ModelAvailabilityDiagnosis describes whether the requested model can be
@@ -24,6 +23,9 @@ type ModelAvailabilityDiagnosis struct {
 	// HasRetiredSubscriptionModel records a ChatGPT upstream blocked by model
 	// retirement, so an unsupported request can include migration guidance.
 	HasRetiredSubscriptionModel bool
+	// RetryAfterSeconds is the shortest known cooldown among model-capable
+	// accounts. Zero means no recovery time could be determined.
+	RetryAfterSeconds int
 }
 
 // ModelAvailabilityDiagnoser is implemented by gateway services that can
@@ -62,7 +64,8 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 		// No model specified — cannot decide model_not_found. Caller falls back to 503.
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
-	if strings.TrimSpace(platform) == "" {
+	poolActive := GenericCompositePoolActive(ctx)
+	if !poolActive && strings.TrimSpace(platform) == "" {
 		// Without a platform we cannot scope the lookup; bail out to the
 		// 503 branch rather than make an unscoped scan.
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
@@ -72,10 +75,21 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
 
-	useMixed := platform == PlatformAnthropic || platform == PlatformGemini
-	platforms := []string{platform}
-	if useMixed {
-		platforms = append(platforms, PlatformAntigravity)
+	useMixed := false
+	var platforms []string
+	cachePlatform := platform
+	if poolActive {
+		platforms = activeCompositePoolPlatformsForDiagnosis(ctx)
+		if len(platforms) == 0 {
+			return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
+		}
+		cachePlatform = "pool:" + strings.Join(platforms, ",")
+	} else {
+		useMixed = platform == PlatformAnthropic || platform == PlatformGemini
+		platforms = []string{platform}
+		if useMixed {
+			platforms = append(platforms, PlatformAntigravity)
+		}
 	}
 
 	queryGroupID := groupID
@@ -83,32 +97,88 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 	if useMixed {
 		// Preserve the generic scheduler's scope rules: an explicit group wins
 		// for mixed scheduling, while group-less simple mode scans all accounts.
-		if groupID == nil && s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+		if groupID == nil && s.cfg.UsesSharedSimpleModePool() {
 			includeGrouped = true
 		}
-	} else if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+	} else if s.cfg.UsesSharedSimpleModePool() {
 		queryGroupID = nil
 		includeGrouped = true
 	}
 
-	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, queryGroupID, platforms, includeGrouped)
-	if err != nil {
-		// Conservative fallback: pretend everything is fine so the caller
-		// returns 503 (we don't want to flip to 404 just because a lookup
-		// hiccup'd).
-		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
+	key := modelAvailabilityDiagnosisCacheKey{
+		platform:   cachePlatform,
+		model:      requestedModel,
+		noGroup:    queryGroupID == nil,
+		grouped:    includeGrouped,
+		contextKey: modelAvailabilityDiagnosisContextKey(ctx),
 	}
+	if queryGroupID != nil {
+		key.groupID = *queryGroupID
+	}
+	return s.modelAvailabilityDiagCache.getOrLoad(key, func() (ModelAvailabilityDiagnosis, bool) {
+		accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, queryGroupID, platforms, includeGrouped)
+		if err != nil {
+			// A lookup failure must preserve the 503 fallback and retry on the next request.
+			return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}, false
+		}
 
-	diag := ModelAvailabilityDiagnosis{}
-	for i := range accounts {
-		if useMixed && accounts[i].Platform == PlatformAntigravity && !accounts[i].IsMixedSchedulingEnabled() {
+		diag := ModelAvailabilityDiagnosis{}
+		var earliestRecovery time.Duration
+		hasUncooledCandidate := false
+		for i := range accounts {
+			if useMixed && accounts[i].Platform == PlatformAntigravity && !accounts[i].IsMixedSchedulingEnabled() {
+				continue
+			}
+			if poolActive && !genericCompositePoolAccountServable(&accounts[i]) {
+				continue
+			}
+			diag.HasAccountsInPool = true
+			supported := s.isModelSupportedByAccountWithContext(ctx, &accounts[i], requestedModel)
+			if poolActive {
+				supported = s.gatewaySchedulingModelSupported(ctx, &accounts[i], requestedModel)
+			}
+			if !supported {
+				continue
+			}
+			diag.HasModelSupport = true
+			if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
+				if earliestRecovery == 0 || remaining < earliestRecovery {
+					earliestRecovery = remaining
+				}
+			} else {
+				hasUncooledCandidate = true
+			}
+		}
+		if hasUncooledCandidate {
+			earliestRecovery = 0
+		}
+		diag.RetryAfterSeconds = ceilRetryAfterSeconds(earliestRecovery, DownstreamRetryAfterMaxSeconds(s.cfg))
+		return diag, true
+	})
+}
+
+// accountCooldownRemaining reports how long an account stays unschedulable
+// because of persisted cooldown state: account-level rate limit, overload, or
+// temporary unschedulability windows plus per-model rate limits. Returns 0 when
+// the account is not cooling down. When several windows overlap, the latest
+// end wins because the account becomes schedulable only after all of them.
+func accountCooldownRemaining(ctx context.Context, account *Account, requestedModel string) time.Duration {
+	if account == nil {
+		return 0
+	}
+	remaining := account.GetModelRateLimitRemainingTimeWithContext(ctx, requestedModel)
+	now := time.Now()
+	for _, until := range []*time.Time{
+		account.RateLimitResetAt,
+		account.OverloadUntil,
+		account.TempUnschedulableUntil,
+	} {
+		if until == nil {
 			continue
 		}
-		diag.HasAccountsInPool = true
-		if s.isModelSupportedByAccountWithContext(ctx, &accounts[i], requestedModel) {
-			diag.HasModelSupport = true
-			return diag
+		if wait := until.Sub(now); wait > remaining {
+			remaining = wait
 		}
 	}
-	return diag
+	return remaining
 }

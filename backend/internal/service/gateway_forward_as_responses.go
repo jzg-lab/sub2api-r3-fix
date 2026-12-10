@@ -39,6 +39,9 @@ func (s *GatewayService) ForwardAsResponses(
 	defer func() { finishCapture(captureErr == nil && captureResult != nil && !captureResult.ClientDisconnect) }()
 
 	startTime := time.Now()
+	if err := rejectGeminiAccountOnAnthropicChain(account); err != nil {
+		return nil, err
+	}
 
 	normalizedBody, normalized, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
 	if err != nil {

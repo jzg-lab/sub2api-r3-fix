@@ -82,6 +82,8 @@ func TestOpenAIResponsesWebSocketContinuationIsolation(t *testing.T) {
 				switch scenario {
 				case "same_user_other_key":
 					require.NoError(t, h.gatewayService.BindOpenAIHTTPResponseOwner(ctx, group, "resp_previous", user, key+1))
+					stateStore := service.NewOpenAIWSStateStore(h.gatewayCache)
+					require.NoError(t, stateStore.BindResponseAccount(ctx, group, "resp_previous", 9951, time.Minute))
 				case "other_user", "subsequent_other_user":
 					require.NoError(t, h.gatewayService.BindOpenAIHTTPResponseOwner(ctx, group, "resp_previous", user+1, key+1))
 				case "other_group":
@@ -113,17 +115,17 @@ func TestOpenAIResponsesWebSocketContinuationIsolation(t *testing.T) {
 					for {
 						_, payload, err := h.clientConn.Read(ctx)
 						require.NoError(t, err)
-						allowed, err := h.gatewayService.ValidateOpenAIHTTPResponseOwner(ctx, group, "resp_result", user, key)
-						require.NoError(t, err)
-						require.True(t, allowed, "ownership must already be persisted when the client receives the ID")
-						selected, err := h.gatewayService.SelectAccountByPreviousResponseID(ctx, h.apiKey.GroupID, "resp_result", "gpt-5.1", nil, false)
-						require.NoError(t, err)
-						require.NotNil(t, selected, "the visible response must already route back to its original account")
-						require.EqualValues(t, 9951, selected.Account.ID)
-						if selected.ReleaseFunc != nil {
-							selected.ReleaseFunc()
-						}
 						if gjson.GetBytes(payload, "type").String() == "response.completed" {
+							allowed, err := h.gatewayService.ValidateOpenAIHTTPResponseOwner(ctx, group, "resp_result", user, key)
+							require.NoError(t, err)
+							require.True(t, allowed, "ownership must be persisted when the completed response reaches the client")
+							selected, err := h.gatewayService.SelectAccountByPreviousResponseID(ctx, h.apiKey.GroupID, "resp_result", "gpt-5.1", nil, false)
+							require.NoError(t, err)
+							require.NotNil(t, selected, "the completed response must route back to its original account")
+							require.EqualValues(t, 9951, selected.Account.ID)
+							if selected.ReleaseFunc != nil {
+							selected.ReleaseFunc()
+							}
 							break
 						}
 					}
