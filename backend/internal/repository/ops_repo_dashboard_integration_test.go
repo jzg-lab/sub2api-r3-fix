@@ -76,6 +76,14 @@ func TestOpsOutputTPSDistribution(t *testing.T) {
 	insert(start, nil, 50, &positive, &zero, service.RequestTypeSync, 0, 0, "token")
 	repo := NewOpsRepository(integrationDB).(*opsRepository)
 	filter := &service.OpsDashboardFilter{StartTime: start, EndTime: end, Platform: " OpenAI ", GroupID: &group.ID}
+	modelStats, err := repo.GetOpenAITokenStats(ctx, &service.OpsOpenAITokenStatsFilter{
+		StartTime: start, EndTime: end, Platform: filter.Platform, GroupID: &group.ID, TopN: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, modelStats.Items, 1)
+	require.EqualValues(t, 21, modelStats.Items[0].RequestCount)
+	require.NotNil(t, modelStats.Items[0].AvgTokensPerSec)
+	require.InDelta(t, 277.75, *modelStats.Items[0].AvgTokensPerSec, 1e-9)
 	assertStats := func(stats *service.OpsOutputTPS) {
 		t.Helper()
 		require.NotNil(t, stats)
