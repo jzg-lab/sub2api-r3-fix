@@ -243,6 +243,10 @@
                 </div>
               </div>
             </div>
+            <div v-if="row.billing_type === 1" class="mt-0.5 max-w-48 break-words text-xs text-gray-500 dark:text-dark-300">
+              {{ row.subscription?.group?.name || t('keys.billingSubscription') }}<span v-if="row.subscription_id"> · #{{ row.subscription_id }}</span>
+            </div>
+            <div v-else-if="row.billing_type === 0" class="mt-0.5 text-xs text-gray-500 dark:text-dark-300">{{ t('keys.billingBalance') }}</div>
             <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </div>

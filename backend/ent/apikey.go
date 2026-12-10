@@ -38,6 +38,8 @@ type APIKey struct {
 	RouteGroupIds []int64 `json:"route_group_ids,omitempty"`
 	// BillingSource holds the value of the "billing_source" field.
 	BillingSource string `json:"billing_source,omitempty"`
+	// BillingSubscriptionID holds the value of the "billing_subscription_id" field.
+	BillingSubscriptionID *int64 `json:"billing_subscription_id,omitempty"`
 	// Status holds the value of the "status" field.
 	Status string `json:"status,omitempty"`
 	// Last usage time of this API key
@@ -129,7 +131,7 @@ func (*APIKey) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case apikey.FieldQuota, apikey.FieldQuotaUsed, apikey.FieldRateLimit5h, apikey.FieldRateLimit1d, apikey.FieldRateLimit7d, apikey.FieldUsage5h, apikey.FieldUsage1d, apikey.FieldUsage7d:
 			values[i] = new(sql.NullFloat64)
-		case apikey.FieldID, apikey.FieldUserID, apikey.FieldGroupID:
+		case apikey.FieldID, apikey.FieldUserID, apikey.FieldGroupID, apikey.FieldBillingSubscriptionID:
 			values[i] = new(sql.NullInt64)
 		case apikey.FieldKey, apikey.FieldName, apikey.FieldBillingSource, apikey.FieldStatus:
 			values[i] = new(sql.NullString)
@@ -213,6 +215,13 @@ func (_m *APIKey) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field billing_source", values[i])
 			} else if value.Valid {
 				_m.BillingSource = value.String
+			}
+		case apikey.FieldBillingSubscriptionID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field billing_subscription_id", values[i])
+			} else if value.Valid {
+				_m.BillingSubscriptionID = new(int64)
+				*_m.BillingSubscriptionID = value.Int64
 			}
 		case apikey.FieldStatus:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -400,6 +409,11 @@ func (_m *APIKey) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("billing_source=")
 	builder.WriteString(_m.BillingSource)
+	builder.WriteString(", ")
+	if v := _m.BillingSubscriptionID; v != nil {
+		builder.WriteString("billing_subscription_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("status=")
 	builder.WriteString(_m.Status)

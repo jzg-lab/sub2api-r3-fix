@@ -95,6 +95,11 @@ func BillingSource(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldBillingSource, v))
 }
 
+// BillingSubscriptionID applies equality check predicate on the "billing_subscription_id" field. It's identical to BillingSubscriptionIDEQ.
+func BillingSubscriptionID(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldBillingSubscriptionID, v))
+}
+
 // Status applies equality check predicate on the "status" field. It's identical to StatusEQ.
 func Status(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldStatus, v))
@@ -558,6 +563,56 @@ func BillingSourceEqualFold(v string) predicate.APIKey {
 // BillingSourceContainsFold applies the ContainsFold predicate on the "billing_source" field.
 func BillingSourceContainsFold(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldContainsFold(FieldBillingSource, v))
+}
+
+// BillingSubscriptionIDEQ applies the EQ predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDEQ(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldBillingSubscriptionID, v))
+}
+
+// BillingSubscriptionIDNEQ applies the NEQ predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDNEQ(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNEQ(FieldBillingSubscriptionID, v))
+}
+
+// BillingSubscriptionIDIn applies the In predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDIn(vs ...int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldIn(FieldBillingSubscriptionID, vs...))
+}
+
+// BillingSubscriptionIDNotIn applies the NotIn predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDNotIn(vs ...int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotIn(FieldBillingSubscriptionID, vs...))
+}
+
+// BillingSubscriptionIDGT applies the GT predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDGT(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGT(FieldBillingSubscriptionID, v))
+}
+
+// BillingSubscriptionIDGTE applies the GTE predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDGTE(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGTE(FieldBillingSubscriptionID, v))
+}
+
+// BillingSubscriptionIDLT applies the LT predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDLT(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLT(FieldBillingSubscriptionID, v))
+}
+
+// BillingSubscriptionIDLTE applies the LTE predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDLTE(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLTE(FieldBillingSubscriptionID, v))
+}
+
+// BillingSubscriptionIDIsNil applies the IsNil predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDIsNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldIsNull(FieldBillingSubscriptionID))
+}
+
+// BillingSubscriptionIDNotNil applies the NotNil predicate on the "billing_subscription_id" field.
+func BillingSubscriptionIDNotNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotNull(FieldBillingSubscriptionID))
 }
 
 // StatusEQ applies the EQ predicate on the "status" field.
