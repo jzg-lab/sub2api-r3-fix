@@ -1,22 +1,22 @@
 {
   "status": "approved",
   "channel": "special",
-  "source": "1680dcb2e5f958533ffe83a584f1b891b15e44e0",
-  "previous_source": "79a45bcbaa8a7252deca0fb155d3794cc2cd7164",
-  "official_version": "0.2.23",
-  "official_source": "5af9afb588c4b014b3df9db7d4073af1f8ae01b6",
-  "integration_source": "fc257e1d94e2d76b167ab85776e8676edf7ef3d8",
-  "official_evidence": "沿用 r17.18 已审核的官方 v0.2.23 整合基线，本轮未更新上游。",
-  "reviewed_by": "Codex 核对生产版本、完整差异及用户验收的广场展示范围。",
-  "summary": "展示模型广场上下文阶梯与峰谷倍率，支持管理员选择自己的空闲补测密钥，修复前端依赖安全公告。",
-  "evidence": "核对生产 r17.18 至固定源码的完整差异：无 SQL 迁移、服务端配置格式或插件 ABI 变化。补测密钥选择器只返回本人有效密钥 ID、分组和名称，保存原 ID；广场只读既有价格字段，不改扣费。前端更新 DOMPurify、Vue I18n 及其编译器、cross-spawn、minimatch，未增加审计豁免；本地原审计门槛和前端生产构建通过。固定源码 CI 47804246619 的前后端安全检查通过，完整 CI 成功是发布此审核的前提；最终候选另由主线专项 CI 验证。",
+  "source": "ee1f7e80f43161f5bfdc8c65670146aa36ee5c09",
+  "previous_source": "38229b2559056aead27f8080289928c8d495c1dc",
+  "official_version": "0.2.28",
+  "official_source": "aa5d53fe81509314f371d53e3b3aa6495ac88b00",
+  "integration_source": "be212df9dd4f5b7ca995ae7d49b2f7a259cc75b1",
+  "official_evidence": "docs/upstream-sync-state.md 记录官方 v0.2.23 至 v0.2.28 的逐项适配、主线 API Key 订阅选择和本地保留规则。按账号豁免内容审核暂缓。",
+  "reviewed_by": "Codex 核对实际接流镜像、生产迁移账本、相对线上版本的源码差异和用户确认的产品范围。",
+  "summary": "整合 v0.2.28 的路由、价卡、协议、审核和 Ollama Cloud，并保留密钥指定本人订阅。后台新建普通用户继承全局平台额度。",
+  "evidence": "入口与蓝槽就绪标识一致，程序及镜像 revision 均为 r17.19。线上迁移账本 362 条，经配置中的别名匹配，仅缺 290/291，已应用文件校验和一致。290 增加可空的订阅外键、来源 CHECK 和鉴权缓存失效触发器逻辑。291 将两处供应商约束从现场已有的十项扩展到十一项。简单模式隔离开关默认关闭。Vue I18n 及编译器升级到 11.4.25；Go 模块、插件协议、生产 Dockerfile 及基础镜像要求与 r17.19 一致。原签名插件 Cookie Pin 0.3.20 及数据留存 0.4.4 须在最终镜像上隔离验收。本地整合单元测试、前端 3654 项、内嵌构建通过；修复主线 CI 默认标签编译问题后，默认标签定向测试、路由包回归、固定基线 lint 及构建工具回归通过。冻结候选须重新通过全部 CI。",
   "compatibility": {
-    "data": "unchanged",
-    "config": "unchanged",
+    "data": "reviewed_change",
+    "config": "reviewed_change",
     "plugins": "unchanged",
     "runtime": "reviewed_change",
-    "rollback": "compatible"
+    "rollback": "conditional"
   },
-  "special_plan": "准备阶段核对固定 SHA 的 package.json、pnpm-workspace.yaml 和锁文件，按新锁文件构建并验证内嵌资源、翻译、模型广场与管理员补测选择器；按现行流程完成镜像隔离验证、新备份和手动切换前检查。不得修改生产配置、提前切流或降低安全门槛。",
-  "rollback_plan": "无新迁移及配置转换；按协议反向交接回已验证的 r17.18 固定镜像，保留现有数据并等待旧请求自然结束。回退会重新包含旧前端依赖，只用于故障恢复。"
+  "special_plan": "从固定候选构建，沿用 r17.19 运行层，使用原签名插件在无外部网络的独立数据库演练迁移、双向交接及回退。核对备份、现存数据、配置和校验和。正式部署时限时执行迁移 290、291，支持订阅绑定的接流与回退版本就位后才开放绑定。生产迁移、槽位切换另行确认。",
+  "rollback_plan": "保留迁移账本和业务数据。r17.19 忽略具体订阅绑定，也不识别 Ollama Cloud。首次开放绑定前须备妥能识别该字段的回退镜像；启用新功能后，核对绑定、在途订单及计费来源，停用或隔离回退版本无法处理的新增路由，按协议交接并保留旧请求自然完成。不能直接退给会改变客户扣费来源的版本。"
 }
