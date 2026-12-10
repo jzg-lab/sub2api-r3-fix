@@ -32,6 +32,9 @@ LOCAL 编号用于索引，不表示对应功能完全由本项目原创。
 
 ## 通用订阅与批量图片预占
 
+创建自定义 Key 时，密钥格式无效或密钥值已被占用，接口均返回 `400 API_KEY_UNAVAILABLE`。
+两个请求并发创建同一密钥时，写入冲突也返回相同错误。回归入口为 `api_key_service_custom_key_test.go` 和 `api_key_service_create_limit_test.go`。
+
 API Key 创建或编辑时可选普通余额或订阅额度。迁移 `286_api_key_billing_source.sql` 为存量 Key 按原主分组
 初始设值，原订阅分组取订阅额度，其余取普通余额。该选择随鉴权快照和实际路由传递，备用分组沿用同一来源。
 普通余额调用只走余额计费；需要原专属订阅分组权益时仍查询有效的原套餐。订阅模式可用于所有已授权分组，
@@ -63,6 +66,14 @@ WebSocket 在每轮开始时固定扣费来源。后续轮次无法确认 Key �
 `TestBatchImage*`、智能路由／鉴权及两类网关用量回归。本次实际通过、失败与未测项见版本记录；
 当前源码不代表已部署。新增订阅批量任务尚未全部结案时，禁止直接用旧版 worker 回退；具体检查见部署指南。
 批量订阅集成夹具使用真实跨连接事务，结束后按夹具 ID 清理任务、幂等账本及用户/分组，避免污染其它分组查询测试。
+
+## Chat Completions 转 Claude 的自动提示词缓存
+
+转发到支持 Anthropic 协议的 Claude API Key 上游时，两条 Chat Completions 转换路径默认设置顶层
+`cache_control: {"type":"ephemeral"}`。客户可传入 ephemeral 对象（含 TTL），或用 `false` / `null` 关闭自动注入。
+顶层对象占一个缓存断点名额，与工具、system 和 messages 共享四个断点上限。
+对应入口为 `gateway_forward_as_chat_completions.go` 和 `openai_gateway_chat_completions_anthropic_native.go`，
+两条转发路径的出站请求回归见 `chat_completions_cache_control_test.go`。
 
 ## 官方 v0.2.20 适配后的本地保护（已合入主分支，未部署）
 
