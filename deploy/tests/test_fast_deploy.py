@@ -414,10 +414,12 @@ class UtilityTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 b.check_contract("repo", "old", "new", review)
 
-    def test_v020_and_v023_migrations_require_exact_new_sql_and_reject_history_changes(self):
+    def test_release_migrations_require_exact_new_sql_and_reject_history_changes(self):
         root = Path(__file__).resolve().parents[2]
         paths = ["backend/migrations/" + name for name in b.REVIEWED_MIGRATIONS if 268 <= int(name[:3]) <= 278]
         self.assertEqual(len(paths), 11)
+        paths.extend(["backend/migrations/290_api_key_selected_subscription.sql",
+                      "backend/migrations/291_ollama_cloud_channel_monitor_provider.sql"])
         for path in paths:
             content = (root / path).read_bytes()
             review = {"status": "approved", "source": "new", "previous_source": "old",

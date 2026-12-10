@@ -65,10 +65,7 @@ func atomicAccountCreateInput(groupIDs []int64) *CreateAccountInput {
 func TestAdminCreateAccountUsesAtomicGroupAndOutboxWriter(t *testing.T) {
 	for _, groupIDs := range [][]int64{nil, {9, 3}} {
 		repo := &atomicAccountCreateTestRepo{}
-		groups := newDuplicateGroupRepoStub(nil)
-		for _, id := range groupIDs {
-			groups.groups[id] = &Group{ID: id, Platform: PlatformAnthropic, Status: StatusActive}
-		}
+		groups := openAIProbeCreateGroupRepoStub{}
 		svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo, groupRepo: groups}
 		account, err := svc.CreateAccount(context.Background(), atomicAccountCreateInput(groupIDs))
 		require.NoError(t, err)
@@ -87,8 +84,7 @@ func TestAdminCreateAccountUsesAtomicGroupAndOutboxWriter(t *testing.T) {
 func TestAdminCreateAccountDoesNotPublishFailedAtomicWrite(t *testing.T) {
 	writeErr := errors.New("group or outbox write failed")
 	repo := &atomicAccountCreateTestRepo{err: writeErr}
-	groups := newDuplicateGroupRepoStub(nil)
-	groups.groups[9] = &Group{ID: 9, Platform: PlatformAnthropic, Status: StatusActive}
+	groups := openAIProbeCreateGroupRepoStub{}
 	svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo, groupRepo: groups}
 	account, err := svc.CreateAccount(context.Background(), atomicAccountCreateInput([]int64{9}))
 	require.ErrorIs(t, err, writeErr)

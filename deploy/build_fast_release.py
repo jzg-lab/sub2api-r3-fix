@@ -41,6 +41,8 @@ REVIEWED_MIGRATIONS = {
     "287_migrate_platform_subscription_allowances.sql": "921fcd43fe4d7aedd0365a5f7d6abd8688434aa244ec899fd0cb88789b758ea5",
     "288_restore_paid_subscription_routes.sql": "0bb2d6a4bb02b5dbc3f2ab4d71a9939376038fc0c53341b7e0bf78bc31a1fe13",
     "289_billing_source_auth_cache_invalidation.sql": "fe3d566f3dfe4b337281da697abec333e33828f61309c32d6c84f685426b1d4b",
+    "290_api_key_selected_subscription.sql": "c759b32cfec191908acb5ba27d4407a305e71e943fdb96a61a58bb9042f3314d",
+    "291_ollama_cloud_channel_monitor_provider.sql": "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c",
 }
 REVIEWED_RUNNER_FILES = {
     "backend/internal/repository/migrations_runner.go": "3d9dcfc98b5feecc6d78ba9f6f07162250f0cd37dd2f30280709bed5d8e90754",

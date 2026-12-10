@@ -124,7 +124,7 @@ func TestOpenAIResponsesWebSocketContinuationIsolation(t *testing.T) {
 							require.NotNil(t, selected, "the completed response must route back to its original account")
 							require.EqualValues(t, 9951, selected.Account.ID)
 							if selected.ReleaseFunc != nil {
-							selected.ReleaseFunc()
+								selected.ReleaseFunc()
 							}
 							break
 						}
