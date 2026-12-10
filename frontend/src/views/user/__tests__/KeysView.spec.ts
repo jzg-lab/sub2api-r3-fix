@@ -63,6 +63,10 @@ const messages: Record<string, string> = {
   'keys.providerOther': 'Other',
 }
 
+const { getMySubscriptions } = vi.hoisted(() => ({ getMySubscriptions: vi.fn() }))
+vi.mock('@/api/subscriptions', () => ({ getMySubscriptions }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { balance: 20 } }) }))
+
 vi.mock('@/api/channelMonitorV2', () => ({ getLiveGroups }))
 
 vi.mock('@/api', () => ({
@@ -276,6 +280,7 @@ const getButtonByText = (wrapper: VueWrapper, text: string) => {
 describe('user KeysView column settings', () => {
   beforeEach(() => {
     localStorage.clear()
+    getMySubscriptions.mockResolvedValue([])
 
     getLiveGroups.mockReset()
     listKeys.mockReset()
@@ -467,6 +472,10 @@ describe('user KeysView column settings', () => {
   })
 
   it('requires a selected route and allows adding across provider filters', async () => {
+    getMySubscriptions.mockResolvedValue([41, 42].map(id => ({
+      id, status: 'active', starts_at: '2000-01-01T00:00:00Z', expires_at: '2099-12-01T00:00:00Z',
+      group: { name: 'Monthly', weekly_limit_usd: 10 }, weekly_usage_usd: 3
+    })))
     getAvailableGroups.mockResolvedValue(providerGroups)
     const wrapper = await mountView()
     await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
@@ -482,14 +491,19 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findAll('[data-testid="smart-routing-groups"] li')).toHaveLength(2)
     expect(routeSelect().props('options')).toHaveLength(0)
     await wrapper.get('[data-tour="key-form-name"]').setValue('Mixed route')
-    expect(wrapper.get<HTMLSelectElement>('#api-key-billing-source').element.value).toBe('balance')
-    await wrapper.get('#api-key-billing-source').setValue('subscription')
+    const source = wrapper.getComponent('#api-key-billing-source')
+    expect(source.props('modelValue')).toBeNull()
+    expect(source.props('options').map((option: { value: unknown }) => option.value)).toEqual(['balance', 41, 42])
+    await wrapper.get('#key-form').trigger('submit')
+    expect(createKey).not.toHaveBeenCalled()
+    source.vm.$emit('update:modelValue', 42)
+    await nextTick()
     await wrapper.get('#key-form').trigger('submit')
     await flushPromises()
     expect(createKey).toHaveBeenCalledTimes(1)
     expect(createKey.mock.calls[0][1]).toBe(12)
     expect(createKey.mock.calls[0][8]).toEqual([12, 11])
-    expect(createKey.mock.calls[0][9]).toBe('subscription')
+    expect(createKey.mock.calls[0].slice(9)).toEqual(['subscription', 42])
     await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
     expect(wrapper.get<HTMLInputElement>('[data-testid="smart-routing-toggle"]').element.checked).toBe(true)
     expect(wrapper.findAll('[data-testid="smart-routing-groups"] li')).toHaveLength(0)
@@ -501,9 +515,10 @@ describe('user KeysView column settings', () => {
     listKeys.mockResolvedValue({ items: [{ ...createApiKey(), group_id: 12, group: { ...providerGroups[1], subscription_type: 'subscription' } }], total: 1 })
     const wrapper = await mountView()
     await getButtonByText(wrapper, 'common.edit').trigger('click')
-    const source = wrapper.get<HTMLSelectElement>('#api-key-billing-source')
-    expect(source.element.value).toBe('subscription')
-    await source.setValue('balance')
+    const source = wrapper.getComponent('#api-key-billing-source')
+    expect(source.props('modelValue')).toBe('subscription')
+    source.vm.$emit('update:modelValue', 'balance')
+    await nextTick()
     await wrapper.get('#key-form').trigger('submit')
     await flushPromises()
     expect(updateKey).toHaveBeenCalledWith(1, expect.objectContaining({ billing_source: 'balance', group_id: 12 }))

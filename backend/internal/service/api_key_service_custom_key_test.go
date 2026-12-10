@@ -125,7 +125,7 @@ func TestAPIKeyServiceCreate_CustomKeyCreatesNormally(t *testing.T) {
 	cache := &countingCreateAttemptsCache{apiKeyCacheStub: &apiKeyCacheStub{}}
 	svc := newCustomKeyService(repo, cache, &config.Config{})
 	custom := "sk-reused-after-delete-0123456789"
-	source := APIKeyBillingSubscription
+	source := APIKeyBillingBalance
 
 	created, err := svc.Create(context.Background(), 7, CreateAPIKeyRequest{Name: "k", CustomKey: &custom, BillingSource: &source})
 	require.NoError(t, err)
