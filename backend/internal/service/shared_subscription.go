@@ -3,8 +3,11 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
+
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 // QuotaGroup keeps the purchased allowance separate from the group pricing a request.
@@ -98,7 +101,9 @@ func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, key
 	for _, sub := range subs {
 		if sub.UserID == user.ID && sub.Status == SubscriptionStatusActive && sub.DeletedAt == nil &&
 			!sub.StartsAt.After(now) && sub.ExpiresAt.After(now) {
-			active = append(active, sub)
+			if key.BillingSubscriptionID == nil || *key.BillingSubscriptionID == sub.ID {
+				active = append(active, sub)
+			}
 			legacyAccess = legacyAccess || (requestGroup != nil && (sub.GroupID == requestGroup.ID || (sub.LegacyRouteGroupID != nil && *sub.LegacyRouteGroupID == requestGroup.ID)))
 		}
 	}
@@ -154,6 +159,9 @@ func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, key
 		if !errors.Is(checkErr, ErrDailyLimitExceeded) && !errors.Is(checkErr, ErrWeeklyLimitExceeded) && !errors.Is(checkErr, ErrMonthlyLimitExceeded) {
 			return nil, checkErr
 		}
+		if key.BillingSubscriptionID != nil {
+			return sub, selectedSubscriptionLimitError(sub, checkErr)
+		}
 		if exhausted == nil {
 			exhausted = checkErr
 			firstExhausted = sub
@@ -161,4 +169,24 @@ func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, key
 	}
 	// Read-only usage endpoints may display the exhausted allowance; callers must honor the error.
 	return firstExhausted, exhausted
+}
+
+func selectedSubscriptionLimitError(sub *UserSubscription, limitErr error) error {
+	detail := infraerrors.Clone(infraerrors.FromError(limitErr))
+	detail.Message = fmt.Sprintf("%s (#%d): %s", sub.Group.Name, sub.ID, detail.Message)
+	var reset *time.Time
+	switch {
+	case errors.Is(limitErr, ErrDailyLimitExceeded):
+		reset = sub.DailyResetTime()
+	case errors.Is(limitErr, ErrWeeklyLimitExceeded):
+		reset = sub.WeeklyResetTime()
+	case errors.Is(limitErr, ErrMonthlyLimitExceeded):
+		reset = sub.MonthlyResetTime()
+	}
+	if reset != nil && reset.Before(sub.ExpiresAt) {
+		detail.Message += "; resets at " + reset.Format(time.RFC3339)
+	} else if reset != nil {
+		detail.Message += "; subscription expires at " + sub.ExpiresAt.Format(time.RFC3339)
+	}
+	return detail
 }

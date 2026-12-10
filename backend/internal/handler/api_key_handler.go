@@ -46,7 +46,8 @@ type CreateAPIKeyRequest struct {
 	RateLimit1d *float64 `json:"rate_limit_1d"`
 	RateLimit7d *float64 `json:"rate_limit_7d"`
 
-	BillingSource *string `json:"billing_source,omitempty"`
+	BillingSource         *string `json:"billing_source,omitempty"`
+	BillingSubscriptionID *int64  `json:"billing_subscription_id,omitempty"`
 }
 
 // UpdateAPIKeyRequest represents the update API key request payload
@@ -67,7 +68,8 @@ type UpdateAPIKeyRequest struct {
 	RateLimit7d         *float64 `json:"rate_limit_7d"`
 	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage"` // 重置限速用量
 
-	BillingSource *string `json:"billing_source,omitempty"`
+	BillingSource         *string `json:"billing_source,omitempty"`
+	BillingSubscriptionID *int64  `json:"billing_subscription_id,omitempty"`
 }
 
 func validAPIKeyLimit(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
@@ -203,14 +205,15 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 	}
 
 	svcReq := service.CreateAPIKeyRequest{
-		BillingSource: req.BillingSource,
-		Name:          req.Name,
-		GroupID:       req.GroupID,
-		GroupIDs:      req.GroupIDs,
-		CustomKey:     req.CustomKey,
-		IPWhitelist:   req.IPWhitelist,
-		IPBlacklist:   req.IPBlacklist,
-		ExpiresInDays: req.ExpiresInDays,
+		BillingSource:         req.BillingSource,
+		BillingSubscriptionID: req.BillingSubscriptionID,
+		Name:                  req.Name,
+		GroupID:               req.GroupID,
+		GroupIDs:              req.GroupIDs,
+		CustomKey:             req.CustomKey,
+		IPWhitelist:           req.IPWhitelist,
+		IPBlacklist:           req.IPBlacklist,
+		ExpiresInDays:         req.ExpiresInDays,
 	}
 	if req.Quota != nil {
 		svcReq.Quota = *req.Quota
@@ -260,15 +263,16 @@ func (h *APIKeyHandler) Update(c *gin.Context) {
 	}
 
 	svcReq := service.UpdateAPIKeyRequest{
-		BillingSource:       req.BillingSource,
-		IPWhitelist:         req.IPWhitelist,
-		IPBlacklist:         req.IPBlacklist,
-		Quota:               req.Quota,
-		ResetQuota:          req.ResetQuota,
-		RateLimit5h:         req.RateLimit5h,
-		RateLimit1d:         req.RateLimit1d,
-		RateLimit7d:         req.RateLimit7d,
-		ResetRateLimitUsage: req.ResetRateLimitUsage,
+		BillingSource:         req.BillingSource,
+		BillingSubscriptionID: req.BillingSubscriptionID,
+		IPWhitelist:           req.IPWhitelist,
+		IPBlacklist:           req.IPBlacklist,
+		Quota:                 req.Quota,
+		ResetQuota:            req.ResetQuota,
+		RateLimit5h:           req.RateLimit5h,
+		RateLimit1d:           req.RateLimit1d,
+		RateLimit7d:           req.RateLimit7d,
+		ResetRateLimitUsage:   req.ResetRateLimitUsage,
 	}
 	if req.Name != "" {
 		svcReq.Name = &req.Name

@@ -67,10 +67,12 @@ export async function create(
   expiresInDays?: number,
   rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
   groupIds?: number[],
-  billingSource?: CreateApiKeyRequest['billing_source']
+  billingSource?: CreateApiKeyRequest['billing_source'],
+  billingSubscriptionId?: number
 ): Promise<ApiKey> {
   const payload: CreateApiKeyRequest = { name }
   if (groupIds !== undefined) payload.group_ids = groupIds
+  if (billingSubscriptionId !== undefined) payload.billing_subscription_id = billingSubscriptionId
   if (billingSource !== undefined) payload.billing_source = billingSource
   if (groupId !== undefined) {
     payload.group_id = groupId

@@ -3613,7 +3613,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 				if turn > 1 && (h.cfg == nil || h.cfg.RunMode != config.RunModeSimple) {
 					sub, err := routeSubscriptions.ResolveBillingSubscription(ctx, turnBillingKey)
 					if err != nil {
-						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "subscription allowance unavailable, please reconnect", err)
+						message := "subscription allowance unavailable, please reconnect"
+						if turnBillingKey.BillingSubscriptionID != nil && (errors.Is(err, service.ErrDailyLimitExceeded) || errors.Is(err, service.ErrWeeklyLimitExceeded) || errors.Is(err, service.ErrMonthlyLimitExceeded)) {
+							_, _, message, _ = billingErrorDetails(err)
+						}
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, message, err)
 					}
 					turnBilling.pinSubscription(turn, sub)
 				} else {
@@ -4740,7 +4744,7 @@ func closeOpenAIClientWS(conn *coderws.Conn, status coderws.StatusCode, reason s
 	}
 	reason = strings.TrimSpace(reason)
 	if len(reason) > 120 {
-		reason = reason[:120]
+		reason = strings.ToValidUTF8(reason[:120], "")
 	}
 	_ = conn.Close(status, reason)
 	_ = conn.CloseNow()
