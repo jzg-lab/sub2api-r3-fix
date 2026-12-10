@@ -80,8 +80,9 @@ Codex 模板联网、Exa 搜索、Codex 自动模式、链接图片审核、Olla
 用户确认的所有产品选择已实现，具体规则见[产品选择](upstream-integration-policy.md#官方-v0228-产品选择)。
 
 适配结果提交 `46a62cf48dad672fab135ecdaa0a2e0223ab81da` 后，分支合入远端 `main`
-`0985a3724042b310d6d3272d54aafab65f5c260c`。该主线包含 API Key 指定本人订阅功能和迁移 290。
-标准 Git merge 保留主线提交历史；冲突已解决。合并提交 SHA 与最终验证结果待提交后补记。
+`0985a3724042b310d6d3272d54aafab65f5c260c`，合并提交为
+`be212df9dd4f5b7ca995ae7d49b2f7a259cc75b1`。该主线包含 API Key 指定本人订阅功能和迁移 290。
+标准 Git merge 保留主线提交历史；冲突已解决。
 
 前端 436 个测试文件、3,654 项测试和生产构建通过，`go test -tags=embed ./internal/web` 通过，
 迁移包回归及全量 `go test -tags=unit ./...` 通过。前端构建有既存大分块提示。
