@@ -75,7 +75,8 @@ func TestGatewayRoutesGroupModelAllowlistMountedOnEveryGatewayRoute(t *testing.T
 		composite string
 	}{
 		{group: "rootGateway", auth: "gin.HandlerFunc(apiKeyAuth)", marker: "rootGateway.Use(groupModelAllowlist)", composite: `rootGateway.POST("/responses", compositeTarget`},
-		{group: "codexDirect", auth: "bodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth)", marker: "codexDirect.Use(groupModelAllowlist)", composite: "codexDirect.Use(compositeTarget"},
+		{group: "rootTextGateway", auth: "gin.HandlerFunc(apiKeyAuth)", marker: "rootTextGateway.Use(groupModelAllowlist)", composite: `rootTextGateway.POST("/alpha/search", compositeTarget`},
+		{group: "codexDirect", auth: "groupBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth)", marker: "codexDirect.Use(groupModelAllowlist)", composite: "codexDirect.Use(compositeTarget"},
 		{group: "gateway", auth: "gin.HandlerFunc(apiKeyAuth)", marker: "gateway.Use(groupModelAllowlist)", composite: "gateway.Use(compositeTarget, requireIdleProbeGroup)"},
 		{group: "gemini", auth: "middleware.APIKeyAuthWithSubscriptionGoogle(apiKeyService, subscriptionService, cfg)", marker: "gemini.Use(groupModelAllowlist)", composite: "gemini.Use(compositeGeminiTarget, requireIdleProbeGroup)"},
 		{group: "antigravityV1", auth: "gin.HandlerFunc(apiKeyAuth)", marker: "antigravityV1.Use(groupModelAllowlist)", composite: "antigravityV1.Use(requireGroupAnthropic)"},
@@ -84,7 +85,7 @@ func TestGatewayRoutesGroupModelAllowlistMountedOnEveryGatewayRoute(t *testing.T
 	for _, chain := range chains {
 		re := regexp.MustCompile(
 			regexp.QuoteMeta(chain.group+".Use("+chain.auth) +
-				`[\s\S]*?` + regexp.QuoteMeta(chain.marker) +
+				`[\s\S]*?` + regexp.QuoteMeta(chain.marker+"\n\t"+chain.group+".Use(rejectConflictingFields)") +
 				`[\s\S]*?` + regexp.QuoteMeta(chain.composite))
 		require.Regexp(t, re, source,
 			"%s chain must mount groupModelAllowlist after auth and before %s", chain.group, chain.composite)
