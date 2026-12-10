@@ -12,6 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type openAIProbeCreateGroupRepoStub struct{ AdminGroupRepository }
+
+func (openAIProbeCreateGroupRepoStub) GetByID(_ context.Context, id int64) (*Group, error) {
+	return &Group{ID: id}, nil
+}
+
 func TestAdminCreateAccountWakesQualificationAfterCommit(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -28,6 +34,7 @@ func TestAdminCreateAccountWakesQualificationAfterCommit(t *testing.T) {
 			wakes := 0
 			svc := &adminServiceImpl{
 				accountRepo: repo, accountDuplicateRepo: repo,
+				groupRepo:   openAIProbeCreateGroupRepoStub{},
 				openAIProbeWakeup: func() {
 					require.Equal(t, 1, repo.calls)
 					require.Equal(t, []AccountGroup{{GroupID: 9, Priority: 1}}, repo.groups)
