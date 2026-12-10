@@ -152,8 +152,8 @@ func TestPaidLegacySubscriptionFulfillment(t *testing.T) {
 	var orderID int64
 	trade := fmt.Sprintf("late-legacy-%d", stamp)
 	require.NoError(t, integrationDB.QueryRowContext(ctx, `INSERT INTO payment_orders
-		(user_id,amount,pay_amount,expires_at,order_type,status,out_trade_no,subscription_group_id,legacy_route_group_id,subscription_days)
-		VALUES ($1,25,25,now(),'subscription','PENDING',$4,$2,$3,7) RETURNING id`, user.ID, allowance.ID, route.ID, trade).Scan(&orderID))
+		(user_id,amount,pay_amount,expires_at,updated_at,order_type,status,out_trade_no,subscription_group_id,legacy_route_group_id,subscription_days)
+		VALUES ($1,25,25,now()-interval '2 days',now()-interval '2 days','subscription','EXPIRED',$4,$2,$3,7) RETURNING id`, user.ID, allowance.ID, route.ID, trade).Scan(&orderID))
 	t.Cleanup(func() {
 		for _, query := range []string{"DELETE FROM payment_audit_logs WHERE order_id=$1::text", "DELETE FROM payment_orders WHERE id=$1"} {
 			_, err := integrationDB.Exec(query, orderID)
@@ -169,10 +169,12 @@ func TestPaidLegacySubscriptionFulfillment(t *testing.T) {
 	subscriptions := service.NewSubscriptionService(groups, subs, nil, client, nil)
 	defer subscriptions.Stop()
 	payments := service.NewPaymentService(client, nil, nil, nil, subscriptions, nil, nil, groups, nil)
-	require.NoError(t, payments.HandlePaymentNotification(ctx, &payment.PaymentNotification{OrderID: trade, TradeNo: trade, Amount: 25, Status: payment.NotificationStatusSuccess}, ""))
+	notice := &payment.PaymentNotification{OrderID: trade, TradeNo: trade, Amount: 25, Status: payment.NotificationStatusSuccess}
+	require.NoError(t, payments.HandlePaymentNotification(ctx, notice, ""))
 	sub, err := subs.GetByUserIDAndGroupID(ctx, user.ID, allowance.ID)
 	require.NoError(t, err)
 	require.Equal(t, &route.ID, sub.LegacyRouteGroupID)
+	require.NoError(t, payments.HandlePaymentNotification(ctx, notice, ""))
 	require.NoError(t, payments.ExecuteSubscriptionFulfillment(ctx, orderID))
 	replayed, err := subs.GetByUserIDAndGroupID(ctx, user.ID, allowance.ID)
 	require.NoError(t, err)
