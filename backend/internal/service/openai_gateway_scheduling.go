@@ -269,7 +269,7 @@ func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.C
 
 	for hop := 0; ; hop++ {
 		account, err := s.selectAccountForModelWithExclusions(
-			ctx,
+			s.settingService.withAccountRouting(ctx, currentGroupID),
 			currentGroupID,
 			PlatformOpenAI,
 			sessionHash,
@@ -1280,6 +1280,14 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 		end++
 	}
 	sortByRecentQuality(ctx, eligible[:end])
+	if route := routingSelection(ctx); route.rule.Enabled {
+		end = 1
+		for end < len(eligible) && compactTiers[eligible[end].ID] == compactTiers[eligible[0].ID] {
+			end++
+		}
+		recent, _ := ctx.Value(recentAccountStatsKey{}).(map[int64]AccountRecentStats)
+		applyAccountRouting(eligible[:end], route.load(ctx, s.cache, eligible[:end], recent), routingAccount)
+	}
 	return eligible[0], compactBlocked, filterStats
 }
 
@@ -1387,6 +1395,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 
 	cfg := s.schedulingConfig()
 	preferLowUpstreamRate := useUpstreamTokenCost && s.isOpenAILowUpstreamRatePriorityEnabled(ctx)
+	if useUpstreamTokenCost {
+		ctx = s.settingService.withAccountRouting(ctx, groupID)
+	}
 	needsUpstreamCheck := s.needsUpstreamChannelRestrictionCheck(ctx, groupID)
 	var stickyAccountID int64
 	if sessionHash != "" && s.cache != nil {
@@ -1411,7 +1422,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		if err == nil && result != nil && result.Acquired {
 			return finish(s.newAcquiredSelectionResult(ctx, groupID, account, result.ReleaseFunc))
 		}
-		if stickyAccountID == account.ID && account.Type == AccountTypeAPIKey && s.concurrencyService != nil {
+		if (stickyAccountID == account.ID || routingSelection(ctx).rule.Enabled) && account.Type == AccountTypeAPIKey && s.concurrencyService != nil {
 			// Without batch load data, try each eligible alternative once before waiting.
 			busy := make(map[int64]struct{}, len(excludedIDs)+1)
 			for id := range excludedIDs {
@@ -1582,6 +1593,8 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		return nil, noAvailableOpenAISelectionError(requestedModel, false, filterStats.summary(""))
 	}
 	ctx = withRecentAccountStats(ctx, s.cache, accounts)
+	recent, _ := ctx.Value(recentAccountStatsKey{}).(map[int64]AccountRecentStats)
+	routeOrder := routingSelection(ctx).load(ctx, s.cache, candidates, recent)
 	rateOrder := openAILegacyUpstreamRateOrder{}
 	if preferLowUpstreamRate {
 		rateOrder = newOpenAILegacyUpstreamRateOrder(candidates, time.Now(), s.openAIOAuthSchedulingRateMultiplier(ctx))
@@ -1641,6 +1654,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			})
 		}
 
+		applyAccountRouting(available, routeOrder, routingLoadedAccount)
 		selectionOrder := make([]accountWithLoad, 0, len(available))
 		if requireCompact {
 			appendTier := func(out []accountWithLoad, tier int) []accountWithLoad {
@@ -1697,6 +1711,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 				return rateOrder.compare(ordered[i], ordered[j]) < 0
 			})
 		}
+		applyAccountRouting(ordered, routeOrder, routingAccount)
 		if requireCompact {
 			ordered = prioritizeOpenAICompactAccounts(ordered)
 		}
@@ -1748,6 +1763,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			return rateOrder.compare(candidates[i], candidates[j]) < 0
 		})
 	}
+	applyAccountRouting(candidates, routeOrder, routingAccount)
 	if requireCompact {
 		candidates = prioritizeOpenAICompactAccounts(candidates)
 	}

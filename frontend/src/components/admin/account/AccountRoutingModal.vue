@@ -1,0 +1,186 @@
+<template>
+  <BaseDialog :show="true" :title="label('title')" width="wide" :close-on-escape="!saving" :show-close-button="!saving" @close="emit('close')">
+    <div class="space-y-4 text-sm text-gray-700 dark:text-gray-200">
+      <p v-if="!groups.length">{{ label('noGroups') }}</p>
+      <template v-else>
+        <div class="flex flex-wrap items-center gap-3">
+          <Select v-model="groupID" class="min-w-0 flex-1 basis-48" :options="options" :disabled="saving"
+            :aria-label="label('group')" searchable />
+          <div v-if="rule" class="flex items-center gap-2 font-medium">
+            {{ label('enable') }}
+            <Toggle v-model="rule.enabled" :disabled="saving" :aria-label="label('enable')" />
+          </div>
+        </div>
+        <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+        <p v-if="error" role="alert" class="text-red-600 dark:text-red-400">
+          {{ error }}
+          <button v-if="!rule" class="btn btn-secondary ml-2" @click="load">{{ label('retry') }}</button>
+        </p>
+        <form v-if="rule" id="account-routing" class="space-y-4" @submit.prevent="save">
+          <fieldset :disabled="saving" class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="font-semibold">{{ label('thresholds') }}</h4>
+              <label class="flex items-center gap-2 text-xs">
+                {{ label('window') }}
+                <select v-model.number="rule.window_minutes" class="input !w-auto !py-1.5" :aria-label="label('window')">
+                  <option v-for="n in 10" :key="n" :value="n">{{ label('minutes', { n }) }}</option>
+                </select>
+              </label>
+            </div>
+            <div class="divide-y divide-gray-100 border-y border-gray-100 dark:divide-dark-700 dark:border-dark-700">
+              <div v-for="item in gates" :key="item.key" class="flex items-center gap-3 py-2">
+                <label class="flex min-w-0 flex-1 items-center gap-2">
+                  <input type="checkbox" class="rounded border-gray-300 text-primary-600" :checked="active[item.key]"
+                    :aria-label="label('use', { name: label(item.key) })" @change="toggleGate(item.key)" />
+                  {{ label(item.key) }}
+                </label>
+                <span class="text-gray-500">{{ item.op }}</span>
+                <input v-model.number="rule[item.key]" type="number" class="input !w-24 !py-1.5 text-right tabular-nums"
+                  :aria-label="label(item.key)" :disabled="!active[item.key]" :min="item.step" :max="item.max"
+                  :step="item.step" required />
+                <span class="w-8 text-xs text-gray-500 dark:text-dark-300">{{ label(item.unit) }}</span>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <Toggle v-model="rule.trial_enabled" :disabled="!active.min_attempts" :aria-label="label('trial')" />
+                <span class="font-medium">{{ label('trial') }}</span>
+              </div>
+              <label class="flex items-center gap-3">
+                <input v-model.number="rule.trial_pct" type="number" class="input !w-24 !py-1.5 text-right tabular-nums"
+                  :aria-label="label('share')" :disabled="!rule.trial_enabled" min="0.01" max="100" step="0.01" required />
+                <span class="w-8 text-xs text-gray-500 dark:text-dark-300">%</span>
+              </label>
+            </div>
+            <p class="!mt-1.5 text-xs leading-5 text-gray-500 dark:text-dark-300">
+              {{ label(!active.min_attempts ? 'needsSamples' : rule.trial_enabled ? 'trialOn' : 'trialOff', { pct: rule.trial_pct }) }}
+            </p>
+            <div class="space-y-1.5 rounded-lg bg-gray-50 p-3 text-xs leading-5 dark:bg-dark-800">
+              <div class="font-semibold">{{ label(rule.enabled ? 'formula' : 'disabled') }}</div>
+              <p class="tabular-nums">{{ formula }}</p>
+              <p class="font-medium text-primary-700 dark:text-primary-300">{{ label('order') }}</p>
+              <details>
+                <summary class="cursor-pointer text-gray-600 dark:text-gray-300">{{ label('details') }}</summary>
+                <p v-for="key in ['metrics', 'rate', 'scope', 'fallback']" :key="key" class="mt-1">{{ label(key) }}</p>
+              </details>
+            </div>
+            <details v-if="groups.length > 1">
+              <summary class="cursor-pointer font-medium">{{ label('copy', { n: targets.length }) }}</summary>
+              <p class="my-2 text-xs text-gray-500 dark:text-dark-300">{{ label('copyHint') }}</p>
+              <div class="grid max-h-32 gap-2 overflow-auto sm:grid-cols-2">
+                <label v-for="group in groups.filter(g => g.id !== groupID)" :key="group.id" class="flex min-w-0 items-center gap-2">
+                  <input v-model="targets" type="checkbox" :value="group.id" class="rounded border-gray-300 text-primary-600" />
+                  <span class="truncate">{{ group.name }}</span>
+                </label>
+              </div>
+            </details>
+          </fieldset>
+        </form>
+      </template>
+    </div>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <button class="btn btn-secondary" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</button>
+        <button class="btn btn-primary" type="submit" form="account-routing" :disabled="!rule || saving">
+          {{ saving ? t('common.saving') : targets.length ? label('saveMany', { n: targets.length + 1 }) : t('common.save') }}
+        </button>
+      </div>
+    </template>
+  </BaseDialog>
+</template>
+
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { adminAPI } from '@/api/admin'
+import type { AccountRoutingRule } from '@/api/admin/accounts'
+import type { AdminGroup } from '@/types'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import Select from '@/components/common/Select.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import { useAppStore } from '@/stores/app'
+import { extractApiErrorMessage } from '@/utils/apiError'
+
+const props = defineProps<{ groups: AdminGroup[]; initialGroup: number }>()
+const emit = defineEmits<{ close: []; saved: [id: number] }>()
+const { t } = useI18n()
+const label = (key: string, values: Record<string, number | string> = {}) => t(`admin.accounts.routing.${key}`, values)
+const app = useAppStore()
+const options = computed(() => props.groups.map(g => ({ value: g.id, label: g.name })))
+const groupID = ref(props.groups.find(g => g.id === props.initialGroup)?.id ?? props.groups[0]?.id)
+const rule = ref<AccountRoutingRule>()
+const loading = ref(false)
+const saving = ref(false)
+const error = ref('')
+const targets = ref<number[]>([])
+const gates = [
+  { key: 'max_ttft_seconds', op: '≤', unit: 'seconds', max: 600, step: 0.01, initial: 5 },
+  { key: 'min_success_pct', op: '≥', unit: 'percent', max: 100, step: 0.01, initial: 90 },
+  { key: 'min_cache_pct', op: '≥', unit: 'percent', max: 100, step: 0.01, initial: 80 },
+  { key: 'min_attempts', op: '≥', unit: 'attempts', max: 1000000, step: 1, initial: 10 }
+] as const
+type Gate = typeof gates[number]['key']
+const active = reactive({ max_ttft_seconds: true, min_success_pct: true, min_cache_pct: true, min_attempts: true })
+function toggleGate(key: Gate) {
+  active[key] = !active[key]
+  if (key === 'min_attempts' && !active[key] && rule.value) rule.value.trial_enabled = false
+}
+const formula = computed(() => {
+  const current = rule.value
+  if (!current) return ''
+  return gates.filter(g => active[g.key]).map(g =>
+    `${label(g.key)} ${g.op} ${current[g.key]} ${label(g.unit)}`
+  ).join(label('and')) || label('all')
+})
+let request = 0
+async function load() {
+  const seq = ++request
+  rule.value = undefined
+  targets.value = []
+  error.value = ''
+  if (!groupID.value) return
+  loading.value = true
+  try {
+    const { rule: saved } = await adminAPI.accounts.getAccountRoutingRule(groupID.value)
+    if (seq !== request) return
+    const draft = { ...saved, trial_pct: saved.trial_pct || 2 }
+    for (const g of gates) {
+      active[g.key] = saved[g.key] > 0
+      if (!active[g.key]) draft[g.key] = g.initial
+    }
+    rule.value = draft
+  } catch (err) {
+    if (seq === request) error.value = extractApiErrorMessage(err, label('loadError'))
+  } finally {
+    if (seq === request) loading.value = false
+  }
+}
+watch(groupID, load, { immediate: true })
+watch(options, list => { if (!groupID.value && list.length) groupID.value = list[0].value })
+
+async function save() {
+  if (!rule.value || !groupID.value || saving.value) return
+  const payload = { ...rule.value }
+  for (const g of gates) if (!active[g.key]) payload[g.key] = 0
+  // A disabled trial must be saveable even after an invalid draft percentage.
+  if (!payload.trial_enabled && !(payload.trial_pct >= 0.01 && payload.trial_pct <= 100)) payload.trial_pct = 2
+  saving.value = true
+  error.value = ''
+  const ids = [groupID.value, ...targets.value]
+  const completed: number[] = []
+  try {
+    for (const id of ids) {
+      await adminAPI.accounts.updateAccountRoutingRule(id, payload)
+      completed.push(id)
+      emit('saved', id)
+    }
+    app.showSuccess(label('saved', { n: completed.length }))
+    emit('close')
+  } catch (err) {
+    targets.value = targets.value.filter(id => !completed.includes(id))
+    error.value = label('saveError', { n: completed.length }) + ' ' + extractApiErrorMessage(err, '')
+  } finally {
+    saving.value = false
+  }
+}
+</script>

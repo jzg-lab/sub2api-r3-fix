@@ -60,6 +60,10 @@ func (c *gatewayCache) RecordAccountAttempt(ctx context.Context, id int64, obser
 }
 
 func (c *gatewayCache) GetAccountRecentStats(ctx context.Context, ids []int64, now time.Time) (map[int64]service.AccountRecentStats, error) {
+	return c.GetAccountRecentStatsWindow(ctx, ids, now, 10)
+}
+
+func (c *gatewayCache) GetAccountRecentStatsWindow(ctx context.Context, ids []int64, now time.Time, minutes int) (map[int64]service.AccountRecentStats, error) {
 	result := make(map[int64]service.AccountRecentStats, len(ids))
 	pipe := c.rdb.Pipeline()
 	commands := make(map[int64]*redis.MapStringStringCmd, len(ids))
@@ -85,7 +89,7 @@ func (c *gatewayCache) GetAccountRecentStats(ctx context.Context, ids []int64, n
 				continue
 			}
 			minute, err := strconv.ParseInt(minuteRaw, 10, 64)
-			if err != nil || minute <= now.Unix()/60-10 || minute > now.Unix()/60 {
+			if err != nil || minute <= now.Unix()/60-int64(minutes) || minute > now.Unix()/60 {
 				continue
 			}
 			value, err := strconv.ParseInt(raw, 10, 64)

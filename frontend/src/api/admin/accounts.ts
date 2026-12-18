@@ -634,6 +634,43 @@ export interface BatchTodayStatsResponse {
   recent_stats_unavailable?: boolean
 }
 
+export interface AccountRoutingRule {
+  enabled: boolean
+  window_minutes: number
+  max_ttft_seconds: number
+  min_success_pct: number
+  min_cache_pct: number
+  min_attempts: number
+  trial_enabled: boolean
+  trial_pct: number
+}
+
+export interface AccountRoutingStatus {
+  state: 'qualified' | 'observing' | 'backup' | 'unavailable' | 'unknown'
+  rank?: number
+  rate: number
+  unavailable_reason?: 'limited' | 'overloaded' | 'cooldown' | 'expired' | 'quota' | 'paused'
+  reasons?: ('ttft' | 'success' | 'cache')[]
+  stats: AccountRecentStats
+}
+
+export interface AccountRoutingResponse {
+  rule: AccountRoutingRule
+  statuses?: Record<string, AccountRoutingStatus>
+}
+
+export async function getAccountRoutingRule(groupID: number, preview = false): Promise<AccountRoutingResponse> {
+  const { data } = await apiClient.get<AccountRoutingResponse>(`/admin/accounts/routing-rules/${groupID}`, {
+    params: preview ? { preview: 1 } : undefined
+  })
+  return data
+}
+
+export async function updateAccountRoutingRule(groupID: number, rule: AccountRoutingRule): Promise<AccountRoutingRule> {
+  const { data } = await apiClient.put<AccountRoutingRule>(`/admin/accounts/routing-rules/${groupID}`, rule)
+  return data
+}
+
 export interface AccountRecentStats {
   successes: number
   failures: number
@@ -1466,6 +1503,8 @@ export const accountsAPI = {
   rescueOpenAIAccount,
   terminateOpenAIRescue,
   createSparkShadow,
+  getAccountRoutingRule,
+  updateAccountRoutingRule,
   getUpstreamBillingProbeSettings,
   updateUpstreamBillingProbeSettings,
   setUpstreamBillingProbeEnabled,

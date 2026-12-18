@@ -16,6 +16,12 @@
             @refresh="handleManualRefresh"
             @create="showCreate = true"
           >
+            <template #beforeCreate>
+              <button class="btn btn-secondary" :title="t('admin.accounts.routing.title')" @click="showRouting = true">
+                <Icon name="arrowsUpDown" size="sm" class="mr-1.5" />
+                {{ t('admin.accounts.routing.title') }}
+              </button>
+            </template>
             <template #after>
               <!-- Auto Refresh Dropdown -->
               <div class="relative" ref="autoRefreshDropdownRef">
@@ -435,6 +441,20 @@
               :unavailable="recentStatsUnavailable || !!todayStatsError"
             />
           </template>
+          <template #header-routing="{ column }">
+            <div class="flex items-center gap-1">
+              {{ column.label }}
+              <HelpTooltip :content="t('admin.accounts.routing.previewHint')" width-class="w-72" />
+            </div>
+          </template>
+          <template #cell-routing="{ row }">
+            <AccountRoutingStatusCell
+              v-if="routingPreview?.rule.enabled && row.type === 'apikey'"
+              :rule="routingPreview.rule" :status="routingPreview.statuses?.[row.id]" :priority="row.priority"
+            />
+            <span v-else-if="routingError" class="text-xs text-gray-500">{{ t('admin.accounts.routing.unknown') }}</span>
+            <span v-else class="text-xs text-gray-400">—</span>
+          </template>
           <template #cell-groups="{ row }">
             <AccountGroupsCell :groups="accountGroupsForRow(row)" :max-display="4" />
           </template>
@@ -582,6 +602,8 @@
       </template>
       <template #pagination><Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
     </TablePageLayout>
+    <AccountRoutingModal v-if="showRouting" :groups="groups" :initial-group="Number(params.group)"
+      @close="showRouting = false" @saved="onRoutingSaved" />
     <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="reload" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
@@ -643,6 +665,9 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
+import AccountRoutingModal from '@/components/admin/account/AccountRoutingModal.vue'
+import AccountRoutingStatusCell from '@/components/admin/account/AccountRoutingStatusCell.vue'
+import type { AccountRoutingResponse } from '@/api/admin/accounts'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
@@ -741,6 +766,28 @@ const selTypes = computed<AccountType[]>(() => {
   )
   return [...types]
 })
+const showRouting = ref(false)
+const routingPreview = ref<AccountRoutingResponse>()
+const routingError = ref(false)
+let routingSequence = 0
+async function refreshRoutingStatus() {
+  const seq = ++routingSequence
+  const id = Number(params.group)
+  if (!(id > 0) || hiddenColumns.has('routing')) return
+  try {
+    const preview = await adminAPI.accounts.getAccountRoutingRule(id, true)
+    if (seq !== routingSequence) return
+    routingPreview.value = preview
+    routingError.value = false
+  } catch {
+    if (seq !== routingSequence) return
+    routingPreview.value = undefined
+    routingError.value = true
+  }
+}
+function onRoutingSaved(groupID: number) {
+  if (Number(params.group) === groupID) void refreshRoutingStatus()
+}
 const showCreate = ref(false)
 const showEdit = ref(false)
 const showSync = ref(false)
@@ -1099,6 +1146,7 @@ const queueBatchedUsage = (account: Account, options?: { force?: boolean; source
 }
 
 const refreshTodayStatsBatch = async () => {
+  void refreshRoutingStatus()
   if (hiddenColumns.has('today_stats') && hiddenColumns.has('usage') && hiddenColumns.has('recent_stats')) {
     todayStatsLoading.value = false
     todayStatsError.value = null
@@ -1734,6 +1782,7 @@ const toggleColumn = (key: string) => {
       console.error('Failed to load account today stats after showing column:', error)
     })
   }
+  if (key === 'routing' && wasHidden) void refreshRoutingStatus()
   if (key === 'health' && wasHidden) {
     refreshAccountHealthBatch().catch((error) => {
       console.error('Failed to load account health after showing column:', error)
@@ -2041,6 +2090,12 @@ const handleSort = (key: string, order: AccountSortOrder) => {
   load()
 }
 
+watch(() => params.group, () => {
+  routingSequence++
+  routingPreview.value = undefined
+  routingError.value = false
+})
+
 watch(loading, (isLoading, wasLoading) => {
   if (wasLoading && !isLoading) {
     upstreamBillingNow.value = Date.now()
@@ -2081,6 +2136,7 @@ const setSchedulingEditing = (id: number, field: string, editing: boolean) => {
 const isAnyModalOpen = computed(() => {
   return (
     editingSchedulingFields.size > 0 ||
+    showRouting.value ||
     showCreate.value ||
     showEdit.value ||
     showSync.value ||
@@ -2579,6 +2635,9 @@ const allColumns = computed(() => {
     { key: 'recent_stats', label: t('admin.accounts.recentStats.title'), sortable: false },
     { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false }
   ]
+  if (Number(params.group) > 0 && (routingPreview.value?.rule.enabled || routingError.value || hiddenColumns.has('routing'))) {
+    c.splice(c.length - 1, 0, { key: 'routing', label: t('admin.accounts.routing.status'), sortable: false })
+  }
   if (!authStore.isSimpleMode) {
     c.push({ key: 'groups', label: t('admin.accounts.columns.groups'), sortable: false })
   }
@@ -3039,6 +3098,7 @@ const handleProbeUpstreamBilling = async (account: Account) => {
 }
 const handleAccountUpdated = (updatedAccount: Account) => {
   patchAccountInList(updatedAccount)
+  void refreshRoutingStatus()
   enterAutoRefreshSilentWindow()
 }
 const handleSchedulingUpdated = (updatedAccount: Account, field: 'concurrency' | 'priority') => {
@@ -3046,6 +3106,7 @@ const handleSchedulingUpdated = (updatedAccount: Account, field: 'concurrency' |
   if (!current) return
   // Parallel field saves must not replace unrelated settings with an older response.
   patchAccountInList({ ...current, [field]: updatedAccount[field] })
+  if (field === 'priority') void refreshRoutingStatus()
   enterAutoRefreshSilentWindow()
 }
 const formatExportTimestamp = () => {

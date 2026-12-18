@@ -1,0 +1,101 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { i18n, loadLocaleMessages } from '@/i18n'
+import type { AdminGroup } from '@/types'
+import type { AccountRoutingRule, AccountRoutingStatus } from '@/api/admin/accounts'
+import AccountRoutingModal from '../AccountRoutingModal.vue'
+import AccountRoutingStatusCell from '../AccountRoutingStatusCell.vue'
+import Select from '@/components/common/Select.vue'
+
+const { get, save } = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }))
+vi.mock('@/api/admin', () => ({ adminAPI: { accounts: { getAccountRoutingRule: get, updateAccountRoutingRule: save } } }))
+const rule: AccountRoutingRule = {
+  enabled: true, window_minutes: 10, max_ttft_seconds: 5, min_success_pct: 90, min_cache_pct: 80,
+  min_attempts: 10, trial_enabled: false, trial_pct: 2
+}
+const groups = [{ id: 2, name: 'Group 2' }, { id: 4, name: 'Group 4' }] as AdminGroup[]
+function open() {
+  return mount(AccountRoutingModal, {
+    props: { groups, initialGroup: 4 },
+    global: { plugins: [i18n], stubs: { BaseDialog: { template: '<div><slot/><slot name="footer"/></div>' } } }
+  })
+}
+beforeEach(async () => {
+  setActivePinia(createPinia())
+  await loadLocaleMessages('zh')
+  i18n.global.locale.value = 'zh'
+  get.mockReset().mockResolvedValue({ rule })
+  save.mockReset().mockResolvedValue(rule)
+})
+describe('Account routing', () => {
+  it('updates the visible formula and saves only selected groups with trial off', async () => {
+    const wrapper = open()
+    await flushPromises()
+    expect(get).toHaveBeenCalledWith(4)
+    expect(wrapper.text()).toContain('平均首字 ≤ 5 秒')
+    await wrapper.get('input[aria-label="平均首字"]').setValue('4.5')
+    await wrapper.get('input[aria-label="启用缓存命中率条件"]').setValue(false)
+    expect(wrapper.text()).toContain('平均首字 ≤ 4.5 秒')
+    expect(wrapper.text()).not.toContain('缓存命中率 ≥')
+    await wrapper.get('select').setValue('5')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith(4, { ...rule, max_ttft_seconds: 4.5, min_cache_pct: 0, window_minutes: 5 })
+    expect(wrapper.emitted('saved')).toEqual([[4]])
+    wrapper.unmount()
+  })
+  it('saves an explicit trial share, disables it independently and when samples are off', async () => {
+    const wrapper = open()
+    await flushPromises()
+    const trial = wrapper.get('button[aria-label="新线路试运行"]')
+    expect(trial.attributes('aria-checked')).toBe('false')
+    await trial.trigger('click')
+    await wrapper.get('input[aria-label="试运行比例"]').setValue('3.5')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith(4, { ...rule, trial_enabled: true, trial_pct: 3.5 })
+    await trial.trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenLastCalledWith(4, { ...rule, trial_enabled: false, trial_pct: 3.5 })
+    await trial.trigger('click')
+    await wrapper.get('input[aria-label="试运行比例"]').setValue('101')
+    await trial.trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenLastCalledWith(4, { ...rule, trial_enabled: false, trial_pct: 2 })
+    await trial.trigger('click')
+    await wrapper.get('input[aria-label="启用最低样本数条件"]').setValue(false)
+    expect(trial.attributes('disabled')).toBeDefined()
+    expect(trial.attributes('aria-checked')).toBe('false')
+    wrapper.unmount()
+  })
+  it('loads the selected group, copies on explicit selection and reports partial failure', async () => {
+    const wrapper = open()
+    await flushPromises()
+    get.mockResolvedValueOnce({ rule: { ...rule, min_cache_pct: 0 } })
+    wrapper.getComponent(Select).vm.$emit('update:modelValue', 2)
+    await flushPromises()
+    expect(get).toHaveBeenLastCalledWith(2)
+    expect(wrapper.text()).not.toContain('缓存命中率 ≥')
+    await wrapper.get('details input[type=checkbox]').setValue(true)
+    save.mockResolvedValueOnce(rule).mockRejectedValueOnce(new Error('failed'))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save.mock.calls.map(args => args[0])).toEqual([2, 4])
+    expect(wrapper.emitted('close')).toBeUndefined()
+    expect(wrapper.get('[role=alert]').text()).toContain('已保存 1 个分组')
+    wrapper.unmount()
+  })
+  it('shows the group rank and specific failing metrics', async () => {
+    const status = { state: 'qualified', rank: 2, rate: 0.3, stats: { ttft_avg_ms: 5100 } } as AccountRoutingStatus
+    const wrapper = mount(AccountRoutingStatusCell, { props: { status, rule, priority: 3 }, global: { plugins: [i18n] } })
+    expect(wrapper.text()).toContain('优质 · 顺位 2')
+    expect(wrapper.text()).toContain('优先级 3 · 0.3×')
+    await wrapper.setProps({ status: { ...status, state: 'backup', reasons: ['ttft'] } })
+    expect(wrapper.text()).toContain('平均首字 5.10s')
+    wrapper.unmount()
+  })
+})

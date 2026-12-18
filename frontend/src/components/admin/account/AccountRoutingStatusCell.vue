@@ -1,0 +1,41 @@
+<template>
+  <span v-if="!status || status.state === 'unknown'" class="text-xs text-gray-500">{{ label('unknown') }}</span>
+  <div v-else class="min-w-28 space-y-1 text-xs tabular-nums" :title="summary">
+    <span class="font-medium" :class="colors[status.state]">{{ label(status.state, { rank: status.rank ?? 0 }) }}</span>
+    <div class="text-gray-500 dark:text-dark-300">
+      <template v-if="status.state === 'observing'">{{ status.stats.attempts }} / {{ rule.min_attempts }} {{ label('attempts') }}</template>
+      <template v-else-if="status.state === 'backup'">
+        <div v-for="reason in status.reasons" :key="reason">{{ reasonText[reason] }}</div>
+      </template>
+      <template v-else-if="status.state === 'qualified'">{{ label('priority') }} {{ priority }} · {{ status.rate }}×</template>
+      <template v-else>{{ label(status.unavailable_reason || 'paused') }}</template>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { AccountRoutingRule, AccountRoutingStatus } from '@/api/admin/accounts'
+
+const props = defineProps<{ rule: AccountRoutingRule; status?: AccountRoutingStatus; priority: number }>()
+const { t } = useI18n()
+const label = (key: string, values: Record<string, number> = {}) => t(`admin.accounts.routing.${key}`, values)
+const colors = {
+  qualified: 'text-emerald-700 dark:text-emerald-400',
+  observing: 'text-gray-600 dark:text-dark-300',
+  backup: 'text-amber-700 dark:text-amber-400',
+  unavailable: 'text-red-600 dark:text-red-400'
+}
+const reasonText = computed(() => {
+  const stats = props.status?.stats
+  const fmt = (val: number | null | undefined, multiplier: number, unit: string) =>
+    val == null ? '—' : (val * multiplier).toFixed(2) + unit
+  return {
+    ttft: label('max_ttft_seconds') + ' ' + fmt(stats?.ttft_avg_ms, 0.001, 's'),
+    success: label('min_success_pct') + ' ' + fmt(stats?.success_rate, 100, '%'),
+    cache: label('min_cache_pct') + ' ' + fmt(stats?.cache_hit_rate, 100, '%')
+  }
+})
+const summary = computed(() => [label('minutes', { n: props.rule.window_minutes }), ...Object.values(reasonText.value)].join(' · '))
+</script>

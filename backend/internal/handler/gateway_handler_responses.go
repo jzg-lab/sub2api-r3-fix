@@ -546,6 +546,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			})
 		}
 
+		h.gatewayService.ObserveAccountAttempt(c, account, result, err, fs.ForceCacheBilling)
+
 		// 提交 usage 记录。成功路径与"流中断但 Forward 已观测到 usage 的部分结果"
 		// 错误路径共用；failover 错误恒定 result=nil，不会重复计费。
 		submitForwardUsage := func(result *service.ForwardResult) {
