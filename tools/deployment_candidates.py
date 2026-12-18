@@ -15,6 +15,9 @@ TAG_PREFIX = 'deployment-candidate/r17.'
 SHA = re.compile(r'[0-9a-f]{40}')
 RELEASE = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\+r17\.([1-9][0-9]*)')
 REPOSITORY = 'jzg-lab/sub2api-r3-fix'
+# r17.20 predates the author metadata rewrite on main. Its tag remains immutable.
+R1720_SOURCE = '404995f6c739037f628bf16f47c1b9ce8d6cd8c9'
+R1720_MAIN_PARENT = 'e065c073fb636827164a37ae9f2877a461223090'
 
 
 def require(ok, message):
@@ -123,6 +126,10 @@ def review_for(repo, head, allow_special=False):
     if not repo.ancestor(previous, source):
         parent = repo.git('rev-parse', previous + '^')
         require(repo.changed(parent, previous) == [VERSION], 'previous source has unrelated history')
+        if previous == R1720_SOURCE and not repo.ancestor(parent, source):
+            require(repo.git('rev-parse', parent + '^{tree}') == repo.git('rev-parse', R1720_MAIN_PARENT + '^{tree}'),
+                    'r17.20 baseline tree mismatch')
+            parent = R1720_MAIN_PARENT
         require(repo.ancestor(parent, source), 'previous source has unrelated history')
     paths = repo.changed(previous, source)
     denied = [p for p in paths if blocked(p) or not ordinary_path(p)]

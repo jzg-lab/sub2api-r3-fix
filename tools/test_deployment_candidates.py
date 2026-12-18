@@ -164,6 +164,21 @@ class CandidateTests(unittest.TestCase):
         self.assertTrue(plan2['candidate'])
         self.assertEqual(plan2['version'], 'v0.2.17+r17.2')
 
+    def test_rewritten_baseline_requires_pinned_release_identical_tree_and_ancestry(self):
+        from unittest.mock import patch
+        old = self.repo.commit(self.base, {}, 'old author')
+        previous = self.repo.commit(old, {c.VERSION: '0.2.28+r17.20\n'}, 'release')
+        head = self.with_review(self.source, {**self.review, 'previous_source': previous})
+        with self.assertRaisesRegex(ValueError, 'unrelated history'):
+            c.review_for(self.repo, head)
+        with patch.object(c, 'R1720_SOURCE', previous):
+            with patch.object(c, 'R1720_MAIN_PARENT', self.source), self.assertRaisesRegex(ValueError, 'tree mismatch'):
+                c.review_for(self.repo, head)
+            with patch.object(c, 'R1720_MAIN_PARENT', old), self.assertRaisesRegex(ValueError, 'unrelated history'):
+                c.review_for(self.repo, head)
+            with patch.object(c, 'R1720_MAIN_PARENT', self.base):
+                self.assertEqual(c.review_for(self.repo, head)['previous_source'], previous)
+
     def test_rewritten_tag_or_duplicate_version_is_rejected(self):
         plan = c.freeze(self.repo, self.head)
         forged = self.repo.commit(self.source, {c.VERSION: '0.2.17+r17.1\n',
