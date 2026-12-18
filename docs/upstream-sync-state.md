@@ -3514,3 +3514,12 @@ JSON，管理页使用的接口对同一 UTC 日期返回 1 条。核实网关�
 含 1 条与测试文件一致的记录。两份原签名插件（Cookie Pin 0.3.20、sub-data-save 0.3.2）
 共同启用的隔离环境通过协议 3 双向交接和后台单活验证。制品和隔离回执保存在服务器私有准备目录
 `/opt/sub2api-control/preparations/rawdata-v2-0defb1ac.JIirR5TD/`。
+
+## 模型广场预加载（2026-12-18）
+
+按用户要求，仅将本地分支 `codex/key-subscription-funding` 的
+`5b636124d5b8edef1925bb19cd43fcffd320f8a2` 以 cherry-pick 合入主分支。
+`main` 从 `0f3d0b91b9d2954cf4ca4008d4344659520236f3` 更新到
+`4b4b727afcd1faefc3de0f903b01bc1d49e85e7b`。入口预取价格目录，首次下载使用默认超时，
+价格返回后加载监控，保留条件刷新。未拆分目录详情接口。主分支上首页和模型广场 8 个测试文件
+91 项、改动文件 ESLint 和 vue-tsc 通过。未做浏览器实测或生产部署。
