@@ -20,6 +20,30 @@
 此前 2026-10-20 的版本、价格异常观测，以及排空延后、重试与成功记录仍作为历史事实保留。
 下文“未部署”“未切换”保留各阶段当时状态，本轮纳入的内容以上方当前生产及下节上线记录为准。
 
+## 官方 v0.2.29–30 整合（2026-12-19）
+
+- 来源为用户指定的 [Wei-Shaw/sub2api Releases](https://github.com/Wei-Shaw/sub2api/releases)。
+  以此前整合的 v0.2.28 `aa5d53fe81509314f371d53e3b3aa6495ac88b00` 为共同基准，
+  纳入 [v0.2.29](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.29) `b0d97176144fddc6e860a011bb43e10397650165` 至
+  [v0.2.30](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.30) `bbdd6de93857a7c3c1a678488f9a963ba4406896` 的应用增量。
+  v0.2.30 标签对象为 `6d6e2ec9b296e036c91f32bcac7a61157e543ec3`。
+- 合并前本地 main 为 `e14c1cf02b29972c340b5037815fedbfa00df9a2`。
+  在 `codex/official-v030` 以三方比较逐项适配，整合提交 `6bf2dae887df0661cb210314b3c974bb382a91e3`，
+  本地 main 合并提交 `09cd7ff70cda0613ab04a541dfe43944e6dd9995`。按用户确认仅本地合并，未推送、打标签、登记新候选或部署。
+- 按[产品选择](upstream-integration-policy.md)纳入 Astra 计价、能力目录、
+  5h 与 7d 重置卡独立触发、CC Switch、会话标识及提示词缓存、断流与缓存归属、限流和低余额修复。
+  中转忽略 default 降档默认关闭。Anthropic 非流式断线等待默认 1800 秒，OpenAI 补收保持 180 秒。
+  视频桥接按用户要求全局默认开，直连 OAuth 调用工具时上传整段 MP4，抽帧审核、按轮计费并排除插件采集。
+- 保留会员、补签、指定订阅、分组价格、账号池与故障切换、审核及插件。内置 Codex 0.177.3 经隔离回环
+  验证，沿用本地版本校验及请求压缩。保留 Go 1.27.5、现有依赖、CI、镜像和版本冻结方式。
+  未移入上游发布脚本、赞助材料及其文档，没有更改数据库迁移或校验值。
+- 后端 `go test -tags=unit ./...`、默认标签 handler / service / routes 编译、嵌入资源测试及服务端构建通过。
+  项目基线增量 golangci-lint 未报问题。
+  前端类型检查、ESLint、442 个文件 3745 项测试和生产构建通过，构建提示部分分块大于 500 kB。
+  PostgreSQL 临时库上会员、补签、指定订阅等 97 项专项通过。
+  首轮遇到测试夹具、翻译、模型音频能力、缓存 TTL 和客户端版本不一致，已修正并复验。
+  视频使用模拟上游，未实测真实 OpenAI 上传和扣费、CC Switch 桌面唤起、生产多实例路由或远程 CI。
+
 ## 本地会员、侧栏与每日福利（2026-12-19）
 
 按用户确认，从本仓库 `codex/key-subscription-funding` 的 `ae0f1b16a3e7dee8ec1d0e4115ae56d1e7f14006`
