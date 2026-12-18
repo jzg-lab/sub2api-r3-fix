@@ -1,0 +1,59 @@
+import { menuGroups, type MenuGroup, type MenuRule } from '@/api/membership'
+import type { PublicSettings } from '@/types'
+import { FeatureFlags, resolveFeatureFlag, type RegisteredFeatureFlag } from '@/utils/featureFlags'
+import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
+
+export interface UserMenuEntry {
+  path: string
+  label: string
+  group: MenuGroup
+  iconSvg?: string
+}
+
+// Both the sidebar and its editor use the site's enabled links, before applying display preferences.
+export function userMenu(settings: Partial<PublicSettings> | null, simple: boolean, t: (key: string) => string) {
+  const mode = resolveSiteBillingMode(settings)
+  const purchase = mode === 'recharge_only' ? 'nav.recharge' : mode === 'subscription_only' ? 'nav.subscribe' : 'nav.buySubscription'
+  const items: UserMenuEntry[] = []
+  function add(group: MenuGroup, path: string, key: string, advanced = false, flag?: RegisteredFeatureFlag) {
+    if ((advanced && simple) || (flag && !resolveFeatureFlag(settings, FeatureFlags[flag]))) return
+    items.push({ group, path, label: t(key) })
+  }
+  add('work', '/dashboard', 'nav.dashboard')
+  add('work', '/keys', 'nav.apiKeys')
+  add('work', '/usage', 'nav.usage', true)
+  add('work', '/available-channels', 'nav.availableChannels', true, 'availableChannels')
+  add('work', '/monitor', 'nav.channelStatus', false, 'channelMonitor')
+  add('tools', '/quality-test', 'qualityTest.title')
+  add('tools', '/settings/mcp', 'mcp.title', false, 'mcp')
+  add('billing', '/purchase', purchase, true, 'payment')
+  add('billing', '/subscriptions', 'nav.mySubscriptions', true, 'subscription')
+  add('billing', '/orders', 'nav.myOrders', true, 'payment')
+  add('benefits', '/vip', 'membership.title')
+  add('benefits', '/redeem', 'nav.redeem', true)
+  add('benefits', '/activities/checkin', 'dashboard.checkin.title')
+  add('benefits', '/affiliate', 'nav.affiliate', true, 'affiliate')
+  const custom = (settings?.custom_menu_items ?? []).filter(i => i.visibility === 'user').sort((a,b) => a.sort_order - b.sort_order)
+  for (const item of custom) {
+    items.push({ path: '/custom/' + item.id, label: item.label, iconSvg: item.icon_svg,
+      group: item.label.trim() === '兑换码购买' ? 'billing' : 'tools' })
+  }
+  return items
+}
+
+export function menuRules(entries: UserMenuEntry[], saved: MenuRule[] = []) {
+  const paths = new Set(entries.map(item => item.path))
+  const rules = saved.filter(r => paths.has(r.path))
+  for (const { path, group } of entries) {
+    if (!rules.some(r => r.path === path)) rules.push({ path, group, hidden: false })
+  }
+  return rules
+}
+
+export function groupMenu<T extends UserMenuEntry>(items: T[], saved?: MenuRule[]) {
+  const byPath = new Map(items.map(item => [item.path, item]))
+  const rules = menuRules(items, saved)
+  return menuGroups.map(group => ({
+    group, items: rules.filter(r => r.group === group && !r.hidden).map(r => byPath.get(r.path)!)
+  })).filter(section => section.items.length)
+}

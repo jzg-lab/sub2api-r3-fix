@@ -267,9 +267,10 @@ type ChannelMonitorV2MatrixRow struct {
 }
 
 type ChannelMonitorV2Matrix struct {
-	GroupBy  ChannelMonitorV2GroupBy     `json:"group_by"`
-	Coverage ChannelMonitorV2Coverage    `json:"coverage"`
-	Items    []ChannelMonitorV2MatrixRow `json:"items"`
+	RefreshIntervalSeconds int                         `json:"refresh_interval_seconds"`
+	GroupBy                ChannelMonitorV2GroupBy     `json:"group_by"`
+	Coverage               ChannelMonitorV2Coverage    `json:"coverage"`
+	Items                  []ChannelMonitorV2MatrixRow `json:"items"`
 }
 
 type ChannelMonitorV2ErrorRow struct {
@@ -568,10 +569,11 @@ func (s *ChannelMonitorV2Service) Matrix(ctx context.Context, filter ChannelMoni
 		}
 	}
 	matrix, err := s.repo.GetMatrix(ctx, filter, matrixConfig, groupBy, admin)
-	if err != nil {
+	if err != nil || matrix == nil {
 		return nil, err
 	}
-	if !admin && matrix != nil {
+	matrix.RefreshIntervalSeconds = cfg.RefreshIntervalSeconds
+	if !admin {
 		for i := range matrix.Items {
 			if hideTP {
 				matrix.Items[i].OutputTPS = nil

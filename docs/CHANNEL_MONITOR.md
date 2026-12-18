@@ -43,7 +43,7 @@
 
 ### 模型广场的输出 TPS
 
-模型广场复用 V2 `matrix` 的 `platform_group_model` 维度；按平台 + 分组 ID + 模型关联卡片。
+模型广场复用 V2 `matrix` 的 `platform_group_model` 维度，按平台、分组 ID 和模型关联卡片。矩阵返回 `refresh_interval_seconds`，供广场按监控配置刷新，旧接口缺失该字段时再读取快照。
 可选查询参数 `include_output_tps=true` 在 ≤24 小时窗口返回每行 `output_tps`（可缺省）。
 该指标对有效文本请求先扣除首字等待再计算输出速率，最后取逐请求平均值；没有首字时间、
 首字时间异常、无输出、图片/音视频及非普通文本请求不参与。查询复用监控分组权限与模型映射，

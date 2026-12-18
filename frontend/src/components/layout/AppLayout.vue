@@ -1,8 +1,5 @@
 <template>
-  <div class="console-page min-h-screen">
-    <!-- Background Decoration -->
-    <div class="pointer-events-none fixed inset-0 console-grid"></div>
-
+  <MemberSurface :console-layout="true" :collapsed="sidebarCollapsed">
     <!-- Sidebar -->
     <AppSidebar />
 
@@ -18,7 +15,7 @@
       <div :class="{ 'lg:pr-20': showActivities }">
         <aside v-if="showActivities" class="flex justify-end px-4 pt-2 lg:fixed lg:right-0 lg:top-24 lg:z-20 lg:p-0">
           <RouterLink to="/activities/checkin" active-class="!text-primary-700 dark:!text-primary-300"
-            class="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:text-primary-600 dark:border-dark-700 dark:bg-dark-800 lg:flex-col lg:rounded-r-none lg:py-4">
+            class="daily-link flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium shadow-sm hover:text-primary-600 dark:border-dark-700 dark:bg-dark-800 lg:flex-col lg:rounded-r-none lg:py-4">
             <Icon name="gift" size="md" />
             {{ t('dashboard.checkin.title') }}
           </RouterLink>
@@ -28,7 +25,7 @@
         </main>
       </div>
     </div>
-  </div>
+  </MemberSurface>
 </template>
 
 <script setup lang="ts">
@@ -43,6 +40,7 @@ import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
+import MemberSurface from './MemberSurface.vue'
 
 const { t } = useI18n()
 const route = useRoute()

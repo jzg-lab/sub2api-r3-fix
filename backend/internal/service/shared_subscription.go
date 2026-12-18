@@ -41,13 +41,29 @@ func canBindAPIKeyGroup(ctx context.Context, repo UserSubscriptionRepository, us
 	if err != nil {
 		return false, err
 	}
-	return activeSubscriptionGroups(subs, user.ID, time.Now())[group.ID], nil
+	now := time.Now()
+	for i := range subs {
+		if subs[i].activeForUser(user.ID, now) && subs[i].grantsGroup(group.ID) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *UserSubscription) activeForUser(userID int64, now time.Time) bool {
+	return s.UserID == userID && s.Status == SubscriptionStatusActive && s.DeletedAt == nil &&
+		!s.StartsAt.After(now) && s.ExpiresAt.After(now)
+}
+
+func (s *UserSubscription) grantsGroup(id int64) bool {
+	return s.GroupID == id || (s.LegacyRouteGroupID != nil && *s.LegacyRouteGroupID == id)
 }
 
 func activeSubscriptionGroups(subs []UserSubscription, userID int64, now time.Time) map[int64]bool {
 	groups := make(map[int64]bool)
-	for _, sub := range subs {
-		if sub.UserID == userID && sub.Status == SubscriptionStatusActive && sub.DeletedAt == nil && !sub.StartsAt.After(now) && sub.ExpiresAt.After(now) {
+	for i := range subs {
+		sub := &subs[i]
+		if sub.activeForUser(userID, now) {
 			groups[sub.GroupID] = true
 			if sub.LegacyRouteGroupID != nil {
 				groups[*sub.LegacyRouteGroupID] = true
@@ -96,18 +112,19 @@ func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, key
 		return nil, ErrBillingServiceUnavailable.WithCause(err)
 	}
 	now := s.now()
-	legacyAccess := false
-	active := make([]UserSubscription, 0, len(subs))
-	for _, sub := range subs {
-		if sub.UserID == user.ID && sub.Status == SubscriptionStatusActive && sub.DeletedAt == nil &&
-			!sub.StartsAt.After(now) && sub.ExpiresAt.After(now) {
-			if key.BillingSubscriptionID == nil || *key.BillingSubscriptionID == sub.ID {
-				active = append(active, sub)
-			}
-			legacyAccess = legacyAccess || (requestGroup != nil && (sub.GroupID == requestGroup.ID || (sub.LegacyRouteGroupID != nil && *sub.LegacyRouteGroupID == requestGroup.ID)))
+	// Compact the fresh repository result in place. Any active subscription can grant route access.
+	active := subs[:0]
+	for i := range subs {
+		sub := &subs[i]
+		if !sub.activeForUser(user.ID, now) {
+			continue
+		}
+		canAccessGroup = canAccessGroup || sub.grantsGroup(requestGroup.ID)
+		if useSubscription && (key.BillingSubscriptionID == nil || *key.BillingSubscriptionID == sub.ID) {
+			active = append(active, *sub)
 		}
 	}
-	if !canAccessGroup && !legacyAccess {
+	if !canAccessGroup {
 		return nil, ErrGroupNotAllowed
 	}
 	if !useSubscription {
@@ -116,12 +133,14 @@ func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, key
 	if len(active) == 0 {
 		return nil, ErrSubscriptionNotFound
 	}
-	sort.Slice(active, func(i, j int) bool {
-		if active[i].ExpiresAt.Equal(active[j].ExpiresAt) {
-			return active[i].ID < active[j].ID
-		}
-		return active[i].ExpiresAt.Before(active[j].ExpiresAt)
-	})
+	if len(active) > 1 {
+		sort.Slice(active, func(i, j int) bool {
+			if active[i].ExpiresAt.Equal(active[j].ExpiresAt) {
+				return active[i].ID < active[j].ID
+			}
+			return active[i].ExpiresAt.Before(active[j].ExpiresAt)
+		})
+	}
 	var exhausted error
 	var firstExhausted *UserSubscription
 	for i := range active {

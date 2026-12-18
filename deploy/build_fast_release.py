@@ -43,6 +43,11 @@ REVIEWED_MIGRATIONS = {
     "289_billing_source_auth_cache_invalidation.sql": "fe3d566f3dfe4b337281da697abec333e33828f61309c32d6c84f685426b1d4b",
     "290_api_key_selected_subscription.sql": "c759b32cfec191908acb5ba27d4407a305e71e943fdb96a61a58bb9042f3314d",
     "291_ollama_cloud_channel_monitor_provider.sql": "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c",
+    "292_membership.sql": "d93ad8bb17d23e009b9314008e60a914bf387171145cc0678f0666c94ce644b6",
+    "293_membership_black_gold.sql": "1a1dd33123778f0ca0974b8a98ceadbc8a2f4cb7d3776adba86eace3a0768df1",
+    "294_checkin_makeup.sql": "e6390c9470aca76fc2898616ded114e31973531f9f3f9de3e4806f87c8672272",
+    "295_daily_mystery_box_cap.sql": "80d55f3c2c2dacc33b20e8e29cd77e185301434c2125833103c702dffe012ebf",
+    "296_membership_paid_bonus.sql": "6032492138f87af342d94428a117c8c7fb812be944853c4a9787258070693a89",
 }
 REVIEWED_RUNNER_FILES = {
     "backend/internal/repository/migrations_runner.go": "3d9dcfc98b5feecc6d78ba9f6f07162250f0cd37dd2f30280709bed5d8e90754",

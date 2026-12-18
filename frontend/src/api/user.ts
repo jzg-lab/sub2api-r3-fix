@@ -215,6 +215,16 @@ export const userAPI = {
 export default userAPI
 
 export interface DailyCheckin {
+  today?: string
+  makeup_days?: string[]
+  makeup?: {
+    day: string
+    reward: number
+    week_streak: number
+    milestones: NonNullable<DailyCheckin['milestones']>
+  }
+  today_tokens?: number
+  token_target?: number
   milestones?: { days: number; reward: number; progress: number; credited: boolean }[]
   eligible: boolean
   permanent: boolean
@@ -235,6 +245,11 @@ export async function getDailyCheckin(): Promise<DailyCheckin> {
 
 export async function claimDailyCheckin(): Promise<DailyCheckin> {
   const { data } = await apiClient.post<DailyCheckin>('/user/checkin')
+  return data
+}
+
+export async function claimMakeupCheckin(day: string, today: string): Promise<DailyCheckin> {
+  const { data } = await apiClient.post<DailyCheckin>('/user/checkin/makeup', { day, today })
   return data
 }
 

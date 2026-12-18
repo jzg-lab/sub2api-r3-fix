@@ -39,13 +39,46 @@
           </template>
           <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
           <button v-if="error" type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('common.refresh') }}</button>
-          <button v-else type="button" class="btn btn-primary w-full sm:w-auto sm:min-w-44" :disabled="busy || !state?.eligible || state.checked_in" @click="claim">
+          <button v-else type="button" class="btn btn-primary w-full sm:w-auto sm:min-w-44" :disabled="busy || !state?.eligible || state.checked_in" @click="claim()">
             <Icon name="gift" size="sm" />{{ t(state?.checked_in ? 'dashboard.checkin.done' : 'dashboard.checkin.claim') }}
           </button>
         </div>
       </section>
       <CheckinCalendar v-if="state" :state="state" />
       </div>
+      <section v-if="state?.token_target && state.today" class="card space-y-4 p-4 sm:p-6" aria-labelledby="makeup-title">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="makeup-title" class="flex items-center gap-2 text-lg font-semibold"><Icon name="calendar" size="md" />{{ t('dashboard.checkin.makeup') }}</h2>
+          <button type="button" class="flex items-center gap-1 text-sm text-primary-700 dark:text-primary-300" :disabled="busy" @click="load">
+            <Icon name="refresh" size="sm" />{{ t('common.refresh') }}
+          </button>
+        </div>
+        <div class="grid items-center gap-4 md:grid-cols-2 md:gap-8">
+          <div class="space-y-2 text-sm">
+            <strong class="tabular-nums">{{ t('dashboard.checkin.tokenProgress', { count: (state.today_tokens || 0).toLocaleString(locale) }) }}</strong>
+            <progress class="milestone-progress" :aria-label="t('dashboard.checkin.tokenRule')" :value="state.today_tokens || 0" :max="state.token_target" />
+            <p class="leading-6 text-gray-600 dark:text-gray-300">{{ t('dashboard.checkin.tokenRule') }}</p>
+          </div>
+          <div class="min-w-0 space-y-3">
+            <div class="grid grid-cols-7 gap-1 sm:gap-2" role="group" :aria-label="t('dashboard.checkin.makeup')">
+              <button v-for="day in recentDays" :key="day" type="button" class="makeup-day" :aria-label="day" :aria-pressed="selected === day"
+                :disabled="busy || !!error || !ready || !state.makeup_days?.includes(day)" @click="selected = day">
+                <span>{{ day === state.today ? t('dashboard.checkin.today') : day.slice(5).replace('-', '/') }}</span>
+                <Icon v-if="!state.makeup_days?.includes(day)" name="check" size="sm" />
+                <span v-else>{{ t(ready ? 'dashboard.checkin.available' : 'dashboard.checkin.missed') }}</span>
+              </button>
+            </div>
+            <p v-if="state.makeup" class="text-sm font-semibold text-emerald-700 dark:text-emerald-300" role="status">{{ t('dashboard.checkin.madeUp', { date: state.makeup.day, amount: money(state.makeup.reward) }) }}</p>
+            <p v-else-if="!state.makeup_days?.length" class="text-sm">{{ t('dashboard.checkin.complete') }}</p>
+            <div v-else class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ t(!ready ? 'dashboard.checkin.locked' : selected === state.today && state.eligible ? 'dashboard.checkin.normalFirst' : 'dashboard.checkin.choose') }}</p>
+              <button type="button" class="btn btn-primary" :disabled="busy || !!error || !ready || !selected" @click="claim(selected)">
+                {{ t('dashboard.checkin.confirmMakeup', { date: selected.slice(5).replace('-', '/') }) }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
       <DailyGiftBoxes />
       <section v-if="state?.milestones?.length" class="card p-4 sm:p-6" aria-labelledby="streak-rewards-title">
         <h2 id="streak-rewards-title" class="text-lg font-semibold">{{ t('dashboard.checkin.longRewards') }}</h2>
@@ -66,9 +99,9 @@
         <div aria-hidden="true" class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-700">
           <Icon name="sparkles" size="xl" />
         </div>
-        <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('dashboard.checkin.deposited') }}</p>
+        <p class="text-sm text-gray-600 dark:text-gray-300">{{ celebration.day ? t('dashboard.checkin.makeupSuccess', { date: celebration.day }) : t('dashboard.checkin.deposited') }}</p>
         <p class="text-5xl font-bold tracking-tight text-primary-600 dark:text-primary-300">+{{ money(celebration.reward) }}</p>
-        <p v-if="celebration.streak % 7 === 0" class="text-sm font-medium">{{ t('dashboard.checkin.milestone', { days: celebration.streak, bonus: money(celebration.week_bonus) }) }}</p>
+        <p v-if="celebration.weekStreak" class="text-sm font-medium">{{ t('dashboard.checkin.milestone', { days: celebration.weekStreak, bonus: money(celebration.weekBonus) }) }}</p>
         <p v-for="tier in celebration.milestones?.filter(item => item.credited)" :key="tier.days" class="text-sm font-semibold">
           {{ t('dashboard.checkin.longCredited', { days: tier.days, amount: money(tier.reward) }) }}
         </p>
@@ -87,13 +120,25 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { claimDailyCheckin, getDailyCheckin, type DailyCheckin } from '@/api/user'
+import { claimDailyCheckin, claimMakeupCheckin, getDailyCheckin, type DailyCheckin } from '@/api/user'
 
 const auth = useAuthStore()
-const celebration = ref<DailyCheckin>()
-function celebrate(result: DailyCheckin) {
-  if (!mounted || !result.checked_in) return
-  celebration.value = result
+const selected = ref('')
+const recentDays = computed(() => {
+  if (!state.value?.today) return []
+  const today = Date.parse(state.value.today + 'T00:00:00Z')
+  return Array.from({ length: 7 }, (_, i) => new Date(today - (6 - i) * 86400000).toISOString().slice(0, 10))
+})
+const ready = computed(() => !!state.value?.today && !!state.value.token_target && !state.value.makeup &&
+  (state.value.today_tokens ?? 0) >= state.value.token_target)
+const celebration = ref<{ day: string; reward: number; weekStreak: number; weekBonus: number; milestones: DailyCheckin['milestones'] }>()
+function celebrate(result: DailyCheckin, day: string) {
+  if (!mounted || (day ? result.makeup?.day !== day : !result.checked_in)) return
+  const credit = day ? result.makeup : undefined
+  celebration.value = {
+    day, reward: credit?.reward ?? result.reward, milestones: credit?.milestones ?? result.milestones,
+    weekStreak: credit?.week_streak ?? (result.streak % 7 === 0 ? result.streak : 0), weekBonus: result.week_bonus
+  }
   void auth.refreshUser().catch(() => {})
 }
 const { t, locale } = useI18n()
@@ -102,7 +147,7 @@ const busy = ref(false)
 const error = ref('')
 let timer: ReturnType<typeof setTimeout>
 let mounted = false
-let claimUnconfirmed = false
+let unconfirmed: { day: string; today?: string } | undefined
 const money = (value: number) => '$' + value.toFixed(2)
 const eligibility = computed(() => {
   if (state.value?.permanent) return t('dashboard.checkin.permanent')
@@ -119,6 +164,7 @@ const stamped = computed(() => {
 })
 
 function update(value: DailyCheckin) {
+  if (value.today !== state.value?.today || value.makeup || !value.makeup_days?.includes(selected.value)) selected.value = ''
   state.value = value
   clearTimeout(timer)
   if (!mounted) return
@@ -134,8 +180,8 @@ async function load() {
   try {
     const result = await getDailyCheckin()
     update(result)
-    if (claimUnconfirmed) celebrate(result)
-    claimUnconfirmed = false
+    if (unconfirmed && result.today === unconfirmed.today) celebrate(result, unconfirmed.day)
+    unconfirmed = undefined
   } catch {
     error.value = t('dashboard.checkin.loadError')
   } finally {
@@ -143,15 +189,18 @@ async function load() {
   }
 }
 
-async function claim() {
-  if (busy.value || !state.value?.eligible || state.value.checked_in) return
+async function claim(day = '') {
+  const current = state.value
+  if (busy.value || error.value || !current) return
+  if (day && (!ready.value || !current.makeup_days?.includes(day))) return
+  if (!day && (!current.eligible || current.checked_in)) return
   busy.value = true
   try {
-    const result = await claimDailyCheckin()
+    const result = day ? await claimMakeupCheckin(day, current.today ?? '') : await claimDailyCheckin()
     update(result)
-    celebrate(result)
+    celebrate(result, day)
   } catch {
-    claimUnconfirmed = true
+    unconfirmed = { day, today: current.today }
     error.value = t('dashboard.checkin.claimError')
   } finally {
     busy.value = false
@@ -175,6 +224,13 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.makeup-day {
+  @apply flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-gray-200 py-2 text-xs font-medium tabular-nums dark:border-dark-600;
+}
+.makeup-day:disabled { @apply text-gray-500 dark:text-gray-400; }
+.makeup-day:enabled { @apply cursor-pointer border-primary-200 bg-primary-50 text-primary-700 dark:border-primary-800 dark:bg-primary-950 dark:text-primary-200; }
+.makeup-day[aria-pressed=true] { @apply border-primary-700 bg-primary-700 text-white; }
+@media (max-width: 420px) { .makeup-day { font-size: 10px; } }
 .milestone-progress { display: block; width: 100%; height: .375rem; border: 0; border-radius: 1rem; overflow: hidden; background: #e4e7ea; color: #447c82; }
 .milestone-progress::-webkit-progress-bar { background: #e4e7ea; }
 .milestone-progress::-webkit-progress-value { background: #447c82; }

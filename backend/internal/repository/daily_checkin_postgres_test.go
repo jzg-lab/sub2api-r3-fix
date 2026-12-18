@@ -26,6 +26,7 @@ func TestDailyCheckinPostgres(t *testing.T) {
 	exec(`ALTER TABLE users ADD COLUMN balance numeric DEFAULT 0, ADD COLUMN total_recharged numeric DEFAULT 0,
 	    ADD COLUMN updated_at timestamptz, ADD COLUMN deleted_at timestamptz;
 		INSERT INTO users(id) VALUES(1),(2),(3),(4),(5);
+		CREATE TABLE usage_logs(user_id bigint,created_at timestamptz,input_tokens int,output_tokens int,cache_creation_tokens int,cache_read_tokens int);
 		CREATE TABLE redeem_codes(code text, used_by bigint, used_at timestamptz, type text, value numeric, validity_days int, group_id bigint);
 		CREATE TABLE payment_orders(user_id bigint, recharge_code text, paid_at timestamptz, completed_at timestamptz,
 		    order_type text, status text, amount numeric, pay_amount numeric, bonus_amount numeric, refund_amount numeric);
@@ -39,6 +40,9 @@ func TestDailyCheckinPostgres(t *testing.T) {
 	milestoneMigration, err := migrations.FS.ReadFile("281_checkin_milestones.sql")
 	require.NoError(t, err)
 	exec(string(milestoneMigration))
+	makeupMigration, err := migrations.FS.ReadFile("294_checkin_makeup.sql")
+	require.NoError(t, err)
+	exec(string(makeupMigration))
 	giftMigration, err := migrations.FS.ReadFile("282_daily_gift_boxes.sql")
 	require.NoError(t, err)
 	exec(string(giftMigration))
@@ -48,6 +52,13 @@ func TestDailyCheckinPostgres(t *testing.T) {
 	tiers, err := migrations.FS.ReadFile("285_daily_surprise_tiers.sql")
 	require.NoError(t, err)
 	exec(string(tiers))
+	exec("INSERT INTO user_daily_mystery_boxes VALUES(1,'2020-01-01',600000,6000,'daily')")
+	capMigration, err := migrations.FS.ReadFile("295_daily_mystery_box_cap.sql")
+	require.NoError(t, err)
+	exec(string(capMigration))
+	var historical float64
+	require.NoError(t, db.QueryRow("SELECT reward FROM user_daily_mystery_boxes WHERE day='2020-01-01'").Scan(&historical))
+	require.Equal(t, 6000.0, historical)
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	s := service.NewRedeemService(nil, nil, nil, nil, nil, client, nil, nil)
 	state := func(uid int64) *service.DailyCheckin {
@@ -58,6 +69,102 @@ func TestDailyCheckinPostgres(t *testing.T) {
 	}
 	require.False(t, state(1).Eligible)
 	require.False(t, state(2).Eligible)
+	t.Run("make up today without recharge and enforce the Beijing usage threshold", func(t *testing.T) {
+		exec(`INSERT INTO users(id) VALUES(7);
+			INSERT INTO usage_logs VALUES
+			 (7,(now() AT TIME ZONE 'Asia/Shanghai')::date AT TIME ZONE 'Asia/Shanghai', 20000000,20000000,10000000,49999999),
+			 (7,now()-interval '24 hours',500,0,0,0),(7,now()+interval '24 hours',500,0,0,0),(2,now(),500,0,0,0)`)
+		require.Equal(t, int64(99999999), state(7).TodayTokens)
+		_, below := s.ClaimMakeupCheckin(ctx, 7, state(7).Today, state(7).Today)
+		require.Error(t, below)
+		_, err := s.ClaimDailyCheckin(ctx, 7)
+		require.Error(t, err)
+		exec("INSERT INTO usage_logs VALUES(7,now(),0,0,0,1)")
+		today := state(7).Today
+		require.False(t, state(7).Eligible)
+		require.Len(t, state(7).MakeupDays, 7)
+		claim, err := s.ClaimMakeupCheckin(ctx, 7, today, today)
+		require.NoError(t, err)
+		require.False(t, claim.Permanent)
+		require.True(t, claim.CheckedIn)
+		require.Equal(t, claim.Reward, claim.Makeup.Reward)
+		require.Equal(t, state(7), claim)
+		require.Len(t, claim.MakeupDays, 6)
+		retry, err := s.ClaimDailyCheckin(ctx, 7)
+		require.NoError(t, err)
+		require.Equal(t, claim.Reward, retry.Reward)
+	})
+	t.Run("repair an interrupted streak after today's normal claim", func(t *testing.T) {
+		exec(`INSERT INTO users(id) VALUES(10),(11);
+        INSERT INTO user_checkin_eligibility(user_id,recharge,permanent) VALUES (10,1000,true);
+        INSERT INTO usage_logs VALUES (10,now(),200000000,0,0,0),(11,now(),100000000,0,0,0);
+        INSERT INTO user_daily_checkins(user_id,day,streak,reward)
+        SELECT 10,(now() AT TIME ZONE 'Asia/Shanghai')::date-n,CASE WHEN n=7 THEN 25 ELSE 6-n END,0.2
+        FROM unnest(ARRAY[7,5,4,3,2,1]) n`)
+		normal, err := s.ClaimDailyCheckin(ctx, 10)
+		require.NoError(t, err)
+		require.Equal(t, 6, normal.Streak)
+		today := normal.Today
+		day := func(offset int) string { return normal.NextDay.AddDate(0, 0, offset-1).Format(time.DateOnly) }
+		require.Equal(t, []string{day(-6)}, normal.MakeupDays)
+		for _, invalid := range []int{-7, -5, 0, 1} {
+			_, err = s.ClaimMakeupCheckin(ctx, 10, day(invalid), today)
+			require.Error(t, err)
+		}
+		_, err = s.ClaimMakeupCheckin(ctx, 10, day(-6), day(-1))
+		require.Error(t, err)
+		exec("ALTER TABLE users ADD CONSTRAINT fail_makeup CHECK (id<>10 OR balance<1)")
+		_, err = s.ClaimMakeupCheckin(ctx, 10, day(-6), today)
+		require.Error(t, err)
+		require.Nil(t, state(10).Makeup)
+		require.Equal(t, 6, state(10).Streak)
+		exec("ALTER TABLE users DROP CONSTRAINT fail_makeup")
+		fixed, err := s.ClaimMakeupCheckin(ctx, 10, day(-6), today)
+		require.NoError(t, err)
+		require.Equal(t, 32, fixed.Streak)
+		require.Empty(t, fixed.MakeupDays)
+		require.Equal(t, normal.Reward, fixed.Reward)
+		require.InDelta(t, 55.30, fixed.Makeup.Reward, 0.2001)
+		require.Equal(t, 28, fixed.Makeup.WeekStreak)
+		require.True(t, fixed.Makeup.Milestones[0].Credited)
+		again, err := s.ClaimMakeupCheckin(ctx, 10, day(-6), today)
+		require.NoError(t, err)
+		require.Equal(t, fixed, again)
+		var balance float64
+		require.NoError(t, db.QueryRow("SELECT balance FROM users WHERE id=10").Scan(&balance))
+		require.InDelta(t, normal.Reward+fixed.Makeup.Reward, balance, 0.00001)
+		var wg sync.WaitGroup
+		var attempts [7]error
+		for i := range attempts {
+			wg.Go(func() { _, attempts[i] = s.ClaimMakeupCheckin(ctx, 11, day(-i), today) })
+		}
+		wg.Wait()
+		successes := 0
+		for _, e := range attempts {
+			if e == nil {
+				successes++
+			}
+		}
+		require.Equal(t, 1, successes)
+		require.Len(t, state(11).MakeupDays, 6)
+		require.NoError(t, db.QueryRow("SELECT balance FROM users WHERE id=11").Scan(&balance))
+		require.Equal(t, state(11).Makeup.Reward, balance)
+	})
+	t.Run("repair stops at the next gap and does not change today", func(t *testing.T) {
+		exec(`INSERT INTO users(id) VALUES(12);
+        INSERT INTO usage_logs VALUES (12,now(),100000000,0,0,0);
+        INSERT INTO user_daily_checkins(user_id,day,streak,reward)
+        SELECT 12,(now() AT TIME ZONE 'Asia/Shanghai')::date-n,CASE WHEN n=5 THEN 6 ELSE 1 END,0.25
+        FROM unnest(ARRAY[5,3,0]) n`)
+		before := state(12)
+		day := before.NextDay.AddDate(0, 0, -5).Format(time.DateOnly)
+		fixed, err := s.ClaimMakeupCheckin(ctx, 12, day, before.Today)
+		require.NoError(t, err)
+		require.Equal(t, 7, fixed.Makeup.WeekStreak)
+		require.Equal(t, 1, fixed.Streak)
+		require.Equal(t, before.Reward, fixed.Reward)
+		require.Equal(t, state(12), fixed)
+	})
 	_, err = s.ClaimDailyCheckin(ctx, 2)
 	require.Error(t, err)
 	require.True(t, state(3).Eligible)
@@ -236,6 +343,14 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		exec(`INSERT INTO user_daily_box_claims VALUES(4,$1,1,11),(4,$1,2,13)`, today.Day)
 		require.Equal(t, 0.24, *boxes(4).Reward)
 		require.False(t, boxes(4).Available)
+		exec("INSERT INTO users(id) VALUES(8); INSERT INTO redeem_codes VALUES ('big',8,now(),'balance',600000,0,NULL)")
+		for range 2 {
+			capped, err := s.OpenDailyGiftBox(ctx, 8, today.Day)
+			require.NoError(t, err)
+			require.Equal(t, 5000.0, *capped.Reward)
+		}
+		require.NoError(t, db.QueryRow("SELECT balance FROM users WHERE id=8").Scan(&balance))
+		require.Equal(t, 5000.0, balance)
 	})
 
 }

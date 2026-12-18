@@ -1,6 +1,7 @@
 export default {
   dashboard: {
     boxes: {
+      cap: "已达到今日盲盒奖励上限 $5,000。",
       title: "今日惊喜",
       ready: "给你留了一份惊喜。",
       locked: "今天充值或兑换后，就能来拆一份惊喜。",
@@ -17,6 +18,14 @@ export default {
       openError: "请刷新核对盲盒领取结果。",
     },
     checkin: {
+      normalFirst: '今天可正常签到。补签今天将消耗本次机会。',
+      tokenRule: '北京时间当日总用量满 1 亿 Token（含缓存读写），可补签今天或前 6 天中的一天。补签每天限 1 次，零点重置。正常签到不占次数。',
+      tokenProgress: '今日用量 {count} / 100,000,000 Token',
+      makeup: '近七天补签', today: '今天', available: '可补', missed: '未签',
+      locked: '用量达标后可选日期', choose: '任选一天，确认后不能更改',
+      complete: '近七天已全部签到', confirmMakeup: '确认补签 {date}',
+      madeUp: '已补签 {date}，到账 {amount}。今日补签次数已用完。',
+      makeupSuccess: '{date} 补签成功，奖励已存入余额',
       longCredited: '连签 {days} 天，本次含 {amount} 长期奖励。',
       longRewards: '坚持的小奖励',
       everyDays: '每连续 {days} 天',
@@ -39,7 +48,7 @@ export default {
       rules: '每天领 {min}–{max} 站内余额，连续每满 7 天额外领 {bonus}。北京时间零点刷新。',
       permanent: '累计充值已满 $1,000，永久可签',
       expires: '签到资格有效至 {date}',
-      requirement: '近 30 天兑卡或在线付费可签，累计充值满 $1,000 永久可签',
+      requirement: '近 30 天兑卡或在线付费可签，签到累计充值满 $1,000 永久可签（不含管理员加款）。',
       streak: '已连续签到 {days} 天',
       credited: '今天已到账 {amount} 站内余额',
       done: '今日已签',

@@ -1,6 +1,7 @@
 export default {
   dashboard: {
     boxes: {
+      cap: "You reached the $5,000 daily mystery box limit.",
       title: "Today’s surprise",
       ready: "There’s a surprise waiting for you.",
       locked: "Recharge or redeem a balance card today to unlock your surprise.",
@@ -17,6 +18,14 @@ export default {
       openError: "Refresh to check your mystery box.",
     },
     checkin: {
+      normalFirst: 'Normal check-in is available today. Choosing today will use your make-up.',
+      tokenRule: 'Reach 100 million tokens today, including cache reads and writes, to fill in today or one of the previous six days. One make-up per Beijing day, separate from normal check-in.',
+      tokenProgress: 'Today {count} / 100,000,000 tokens',
+      makeup: 'Make up a check-in', today: 'Today', available: 'Open', missed: 'Missed',
+      locked: 'Reach the usage target to pick a date', choose: 'Pick one day. Your choice is final.',
+      complete: 'All seven days checked in', confirmMakeup: 'Confirm {date}',
+      madeUp: 'Checked in for {date} and earned {amount}. Today’s make-up is used.',
+      makeupSuccess: 'Reward for {date} added to your balance',
       longCredited: 'Includes a {amount} bonus for your {days}-day streak.',
       longRewards: 'Rewards for keeping a streak',
       everyDays: 'Every {days} days',
@@ -39,7 +48,7 @@ export default {
       rules: 'Claim {min}–{max} in site credit each day, plus {bonus} every 7 consecutive days. Resets at midnight Beijing time.',
       permanent: 'Lifetime access unlocked with $1,000 in recharges',
       expires: 'Eligible until {date}',
-      requirement: 'Redeem a card or pay online within 30 days, or reach $1,000 in lifetime recharges.',
+      requirement: 'Redeem a card or pay online within 30 days, or reach $1,000 in lifetime qualifying recharges excluding admin credits.',
       streak: '{days}-day streak',
       credited: 'Credited {amount} to your balance today',
       done: 'Claimed today',

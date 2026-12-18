@@ -57,7 +57,7 @@ const cells = computed(() => {
   })
 })
 const total = computed(() => (records.value ?? []).reduce((sum, row) => sum + row.reward, 0))
-watch([month, () => props.state.checked_in, retry], async ([selected], _, onCleanup) => {
+watch([month, () => props.state.checked_in, () => props.state.makeup?.day, retry], async ([selected], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   failed.value = false
