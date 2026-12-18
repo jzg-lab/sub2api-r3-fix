@@ -107,9 +107,8 @@ export default modelPlazaAPI
 export async function refreshModelPlaza(etag?: string, signal?: AbortSignal) {
   const response = await apiClient.get<ModelPlazaResponse>('/model-plaza', {
     signal,
-    // 3s poll + <2s request budget keeps normal foreground updates within 5s.
-    timeout: 1800,
-    headers: etag ? { 'If-None-Match': etag } : undefined,
+    // Full downloads need the client default. Only bound conditional polls to 1.8s.
+    ...(etag ? { timeout: 1800, headers: { 'If-None-Match': etag } } : {}),
     validateStatus: status => status === 200 || status === 304
   })
   return { data: response.status === 304 ? null : response.data, etag: response.headers.etag as string | undefined }

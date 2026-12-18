@@ -18,6 +18,7 @@ import { useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelPlazaContent from '@/components/modelPlaza/ModelPlazaContent.vue'
+import { takePlazaPrefetch } from '@/composables/useModelPlazaPrefetch'
 import { refreshModelPlaza, type ModelPlazaResponse } from '@/api/modelPlaza'
 import { getMatrix, getSnapshot, type MonitorMatrixResponse } from '@/api/channelMonitorV2'
 import { useAppStore } from '@/stores/app'
@@ -47,9 +48,25 @@ async function refresh() {
   const request = new AbortController()
   controller = request
   try {
+    const warm = !data.value && takePlazaPrefetch(auth.user?.id, locale.value, request.signal)
+    if (warm) {
+      const cached = await warm
+      if (request.signal.aborted) return
+      if (cached?.catalog.data) {
+        data.value = cached.catalog.data
+        etag = cached.catalog.etag
+        updatedAt.value = cached.receivedAt
+        loadFailed.value = false
+        void refreshMonitor()
+        if (Date.now() - cached.receivedAt.getTime() < 3000) return
+      }
+    }
     const next = await refreshModelPlaza(etag, request.signal)
     if (request.signal.aborted) return
-    if (next.data) data.value = next.data
+    if (next.data) {
+      data.value = next.data
+      void refreshMonitor()
+    }
     etag = next.etag
     updatedAt.value = new Date()
     loadFailed.value = false
@@ -72,7 +89,7 @@ async function refresh() {
 }
 
 async function refreshMonitor() {
-  if (disposed || document.hidden || monitorController || Date.now() < monitorDue) return
+  if (!data.value || disposed || document.hidden || monitorController || Date.now() < monitorDue) return
   if (!auth.isAuthenticated || appStore.cachedPublicSettings?.channel_monitor_enabled === false) {
     monitor.value = null
     monitorUnavailable.value = true

@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import ModelPlazaView from '../ModelPlazaView.vue'
 import ModelPlazaContent from '@/components/modelPlaza/ModelPlazaContent.vue'
+import { prefetchPlaza } from '@/composables/useModelPlazaPrefetch'
 import { refreshModelPlaza } from '@/api/modelPlaza'
 import { apiClient } from '@/api/client'
 import { plazaFixture } from '@/components/modelPlaza/__tests__/plazaFixture'
@@ -28,6 +29,56 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 const create = () => mount(ModelPlazaView, { global: { stubs: { PlazaNavBar: true, ModelPlazaContent: true } } })
 describe('live model prices', () => {
+  it('shares an in-flight catalog and waits for prices before loading monitoring', async () => {
+    state.auth = reactive({ isAuthenticated: true, user: { id: 1 } })
+    state.monitorEnabled = true
+    const get = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('offline'))
+    let finish!: (value: Awaited<ReturnType<typeof refreshModelPlaza>>) => void
+    api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    prefetchPlaza(1, 'zh')
+    prefetchPlaza(1, 'zh')
+    const wrapper = create()
+    await flushPromises()
+    expect(get).not.toHaveBeenCalled()
+    finish({ data: plazaFixture(), etag: 'warm' })
+    await flushPromises()
+    expect(api).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(ModelPlazaContent).props('response')).not.toBeNull()
+    expect(get).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+  it('shows prefetched prices during revalidation and clears them on denial', async () => {
+    prefetchPlaza(undefined, 'zh')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(4000)
+    api.mockRejectedValueOnce({ status: 403 })
+    const wrapper = create()
+    await flushPromises()
+    expect(api).toHaveBeenLastCalledWith('version-1', expect.any(AbortSignal))
+    expect(wrapper.findComponent(ModelPlazaContent).props('response')).toBeNull()
+    wrapper.unmount()
+  })
+  it.each([
+    [1, 'zh', 0], [undefined, 'en', 0], [undefined, 'zh', 31000]
+  ] as const)('discards a mismatched or expired prefetch (%s, %s, %s)', async (id, lang, delay) => {
+    prefetchPlaza(id, lang)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(delay)
+    const wrapper = create()
+    await flushPromises()
+    expect(api).toHaveBeenCalledTimes(2)
+    expect(api).toHaveBeenLastCalledWith(undefined, expect.any(AbortSignal))
+    wrapper.unmount()
+  })
+  it('falls back to a normal load if the shared download fails', async () => {
+    api.mockRejectedValueOnce(new Error('offline'))
+    prefetchPlaza(undefined, 'zh')
+    const wrapper = create()
+    await flushPromises()
+    expect(api).toHaveBeenCalledTimes(2)
+    expect(wrapper.findComponent(ModelPlazaContent).props('response')).not.toBeNull()
+    wrapper.unmount()
+  })
   it('loads exact model statistics for signed-in plaza viewers', async () => {
     state.monitorEnabled = true
     state.auth = reactive({ isAuthenticated: true, user: { id: 1 } })
