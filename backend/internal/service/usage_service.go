@@ -56,10 +56,11 @@ type UsageStats struct {
 
 // UsageService 使用统计服务
 type UsageService struct {
-	usageRepo            UsageLogRepository
-	userRepo             UserRepository
-	entClient            *dbent.Client
-	authCacheInvalidator APIKeyAuthCacheInvalidator
+	dailyBoard, weeklyBoard tokenBoardCache
+	usageRepo               UsageLogRepository
+	userRepo                UserRepository
+	entClient               *dbent.Client
+	authCacheInvalidator    APIKeyAuthCacheInvalidator
 }
 
 // NewUsageService 创建使用统计服务实例

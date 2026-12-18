@@ -1,3 +1,4 @@
+import { nativeTools } from './nativeTools'
 import { menuGroups, type MenuGroup, type MenuRule } from '@/api/membership'
 import type { PublicSettings } from '@/types'
 import { FeatureFlags, resolveFeatureFlag, type RegisteredFeatureFlag } from '@/utils/featureFlags'
@@ -26,6 +27,8 @@ export function userMenu(settings: Partial<PublicSettings> | null, simple: boole
   add('work', '/monitor', 'nav.channelStatus', false, 'channelMonitor')
   add('tools', '/quality-test', 'qualityTest.title')
   add('tools', '/settings/mcp', 'mcp.title', false, 'mcp')
+  for (const tool of nativeTools) add('tools', tool.path, tool.titleKey)
+  add('tools', '/connect', 'guide.title')
   add('billing', '/purchase', purchase, true, 'payment')
   add('billing', '/subscriptions', 'nav.mySubscriptions', true, 'subscription')
   add('billing', '/orders', 'nav.myOrders', true, 'payment')
@@ -35,6 +38,7 @@ export function userMenu(settings: Partial<PublicSettings> | null, simple: boole
   add('benefits', '/affiliate', 'nav.affiliate', true, 'affiliate')
   const custom = (settings?.custom_menu_items ?? []).filter(i => i.visibility === 'user').sort((a,b) => a.sort_order - b.sort_order)
   for (const item of custom) {
+    if (nativeTools.some(tool => tool.previous === '/custom/' + item.id)) continue
     items.push({ path: '/custom/' + item.id, label: item.label, iconSvg: item.icon_svg,
       group: item.label.trim() === '兑换码购买' ? 'billing' : 'tools' })
   }
@@ -43,7 +47,13 @@ export function userMenu(settings: Partial<PublicSettings> | null, simple: boole
 
 export function menuRules(entries: UserMenuEntry[], saved: MenuRule[] = []) {
   const paths = new Set(entries.map(item => item.path))
-  const rules = saved.filter(r => paths.has(r.path))
+  const rules: MenuRule[] = []
+  for (const rule of saved) {
+    const tool = nativeTools.find(tool => tool.previous === rule.path)
+    if (tool && saved.some(item => item.path === tool.path)) continue
+    const path = tool?.path ?? rule.path
+    if (paths.has(path)) rules.push({ ...rule, path })
+  }
   for (const { path, group } of entries) {
     if (!rules.some(r => r.path === path)) rules.push({ path, group, hidden: false })
   }

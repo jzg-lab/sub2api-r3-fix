@@ -19,6 +19,8 @@ export interface CcSwitchImportDeeplinkInput {
   providerName: string
   apiKey: string
   usageScript: string
+  target?: 'claude-desktop' | 'dsh'
+  model?: string
 }
 
 /**
@@ -115,6 +117,13 @@ export function resolveCcSwitchImportConfig(
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
   const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl)
+  if (input.target === 'dsh') {
+    config.app = 'dsh'
+    config.endpoint = withV1Endpoint(input.baseUrl)
+  } else if (input.target === 'claude-desktop') {
+    config.app = 'claude-desktop'
+  }
+  if (input.model) config.model = input.model
   const entries: [string, string][] = [
     ['resource', 'provider'],
     ['app', config.app],
