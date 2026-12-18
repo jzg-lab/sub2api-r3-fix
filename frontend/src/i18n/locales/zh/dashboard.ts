@@ -345,6 +345,11 @@ details: '明细',
     ccSwitchNotInstalled:
       'CC-Switch 未安装或协议处理程序未注册。请先安装 CC-Switch 或手动复制 API 密钥。',
     ccsClientSelect: {
+      transportTitle: '选择 Codex 传输方式',
+      codexHttp: 'Codex CLI (HTTP)',
+      codexHttpDesc: '使用 HTTP 流式传输',
+      codexWebSocket: 'Codex CLI (WebSocket)',
+      codexWebSocketDesc: '需要网关及所用反向代理支持 WebSocket',
       title: '选择客户端',
       description: '请选择您要导入到 CC-Switch 的客户端类型：',
       claudeCode: 'Claude Code',

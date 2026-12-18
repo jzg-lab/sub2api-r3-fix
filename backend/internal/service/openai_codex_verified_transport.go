@@ -2,10 +2,10 @@ package service
 
 import "github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 
-// Both native captures have identical handshake parameters. A version must be
+// The native captures have identical handshake parameters. A version must be
 // qualified with its transport before it can become an outbound identity.
 func IsVerifiedCodexClientVersion(version string) bool {
-	return version == codexCLIVersion || version == "0.151.0"
+	return version == codexCLIVersion || version == "0.162.1" || version == "0.151.0"
 }
 
 func verifiedCodexTLSProfile() *tlsfingerprint.Profile {
