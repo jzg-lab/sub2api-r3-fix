@@ -138,6 +138,7 @@ type openAIAccountSchedulerMetrics struct {
 }
 
 type openAIAccountLoadPlan struct {
+	routingOrder              accountRoutingOrder
 	allCandidates             []openAIAccountCandidateScore
 	candidates                []openAIAccountCandidateScore
 	staleSnapshotCompactRetry []openAIAccountCandidateScore
@@ -974,6 +975,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	}
 
 	plan := openAIAccountLoadPlan{
+		routingOrder:              routingSelection(ctx).load(ctx, s.service.cache, filtered, recent),
 		allCandidates:             allCandidates,
 		candidates:                candidates,
 		staleSnapshotCompactRetry: staleSnapshotCompactRetry,
@@ -1115,6 +1117,10 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 		}
 	}
 	plan.candidates = candidates
+	if len(plan.routingOrder) > 0 {
+		// The preferred API key can be outside the weighted shortlist.
+		plan.includeOverflowFallback = true
+	}
 
 	plan.topK = s.service.openAIWSLBTopKForRequest(ctx)
 	if plan.topK > len(candidates) {
@@ -1132,7 +1138,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 	req OpenAIAccountScheduleRequest,
 	plan openAIAccountLoadPlan,
 ) []openAIAccountCandidateScore {
-	buildSelectionOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
+	buildWeightedOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
 		if len(pool) == 0 || plan.topK <= 0 {
 			return nil
 		}
@@ -1183,6 +1189,19 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 			return isOpenAIAccountCandidateBetter(overflow[i], overflow[j])
 		})
 		return append(primary, overflow...)
+	}
+	buildSelectionOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
+		ordered := buildWeightedOrder(pool)
+		keys := ordered
+		if len(keys) > 0 && req.StickyWeighted {
+			// Preserve a sticky hit already selected by the original scheduler.
+			id := keys[0].account.ID
+			if id == req.StickyPreviousAccountID || id == req.StickyAccountID {
+				keys = keys[1:]
+			}
+		}
+		applyAccountRouting(keys, plan.routingOrder, func(c openAIAccountCandidateScore) *Account { return c.account })
+		return ordered
 	}
 
 	if req.RequireCompact {
@@ -1573,6 +1592,9 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 		}
 	}
 
+	if req.UseUpstreamTokenCost && req.RequiredImageCapability == "" {
+		ctx = s.service.settingService.withAccountRouting(ctx, req.GroupID)
+	}
 	if req.SubscriptionPriority {
 		subscriptionAccounts, regularAccounts := partitionOpenAIChatGPTSubscriptionAccounts(filtered)
 		if len(subscriptionAccounts) > 0 {

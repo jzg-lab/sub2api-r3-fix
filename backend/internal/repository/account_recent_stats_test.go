@@ -67,3 +67,19 @@ func TestRecentAccountStatsConcurrentAttempts(t *testing.T) {
 	require.EqualValues(t, 20, stats[2].Successes)
 	require.EqualValues(t, 20, stats[2].Failures)
 }
+
+func TestAccountRoutingWindowKeepsDefaultStats(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	cache := &gatewayCache{rdb: client}
+	ctx, now := context.Background(), time.Unix(1800000000, 0)
+	require.NoError(t, cache.RecordAccountAttempt(ctx, 7, service.AccountAttemptObservation{}, now.Add(-3*time.Minute)))
+	require.NoError(t, cache.RecordAccountAttempt(ctx, 7, service.AccountAttemptObservation{Success: true}, now))
+	stats, err := cache.GetAccountRecentStatsWindow(ctx, []int64{7}, now, 3)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, stats[7].View().Attempts)
+	stats, err = cache.GetAccountRecentStats(ctx, []int64{7}, now)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, stats[7].View().Attempts)
+}

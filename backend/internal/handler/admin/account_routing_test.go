@@ -1,0 +1,53 @@
+package admin
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+)
+
+func TestAccountRoutingRuleAPI(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	stub := newStubAdminService()
+	stub.accountSchedulerScoreFilterAccounts = []service.Account{{ID: 7, Type: service.AccountTypeAPIKey, Schedulable: true, Status: service.StatusActive}}
+	h := &AccountHandler{adminService: stub, settingService: service.NewSettingService(newTestSettingRepo(), nil), recentStatsCache: &recentAccountAdminCache{}}
+	r := gin.New()
+	r.GET("/rules/:group_id", h.GetAccountRoutingRule)
+	r.PUT("/rules/:group_id", h.UpdateAccountRoutingRule)
+	request := func(method, path string, body any, code int) gjson.Result {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		req := httptest.NewRequest(method, "/rules/"+path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		require.Equal(t, code, rec.Code, rec.Body.String())
+		return gjson.Get(rec.Body.String(), "data")
+	}
+	request(http.MethodGet, "0", nil, 400)
+	require.False(t, request(http.MethodGet, "20?preview=1", nil, 200).Get("rule.enabled").Bool())
+	require.Zero(t, stub.schedulerScoreFilterCalls)
+	rule := service.DefaultAccountRoutingRule()
+	rule.Enabled = true
+	rule.TrialEnabled = true
+	rule.TrialPct = 101
+	request(http.MethodPut, "20", rule, 400)
+	rule.TrialPct = 2
+	request(http.MethodPut, "20", rule, 200)
+	data := request(http.MethodGet, "20?preview=1", nil, 200)
+	require.True(t, data.Get("rule.trial_enabled").Bool())
+	require.Equal(t, "observing", data.Get("statuses.7.state").String())
+	require.Equal(t, 1, stub.schedulerScoreFilterCalls)
+	rule.TrialEnabled = false
+	request(http.MethodPut, "20", rule, 200)
+	require.False(t, request(http.MethodGet, "20", nil, 200).Get("rule.trial_enabled").Bool())
+	require.False(t, request(http.MethodGet, "21", nil, 200).Get("rule.enabled").Bool())
+}

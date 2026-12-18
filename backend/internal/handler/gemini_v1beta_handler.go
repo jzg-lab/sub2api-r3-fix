@@ -803,6 +803,9 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()
 		}
+		if action == "generateContent" || action == "streamGenerateContent" {
+			h.gatewayService.ObserveAccountAttempt(c, account, result, err, fs.ForceCacheBilling)
+		}
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {

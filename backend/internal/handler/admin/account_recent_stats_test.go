@@ -42,7 +42,7 @@ func TestAccountBatchStatsIncludesRecentSamplesAndUnavailableState(t *testing.T)
 	usage := service.NewAccountUsageService(nil, recentAccountUsageRepo{}, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	for i, fail := range []bool{false, true} {
 		h := ProvideAccountHandler(nil, nil, nil, nil, nil, nil, nil, nil, usage,
-			nil, nil, nil, nil, nil, nil, nil, &recentAccountAdminCache{fail: fail})
+			nil, nil, nil, nil, nil, nil, nil, &recentAccountAdminCache{fail: fail}, nil)
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
 		id := 987100 + i*2

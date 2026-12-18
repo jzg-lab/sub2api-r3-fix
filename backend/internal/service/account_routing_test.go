@@ -1,0 +1,207 @@
+//go:build unit
+
+package service
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/stretchr/testify/require"
+)
+
+func routingFixture(t *testing.T, platform string) (*SettingService, []Account, *recentSchedulerCache) {
+	t.Helper()
+	settings := NewSettingService(&fakeSettingRepo{}, &config.Config{})
+	rule := DefaultAccountRoutingRule()
+	rule.Enabled = true
+	require.NoError(t, settings.SetAccountRoutingRule(context.Background(), 20, rule))
+	makeKey := func(id int64, priority int, rate float64) Account {
+		return Account{ID: id, Platform: platform, Type: AccountTypeAPIKey, Priority: priority, RateMultiplier: &rate, Status: StatusActive, Schedulable: true, Concurrency: 5, GroupIDs: []int64{20}}
+	}
+	accounts := []Account{makeKey(1, 1, 0.1), makeKey(2, 2, 0.8), makeKey(3, 2, 0.5), makeKey(4, 3, 0.2), makeKey(5, 0, 0)}
+	now := time.Now()
+	accounts[2].LastUsedAt = &now
+	cache := &recentSchedulerCache{stats: map[int64]AccountRecentStats{
+		1: {Successes: 100, TTFTSumMs: 100, TTFTCount: 1, InputTokens: 1000, CacheReadTokens: 799},
+		2: {Successes: 100, TTFTSumMs: 200, TTFTCount: 1, InputTokens: 100, CacheReadTokens: 99},
+		3: {Successes: 9, Failures: 1, TTFTSumMs: 10000, TTFTCount: 2, InputTokens: 100, CacheReadTokens: 80},
+		4: {Successes: 100, TTFTSumMs: 300, TTFTCount: 1, InputTokens: 100, CacheReadTokens: 99},
+		5: {},
+	}}
+	return settings, accounts, cache
+}
+
+func TestAccountRoutingRuleGatesAndIsolation(t *testing.T) {
+	ctx := context.Background()
+	settings, accounts, cache := routingFixture(t, PlatformOpenAI)
+	id := int64(20)
+	rule := settings.accountRoutingRule(ctx, &id)
+	require.True(t, rule.Enabled)
+	require.False(t, rule.TrialEnabled)
+	require.Equal(t, "qualified", rule.evaluate(cache.stats[3]).State)
+	for _, name := range []string{"success", "ttft", "cache"} {
+		stats := cache.stats[3]
+		switch name {
+		case "success":
+			stats.Failures++
+		case "ttft":
+			stats.TTFTSumMs++
+		case "cache":
+			stats.InputTokens = 0
+		}
+		require.Equal(t, []string{name}, rule.evaluate(stats).Reasons)
+	}
+	require.Equal(t, "observing", rule.evaluate(cache.stats[5]).State)
+	other := int64(21)
+	require.False(t, settings.accountRoutingRule(ctx, &other).Enabled)
+	rule.MinCachePct = 0
+	require.Equal(t, "qualified", rule.evaluate(cache.stats[1]).State)
+	require.NoError(t, settings.SetAccountRoutingRule(ctx, other, rule))
+	require.Equal(t, float64(80), settings.accountRoutingRule(ctx, &id).MinCachePct)
+	rule.TrialEnabled = true
+	rule.MinAttempts = 0
+	require.Error(t, settings.SetAccountRoutingRule(ctx, other, rule))
+	require.False(t, settings.accountRoutingRule(ctx, &other).TrialEnabled)
+
+	accounts[1].RateMultiplier = accounts[2].RateMultiplier
+	until := time.Now().Add(time.Minute)
+	accounts[3].RateLimitResetAt = &until
+	preview, err := BuildAccountRoutingStatus(ctx, cache, accounts, settings.accountRoutingRule(ctx, &id))
+	require.NoError(t, err)
+	require.Equal(t, 1, preview[2].Rank)
+	require.Equal(t, 1, preview[3].Rank)
+	require.Equal(t, "unavailable", preview[4].State)
+	require.Equal(t, "limited", preview[4].UnavailableReason)
+	require.Equal(t, "backup", preview[1].State)
+	require.Equal(t, "observing", preview[5].State)
+}
+
+func TestAccountRoutingPreferenceAndFallback(t *testing.T) {
+	settings, accounts, cache := routingFixture(t, PlatformOpenAI)
+	rule, err := settings.GetAccountRoutingRule(context.Background(), 20)
+	require.NoError(t, err)
+	pool, _ := routingPool(accounts)
+	oauth := &Account{ID: 6, Type: AccountTypeOAuth}
+	pool = append([]*Account{pool[0], oauth}, pool[1:]...)
+	order := rule.order(pool, cache.stats, false)
+	applyAccountRouting(pool, order, routingAccount)
+	require.Equal(t, []int64{3, 6, 2, 4, 1, 5}, []int64{pool[0].ID, pool[1].ID, pool[2].ID, pool[3].ID, pool[4].ID, pool[5].ID})
+	require.Empty(t, rule.order(pool, nil, true))
+	require.Empty(t, rule.order(pool, map[int64]AccountRecentStats{1: cache.stats[1], 5: {}}, true))
+	now := time.Now()
+	accounts[1].Extra = upstreamCostTestAccount(2, UpstreamBillingProbeStatusOK, 0.25, now.Add(-time.Minute), time.Minute).Extra
+	require.Equal(t, 0.25, accountRoutingRate(&accounts[1], now))
+	require.Equal(t, 0.8, accountRoutingRate(&accounts[1], now.Add(3*time.Minute)))
+	rule.TrialEnabled = true
+	cache.stats[5] = AccountRecentStats{Failures: 1, ConsecutiveFailures: 1}
+	require.NotContains(t, rule.order(pool, cache.stats, true), int64(5))
+}
+
+func TestAccountRoutingOpenAISelection(t *testing.T) {
+	for _, advanced := range []string{"false", "true"} {
+		for _, batch := range []bool{true, false} {
+			t.Run(fmt.Sprintf("advanced=%s/batch=%v", advanced, batch), func(t *testing.T) {
+				defer resetOpenAIAdvancedSchedulerSettingCacheForTest()
+				settings, accounts, cache := routingFixture(t, PlatformOpenAI)
+				cfg := &config.Config{RunMode: config.RunModeStandard}
+				cfg.Gateway.Scheduling.LoadBatchEnabled = batch
+				cfg.Gateway.OpenAIWS.LBTopK = 1
+				cfg.Gateway.OpenAIWS.SchedulerScoreWeights.TTFT = 100
+				cfg.Gateway.OpenAIWS.SchedulerScoreWeights.Load = 100
+				slots := schedulerTestConcurrencyCache{acquireResults: map[int64]bool{}, loadMap: map[int64]*AccountLoadInfo{3: {AccountID: 3, LoadRate: 90, CurrentConcurrency: 4}}}
+				svc := &OpenAIGatewayService{accountRepo: schedulerTestOpenAIAccountRepo{accounts: accounts}, cache: cache, cfg: cfg, settingService: settings, rateLimitService: newOpenAIAdvancedSchedulerRateLimitService(advanced), concurrencyService: NewConcurrencyService(slots)}
+				id := int64(20)
+				ctx := context.Background()
+				choose := func(excluded map[int64]struct{}) int64 {
+					t.Helper()
+					selected, _, err := svc.SelectAccountWithScheduler(ctx, &id, "", "", "gpt-5.1", excluded, OpenAIUpstreamTransportAny, false)
+					require.NoError(t, err)
+					require.True(t, selected.Acquired)
+					selected.ReleaseFunc()
+					return selected.Account.ID
+				}
+				for range 10 {
+					require.EqualValues(t, 3, choose(nil))
+				}
+				require.EqualValues(t, 2, choose(map[int64]struct{}{3: {}}))
+				slots.acquireResults[3] = false
+				require.EqualValues(t, 2, choose(nil))
+				delete(slots.acquireResults, 3)
+				rule, err := settings.GetAccountRoutingRule(ctx, id)
+				require.NoError(t, err)
+				rule.TrialEnabled = true
+				rule.TrialPct = 100
+				require.NoError(t, settings.SetAccountRoutingRule(ctx, id, rule))
+				require.EqualValues(t, 5, choose(nil))
+				rule.TrialEnabled = false
+				require.NoError(t, settings.SetAccountRoutingRule(ctx, id, rule))
+				require.EqualValues(t, 3, choose(nil))
+				cache.schedulerTestGatewayCache.sessionBindings = map[string]int64{"openai:bound": 2}
+				selected, _, err := svc.SelectAccountWithScheduler(ctx, &id, "", "bound", "gpt-5.1", nil, OpenAIUpstreamTransportAny, false)
+				require.NoError(t, err)
+				require.EqualValues(t, 2, selected.Account.ID)
+				selected.ReleaseFunc()
+			})
+		}
+	}
+}
+
+func TestAccountRoutingGateway(t *testing.T) {
+	for _, batch := range []bool{true, false} {
+		t.Run(fmt.Sprint(batch), func(t *testing.T) {
+			settings, accounts, cache := routingFixture(t, PlatformAnthropic)
+			groupID := int64(20)
+			repo := &mockAccountRepoForPlatform{accounts: accounts, accountsByID: map[int64]*Account{}}
+			for i := range accounts {
+				repo.accountsByID[accounts[i].ID] = &accounts[i]
+			}
+			group := &Group{ID: groupID, Status: StatusActive, Platform: PlatformAnthropic, Hydrated: true}
+			cfg := testConfig()
+			cfg.Gateway.Scheduling.LoadBatchEnabled = batch
+			svc := &GatewayService{accountRepo: repo, groupRepo: &mockGroupRepoForGateway{groups: map[int64]*Group{groupID: group}}, settingService: settings, cache: cache, cfg: cfg, concurrencyService: NewConcurrencyService(schedulerTestConcurrencyCache{})}
+			for _, modelRoute := range []bool{false, true} {
+				group.ModelRoutingEnabled = modelRoute
+				group.ModelRouting = map[string][]int64{"claude-sonnet-4-5": {1, 2, 3, 4, 5}}
+				selected, err := svc.SelectAccountWithLoadAwareness(context.Background(), &groupID, "", "claude-sonnet-4-5", nil, "", 0)
+				require.NoError(t, err)
+				require.EqualValues(t, 3, selected.Account.ID)
+				selected.ReleaseFunc()
+				svc.concurrencyService = NewConcurrencyService(schedulerTestConcurrencyCache{acquireResults: map[int64]bool{3: false}})
+				selected, err = svc.SelectAccountWithLoadAwareness(context.Background(), &groupID, "", "claude-sonnet-4-5", nil, "", 0)
+				require.NoError(t, err)
+				require.True(t, selected.Acquired)
+				require.EqualValues(t, 2, selected.Account.ID)
+				selected.ReleaseFunc()
+				svc.concurrencyService = NewConcurrencyService(schedulerTestConcurrencyCache{})
+			}
+		})
+	}
+}
+
+func TestAccountRoutingPreservesSubscriptionPool(t *testing.T) {
+	defer resetOpenAIAdvancedSchedulerSettingCacheForTest()
+	settings, accounts, cache := routingFixture(t, PlatformOpenAI)
+	id := int64(20)
+	accounts = append(accounts, Account{
+		ID: 6, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Priority: 30,
+		Status: StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{id},
+		Credentials: map[string]any{"plan_type": "plus"},
+	})
+	slots := schedulerTestConcurrencyCache{acquireResults: map[int64]bool{}}
+	svc := &OpenAIGatewayService{
+		accountRepo: schedulerTestOpenAIAccountRepo{accounts: accounts}, cache: cache,
+		settingService: settings, cfg: newSchedulerTestSubscriptionPriorityConfig(),
+		rateLimitService:   newOpenAIAdvancedSchedulerRateLimitService("true", "", "true"),
+		concurrencyService: NewConcurrencyService(slots),
+	}
+	for _, expected := range []int64{6, 3} {
+		slots.acquireResults[6] = expected == 6
+		selected, _, err := svc.SelectAccountWithScheduler(context.Background(), &id, "", "", "gpt-5.1", nil, OpenAIUpstreamTransportAny, false)
+		require.NoError(t, err)
+		require.Equal(t, expected, selected.Account.ID)
+		selected.ReleaseFunc()
+	}
+}

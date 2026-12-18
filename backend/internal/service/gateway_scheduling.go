@@ -89,6 +89,8 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		return nil, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)
 	}
 
+	ctx = s.settingService.withAccountRouting(ctx, groupID)
+
 	// anthropic/gemini 分组支持混合调度（包含启用了 mixed_scheduling 的 antigravity 账户）
 	// 注意：强制平台模式不走混合调度
 	if (platform == PlatformAnthropic || platform == PlatformGemini) && !hasForcePlatform {
@@ -213,6 +215,35 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				return s.newSelectionResult(ctx, groupID, account, true, result.ReleaseFunc, nil)
 			}
 
+			// A full preferred API key must not force a wait while another
+			// eligible line has capacity. Bind only the actual replacement.
+			if err == nil && account.Type == AccountTypeAPIKey && s.concurrencyService != nil &&
+				s.settingService.accountRoutingRule(ctx, groupID).Enabled {
+				localExcluded[account.ID] = struct{}{}
+				for range openAIAccountSelectionProbeLimit - 1 {
+					next, selectErr := s.SelectAccountForModelWithExclusions(ctx, groupID, "", requestedModel, localExcluded)
+					if selectErr != nil {
+						break
+					}
+					localExcluded[next.ID] = struct{}{}
+					slot, slotErr := s.tryAcquireAccountSlot(ctx, next.ID, next.Concurrency)
+					if slotErr != nil {
+						break
+					}
+					if slot == nil || !slot.Acquired {
+						continue
+					}
+					if !s.checkAndRegisterSession(ctx, next, sessionHash) {
+						slot.ReleaseFunc()
+						continue
+					}
+					if sessionHash != "" && s.cache != nil {
+						_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, next.ID)
+					}
+					return s.newSelectionResult(ctx, groupID, next, true, slot.ReleaseFunc, nil)
+				}
+			}
+
 			// 对于等待计划的情况，也需要先检查会话限制
 			if !s.checkAndRegisterSession(ctx, account, sessionHash) {
 				localExcluded[account.ID] = struct{}{}
@@ -240,6 +271,8 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	}
 
 	ctx = s.withCompositePoolQuotaAutoPauseContext(ctx)
+	ctx = s.settingService.withAccountRouting(ctx, groupID)
+	route := routingSelection(ctx)
 	preferOAuth := platform == PlatformGemini
 	if s.debugModelRoutingEnabled() && requestedModel != "" && modelRoutingAppliesToTargetPlatform(platform) {
 		logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] load-aware enabled: group_id=%v model=%s session=%s platform=%s", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), platform)
@@ -502,6 +535,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 					}
 				})
 				shuffleWithinSortGroups(routingAvailable)
+				applyAccountRouting(routingAvailable, route.load(ctx, s.cache, routingCandidates, nil), routingLoadedAccount)
 
 				// 4. 尝试获取槽位
 				for _, item := range routingAvailable {
@@ -730,6 +764,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		return nil, ErrNoAvailableAccounts
 	}
 
+	routeOrder := route.load(ctx, s.cache, candidates, nil)
 	accountLoads := make([]AccountWithConcurrency, 0, len(candidates))
 	for _, acc := range candidates {
 		accountLoads = append(accountLoads, AccountWithConcurrency{
@@ -740,7 +775,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 
 	loadMap, err := s.concurrencyService.GetAccountsLoadBatch(ctx, accountLoads)
 	if err != nil {
-		if result, ok, legacyErr := s.tryAcquireByLegacyOrder(ctx, candidates, groupID, sessionHash, preferOAuth); legacyErr != nil {
+		if result, ok, legacyErr := s.tryAcquireByLegacyOrder(ctx, candidates, groupID, sessionHash, preferOAuth, routeOrder); legacyErr != nil {
 			return nil, legacyErr
 		} else if ok {
 			return result, nil
@@ -776,6 +811,13 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				break
 			}
 
+			if len(routeOrder) > 0 && selected.account.Type == AccountTypeAPIKey {
+				for i := range available {
+					if routeOrder.best(available[i].account, selected.account) == available[i].account {
+						selected = &available[i]
+					}
+				}
+			}
 			result, err := s.tryAcquireAccountSlot(ctx, selected.account.ID, selected.account.Concurrency)
 			if err == nil && result.Acquired {
 				// 会话数量限制检查
@@ -803,6 +845,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 
 	// ============ Layer 3: 兜底排队 ============
 	s.sortCandidatesForFallback(candidates, preferOAuth, cfg.FallbackSelectionMode)
+	applyAccountRouting(candidates, routeOrder, routingAccount)
 	for _, acc := range candidates {
 		// 会话数量限制检查（等待计划也需要占用会话配额）
 		if !s.checkAndRegisterSession(ctx, acc, sessionHash) {
@@ -818,9 +861,10 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	return nil, ErrNoAvailableAccounts
 }
 
-func (s *GatewayService) tryAcquireByLegacyOrder(ctx context.Context, candidates []*Account, groupID *int64, sessionHash string, preferOAuth bool) (*AccountSelectionResult, bool, error) {
+func (s *GatewayService) tryAcquireByLegacyOrder(ctx context.Context, candidates []*Account, groupID *int64, sessionHash string, preferOAuth bool, routeOrder accountRoutingOrder) (*AccountSelectionResult, bool, error) {
 	ordered := append([]*Account(nil), candidates...)
 	sortAccountsByPriorityAndLastUsed(ordered, preferOAuth)
+	applyAccountRouting(ordered, routeOrder, routingAccount)
 
 	for _, acc := range ordered {
 		result, err := s.tryAcquireAccountSlot(ctx, acc.ID, acc.Concurrency)
@@ -2119,7 +2163,9 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 			}
 		}
 
+		route := routingSelection(ctx)
 		var selected *Account
+		var routingKeys []*Account
 		for i := range accounts {
 			acc := &accounts[i]
 			if _, ok := routingSet[acc.ID]; !ok {
@@ -2157,6 +2203,9 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 			if !s.isAccountSchedulableForRPM(ctx, acc, false) {
 				continue
 			}
+			if route.rule.Enabled && acc.Type == AccountTypeAPIKey {
+				routingKeys = append(routingKeys, acc)
+			}
 			if selected == nil {
 				selected = acc
 				continue
@@ -2181,6 +2230,7 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 			}
 		}
 
+		selected = route.prefer(ctx, s.cache, selected, routingKeys)
 		if selected != nil {
 			if sessionHash != "" && s.cache != nil {
 				if err := s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, selected.ID); err != nil {
@@ -2236,7 +2286,9 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 	// needsUpstreamCheck 仅在主选择循环中使用；粘性会话命中时跳过此检查，
 	// 因为粘性会话优先保持连接一致性，且 upstream 计费基准极少使用。
 	needsUpstreamCheck := s.needsUpstreamChannelRestrictionCheck(ctx, groupID)
+	route := routingSelection(ctx)
 	var selected *Account
+	var routingKeys []*Account
 	for i := range accounts {
 		acc := &accounts[i]
 		if _, excluded := excludedIDs[acc.ID]; excluded {
@@ -2274,6 +2326,9 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 		if !s.isAccountSchedulableForRPM(ctx, acc, false) {
 			continue
 		}
+		if route.rule.Enabled && acc.Type == AccountTypeAPIKey {
+			routingKeys = append(routingKeys, acc)
+		}
 		if selected == nil {
 			selected = acc
 			continue
@@ -2298,6 +2353,7 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 		}
 	}
 
+	selected = route.prefer(ctx, s.cache, selected, routingKeys)
 	if selected == nil {
 		stats := s.logDetailedSelectionFailure(ctx, groupID, sessionHash, requestedModel, platform, accounts, excludedIDs, false)
 		if requestedModel != "" {
@@ -2381,7 +2437,9 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 			}
 		}
 
+		route := routingSelection(ctx)
 		var selected *Account
+		var routingKeys []*Account
 		for i := range accounts {
 			acc := &accounts[i]
 			if _, ok := routingSet[acc.ID]; !ok {
@@ -2423,6 +2481,9 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 			if !s.isAccountSchedulableForRPM(ctx, acc, false) {
 				continue
 			}
+			if route.rule.Enabled && acc.Type == AccountTypeAPIKey {
+				routingKeys = append(routingKeys, acc)
+			}
 			if selected == nil {
 				selected = acc
 				continue
@@ -2447,6 +2508,7 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 			}
 		}
 
+		selected = route.prefer(ctx, s.cache, selected, routingKeys)
 		if selected != nil {
 			if sessionHash != "" && s.cache != nil {
 				if err := s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, selected.ID); err != nil {
@@ -2499,7 +2561,9 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 	// 3. 按优先级+最久未用选择（考虑模型支持和混合调度）
 	// needsUpstreamCheck 仅在主选择循环中使用；粘性会话命中时跳过此检查。
 	needsUpstreamCheck := s.needsUpstreamChannelRestrictionCheck(ctx, groupID)
+	route := routingSelection(ctx)
 	var selected *Account
+	var routingKeys []*Account
 	for i := range accounts {
 		acc := &accounts[i]
 		if _, excluded := excludedIDs[acc.ID]; excluded {
@@ -2541,6 +2605,9 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 		if !s.isAccountSchedulableForRPM(ctx, acc, false) {
 			continue
 		}
+		if route.rule.Enabled && acc.Type == AccountTypeAPIKey {
+			routingKeys = append(routingKeys, acc)
+		}
 		if selected == nil {
 			selected = acc
 			continue
@@ -2565,6 +2632,7 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 		}
 	}
 
+	selected = route.prefer(ctx, s.cache, selected, routingKeys)
 	if selected == nil {
 		stats := s.logDetailedSelectionFailure(ctx, groupID, sessionHash, requestedModel, nativePlatform, accounts, excludedIDs, true)
 		if requestedModel != "" {

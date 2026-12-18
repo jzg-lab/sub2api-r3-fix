@@ -1,0 +1,107 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// Zero disables an individual quality gate. Trial traffic is always opt-in.
+type AccountRoutingRule struct {
+	Enabled        bool    `json:"enabled"`
+	WindowMinutes  int     `json:"window_minutes"`
+	MaxTTFTSeconds float64 `json:"max_ttft_seconds"`
+	MinSuccessPct  float64 `json:"min_success_pct"`
+	MinCachePct    float64 `json:"min_cache_pct"`
+	MinAttempts    int     `json:"min_attempts"`
+	TrialEnabled   bool    `json:"trial_enabled"`
+	TrialPct       float64 `json:"trial_pct"`
+}
+
+func DefaultAccountRoutingRule() AccountRoutingRule {
+	return AccountRoutingRule{WindowMinutes: 10, MaxTTFTSeconds: 5, MinSuccessPct: 90, MinCachePct: 80, MinAttempts: 10, TrialPct: 2}
+}
+
+func (r AccountRoutingRule) Valid() bool {
+	return r.WindowMinutes >= 1 && r.WindowMinutes <= 10 &&
+		r.MaxTTFTSeconds >= 0 && r.MaxTTFTSeconds <= 600 &&
+		r.MinSuccessPct >= 0 && r.MinSuccessPct <= 100 && r.MinCachePct >= 0 && r.MinCachePct <= 100 &&
+		r.MinAttempts >= 0 && r.MinAttempts <= 1000000 && r.TrialPct >= 0 && r.TrialPct <= 100 &&
+		(!r.TrialEnabled || (r.MinAttempts > 0 && r.TrialPct > 0))
+}
+
+func accountRoutingKey(id int64) string {
+	return fmt.Sprintf("account_routing_rule_%d", id)
+}
+
+// A write replaces one group only. Serialize cache refreshes with saves for
+// that group so a slow pre-save read cannot republish the old rule.
+type accountRoutingCacheEntry struct {
+	mu      sync.Mutex
+	rule    AccountRoutingRule
+	expires time.Time
+}
+
+func (s *SettingService) accountRoutingEntry(id int64) *accountRoutingCacheEntry {
+	if v, ok := s.accountRoutingCache.Load(id); ok {
+		return v.(*accountRoutingCacheEntry)
+	}
+	v, _ := s.accountRoutingCache.LoadOrStore(id, &accountRoutingCacheEntry{})
+	return v.(*accountRoutingCacheEntry)
+}
+
+func (s *SettingService) GetAccountRoutingRule(ctx context.Context, id int64) (AccountRoutingRule, error) {
+	raw, err := s.settingRepo.GetValue(ctx, accountRoutingKey(id))
+	if errors.Is(err, ErrSettingNotFound) {
+		return DefaultAccountRoutingRule(), nil
+	}
+	if err != nil {
+		return AccountRoutingRule{}, err
+	}
+	var rule AccountRoutingRule
+	if json.Unmarshal([]byte(raw), &rule) != nil || !rule.Valid() {
+		return AccountRoutingRule{}, errors.New("invalid account routing rule")
+	}
+	return rule, nil
+}
+
+func (s *SettingService) SetAccountRoutingRule(ctx context.Context, id int64, rule AccountRoutingRule) error {
+	if id <= 0 || !rule.Valid() {
+		return errors.New("invalid account routing rule")
+	}
+	raw, err := json.Marshal(rule)
+	if err != nil {
+		return err
+	}
+	entry := s.accountRoutingEntry(id)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := s.settingRepo.Set(ctx, accountRoutingKey(id), string(raw)); err != nil {
+		return err
+	}
+	entry.rule, entry.expires = rule, time.Now().Add(15*time.Second)
+	return nil
+}
+
+func (s *SettingService) accountRoutingRule(ctx context.Context, groupID *int64) AccountRoutingRule {
+	if s == nil || s.settingRepo == nil || groupID == nil || *groupID <= 0 {
+		return AccountRoutingRule{}
+	}
+	entry := s.accountRoutingEntry(*groupID)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if time.Now().After(entry.expires) {
+		dbCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		rule, err := s.GetAccountRoutingRule(dbCtx, *groupID)
+		if err != nil {
+			entry.rule, entry.expires = AccountRoutingRule{}, time.Now().Add(time.Second)
+		} else {
+			entry.rule, entry.expires = rule, time.Now().Add(15*time.Second)
+		}
+	}
+	return entry.rule
+}
