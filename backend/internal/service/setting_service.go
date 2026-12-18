@@ -117,7 +117,8 @@ type WebSearchManagerBuilder func(cfg *WebSearchEmulationConfig, proxyURLs map[i
 
 // SettingService 系统设置服务
 type SettingService struct {
-	accountRoutingCache         sync.Map // group ID -> *accountRoutingCacheEntry
+	accountRoutingMu            sync.Mutex
+	accountRoutingCache         map[int64]*accountRoutingCacheEntry
 	scopedAdminKeyRepo          ScopedAdminKeyRepository
 	settingRepo                 SettingRepository
 	defaultSubGroupReader       DefaultSubscriptionGroupReader

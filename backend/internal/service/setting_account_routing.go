@@ -46,11 +46,17 @@ type accountRoutingCacheEntry struct {
 }
 
 func (s *SettingService) accountRoutingEntry(id int64) *accountRoutingCacheEntry {
-	if v, ok := s.accountRoutingCache.Load(id); ok {
-		return v.(*accountRoutingCacheEntry)
+	s.accountRoutingMu.Lock()
+	defer s.accountRoutingMu.Unlock()
+	if entry := s.accountRoutingCache[id]; entry != nil {
+		return entry
 	}
-	v, _ := s.accountRoutingCache.LoadOrStore(id, &accountRoutingCacheEntry{})
-	return v.(*accountRoutingCacheEntry)
+	if s.accountRoutingCache == nil {
+		s.accountRoutingCache = make(map[int64]*accountRoutingCacheEntry)
+	}
+	entry := &accountRoutingCacheEntry{}
+	s.accountRoutingCache[id] = entry
+	return entry
 }
 
 func (s *SettingService) GetAccountRoutingRule(ctx context.Context, id int64) (AccountRoutingRule, error) {
