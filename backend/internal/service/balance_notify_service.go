@@ -72,6 +72,10 @@ func resolveBalanceThreshold(threshold float64, thresholdType string, totalRecha
 // CheckBalanceAfterDeduction checks if balance crossed below threshold after deduction.
 // Notification is sent only on first crossing: oldBalance >= threshold && newBalance < threshold.
 func (s *BalanceNotifyService) CheckBalanceAfterDeduction(ctx context.Context, user *User, oldBalance, cost float64) {
+	s.checkBalanceTransition(ctx, user, oldBalance, oldBalance-cost)
+}
+
+func (s *BalanceNotifyService) checkBalanceTransition(ctx context.Context, user *User, oldBalance, newBalance float64) {
 	if !s.canNotifyBalance(user) {
 		return
 	}
@@ -79,7 +83,6 @@ func (s *BalanceNotifyService) CheckBalanceAfterDeduction(ctx context.Context, u
 	if !ok {
 		return
 	}
-	newBalance := oldBalance - cost
 	if !crossedDownward(oldBalance, newBalance, effectiveThreshold) {
 		return
 	}

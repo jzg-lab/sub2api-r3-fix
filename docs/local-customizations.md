@@ -11,6 +11,23 @@ LOCAL 编号用于索引，不表示对应功能完全由本项目原创。
 2026-11-11 r17.11 已上线共享订阅、分组长上下文门槛和采集插件宿主支持，迁移 266/267 已执行。
 原 Cookie Pin 保留，新的采集包未在生产安装或启用；切换与旧请求收尾状态见部署状态。
 
+## 官方 v0.2.29–30 的运行入口
+
+- `gateway.codex_video_read_bridge_enabled` 默认开启，环境变量为
+  `GATEWAY_CODEX_VIDEO_READ_BRIDGE_ENABLED`。可在管理端渠道和 OpenAI OAuth 账号分别选择继承、启用或禁用。
+  `POST /v1/files` 暂存 MP4，`DELETE /v1/files/:file_id` 删除。非流式 `/v1/responses`
+  通过 `openai_video_files.go` 和 `codex_video_read_bridge.go` 选定直连账号、上传整段视频并审核返回的帧。
+  此路径不进入插件采集。按轮保存用量和服务档位，复用本站计价，汇总后扣费。
+- `gateway.non_stream_client_disconnect_timeout` 控制 Anthropic 非流式断线等待，默认 1800 秒，
+  设为 0 可关闭。见 `gateway_nonstream_drain.go`。账号重置卡的 5h 和 7d 触发条件独立，
+  启用时至少选一项。自定义 OpenAI API Key 的 `openai_ignore_default_service_tier_downgrade` 默认关闭。
+- GPT-6.3 Astra 支持音频的范围由分组可用账号的共同能力决定，转 Chat Completions 的账号不声明音频。
+  Codex 内置版本 0.177.3，保留经验证的旧版手动覆盖，自动同步继续受本地验证限制。
+  密钥页使用 `KeysView.vue` 和 `ccswitchImport.ts` 按分组能力选择导入目标。
+- 后端回归入口包括 `gateway_video_read_test.go`、`codex_video_read_config_test.go`、
+  `openai_gpt63_test.go`、`openai_quota_auto_reset_test.go` 和 `gateway_nonstream_drain_messages_test.go`。
+  前端覆盖密钥导入、账号创建与编辑、渠道覆盖设置。
+
 ## 数据采集插件（宿主已随 r17.11 部署，采集包未安装）
 
 支持独立的 `data.capture.v1` 槽位、三个可选 RPC，以及管理员列表/下载和 UI Bridge。网关六个业务入口
