@@ -1,5 +1,5 @@
 <template>
-  <header class="glass sticky top-0 z-30 border-b border-gray-200/50 dark:border-dark-700/50">
+  <header class="console-header glass sticky top-0 z-30 border-b border-gray-200/50 dark:border-dark-700/50">
     <div class="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 md:px-6">
       <!-- Left: Mobile Menu Toggle + Page Title -->
       <div class="flex shrink-0 items-center gap-2 sm:gap-4">
@@ -58,6 +58,13 @@
         <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
         <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
 
+        <router-link v-if="user && memberLevel && membership.visible('/vip') && !appStore.backendModeEnabled"
+          to="/vip" :title="memberLevel.name" :style="{ backgroundColor: 'color-mix(in srgb, ' + memberLevel.color + ' 18%, transparent)' }"
+          class="member-link flex shrink-0 items-center gap-1 rounded-lg py-1 pl-1 pr-2 text-xs font-bold text-gray-900 dark:text-gray-100">
+          <MemberCrest :key="memberLevel.id" :level="memberLevel" :index="badgeIndex" class="hidden w-8 sm:block" miniature />
+          VIP {{ badgeIndex }}
+          <span v-if="badgeIndex !== membership.levelIndex" class="text-[10px] font-medium">{{ t('membership.badgePreview') }}</span>
+        </router-link>
         <!-- Balance Display -->
         <div
           v-if="user"
@@ -112,14 +119,16 @@
             class="flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-dark-800"
             :aria-label="t('common.userMenu')"
           >
-            <div class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-medium text-white shadow-sm">
-              <img
-                v-if="avatarUrl"
-                :src="avatarUrl"
-                :alt="displayName"
-                class="h-full w-full object-cover"
-              >
-              <span v-else>{{ userInitials }}</span>
+            <div class="avatar-frame">
+              <div class="avatar-face flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-medium text-white shadow-sm">
+                <img
+                  v-if="avatarUrl"
+                  :src="avatarUrl"
+                  :alt="displayName"
+                  class="h-full w-full object-cover"
+                >
+                <span v-else>{{ userInitials }}</span>
+              </div>
             </div>
             <div class="hidden text-left md:block">
               <div class="text-sm font-medium text-gray-900 dark:text-white">
@@ -260,6 +269,8 @@ import { useModelPlazaPrefetch } from '@/composables/useModelPlazaPrefetch'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
+import MemberCrest from '@/components/user/MemberCrest.vue'
+import { useMembershipStore } from '@/stores/membership'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
@@ -278,6 +289,10 @@ const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
 
 const user = computed(() => authStore.user)
+const membership = useMembershipStore()
+const adminPage = computed(() => route.meta.requiresAdmin || route.path.startsWith('/admin/'))
+const badgeIndex = computed(() => adminPage.value ? membership.levelIndex : membership.displayIndex)
+const memberLevel = computed(() => adminPage.value ? membership.summary?.config.levels[badgeIndex.value] : membership.displayLevel)
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)

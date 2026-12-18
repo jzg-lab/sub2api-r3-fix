@@ -23,6 +23,7 @@
         </div>
         <p class="reveal-amount text-4xl font-bold text-primary-600 dark:text-primary-300">+${{ reward.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 8 }) }}</p>
         <p>{{ t('dashboard.boxes.deposited') }}</p>
+        <p v-if="reward === 5000" class="text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.boxes.cap') }}</p>
         <button type="button" class="btn btn-primary" @click="reward = undefined">{{ t('dashboard.checkin.dismiss') }}</button>
       </div>
     </BaseDialog>

@@ -1,5 +1,5 @@
 <template>
-  <component :is="isEmbedded ? AppLayout : 'div'" class="plaza-page">
+  <component :is="isEmbedded ? AppLayout : auth.isAuthenticated ? MemberSurface : 'div'" class="plaza-page">
     <div class="plaza-shell">
       <PlazaNavBar v-if="!isEmbedded" />
       <main>
@@ -15,6 +15,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import MemberSurface from '@/components/layout/MemberSurface.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelPlazaContent from '@/components/modelPlaza/ModelPlazaContent.vue'
@@ -100,14 +101,14 @@ async function refreshMonitor() {
   monitorDue = Date.now() + 60_000
   try {
     const filter = { range: '24h' as const, platforms: [], groupIds: [], models: [] }
-    const [snapshot, matrix] = await Promise.all([
-      getSnapshot(filter, false, request.signal),
-      getMatrix(filter, 'platform_group_model', false, request.signal, { includeOutputTPS: true, preserveModelNames: true })
-    ])
+    const matrix = await getMatrix(filter, 'platform_group_model', false, request.signal, { includeOutputTPS: true, preserveModelNames: true })
+    if (request.signal.aborted) return
+    // Older servers only expose the polling interval on the snapshot.
+    const interval = matrix.refresh_interval_seconds ?? (await getSnapshot(filter, false, request.signal)).config.refresh_interval_seconds
     if (request.signal.aborted) return
     monitor.value = matrix
     monitorUnavailable.value = false
-    monitorDue = Date.now() + Math.max(60, snapshot.config.refresh_interval_seconds) * 1000
+    monitorDue = Date.now() + Math.max(60, interval) * 1000
   } catch {
     if (!request.signal.aborted) {
       monitor.value = null

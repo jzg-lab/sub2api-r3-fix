@@ -144,6 +144,22 @@ func TestSharedSubscriptionPinnedKey(t *testing.T) {
 	require.Equal(t, 100.0, key.User.Balance)
 }
 
+func TestSharedSubscriptionPinnedKeyCanUseSeparateRouteGrant(t *testing.T) {
+	svc, repo, key, group := sharedSubscriptionFixture(t)
+	group.SubscriptionType, group.IsExclusive = legacyRouteSubscriptionType, true
+	key.BillingSubscriptionID = &repo.subs[0].ID
+	grant := repo.subs[0]
+	grant.ID++
+	grant.LegacyRouteGroupID = &group.ID
+	repo.subs = append(repo.subs, grant)
+	sub, err := svc.ResolveBillingSubscription(t.Context(), key)
+	require.NoError(t, err)
+	require.Equal(t, *key.BillingSubscriptionID, sub.ID)
+	repo.subs[1].ExpiresAt = svc.now()
+	_, err = svc.ResolveBillingSubscription(t.Context(), key)
+	require.ErrorIs(t, err, ErrGroupNotAllowed)
+}
+
 func TestSharedSubscriptionDoesNotSpendWalletWhenExhausted(t *testing.T) {
 	svc, repo, key, _ := sharedSubscriptionFixture(t)
 	repo.subs[0].DailyUsageUSD = 10

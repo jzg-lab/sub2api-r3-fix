@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import { claimDailyCheckin, getDailyCheckin, getCheckinMonth, getDailyGiftBoxes, openDailyGiftBox, type DailyCheckin } from '@/api/user'
+import { claimDailyCheckin, claimMakeupCheckin, getDailyCheckin, getCheckinMonth, getDailyGiftBoxes, openDailyGiftBox, type DailyCheckin } from '@/api/user'
 import dashboard from '@/i18n/locales/zh/dashboard'
 import common from '@/i18n/locales/zh/common'
 import DailyGiftBoxes from '@/components/user/DailyGiftBoxes.vue'
@@ -10,7 +10,7 @@ import UserDailyCheckin from '@/views/user/DailyCheckinView.vue'
 const refreshUser = vi.hoisted(() => vi.fn().mockResolvedValue({}))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ refreshUser }) }))
 
-vi.mock('@/api/user', () => ({ getDailyCheckin: vi.fn(), claimDailyCheckin: vi.fn(), getCheckinMonth: vi.fn().mockResolvedValue([]), getDailyGiftBoxes: vi.fn(), openDailyGiftBox: vi.fn() }))
+vi.mock('@/api/user', () => ({ getDailyCheckin: vi.fn(), claimDailyCheckin: vi.fn(), claimMakeupCheckin: vi.fn(), getCheckinMonth: vi.fn().mockResolvedValue([]), getDailyGiftBoxes: vi.fn(), openDailyGiftBox: vi.fn() }))
 
 const state: DailyCheckin = {
   eligible: true, permanent: true, checked_in: false, streak: 6, reward: 0,
@@ -24,6 +24,49 @@ function render() {
 afterEach(() => { vi.clearAllMocks(); vi.useRealTimers() })
 
 describe('daily check-in', () => {
+  const usage = { ...state, today: '2027-01-02', permanent: false, eligible: false, token_target: 100000000,
+    makeup_days: ['2026-12-27', '2027-01-02'], today_tokens: 100000000 }
+  const makeup = { day: usage.today, reward: 5.33, week_streak: 7, milestones: [] }
+  it('allows a deliberate choice of today without recharge after reaching the token target', async () => {
+    vi.mocked(getDailyCheckin).mockResolvedValueOnce({ ...usage, today_tokens: 99999999 }).mockResolvedValueOnce(usage)
+    vi.mocked(claimMakeupCheckin).mockResolvedValue({ ...usage, ...received, makeup, makeup_days: ['2026-12-27'] })
+    const w = render()
+    await flushPromises()
+    expect(w.text()).toContain('99,999,999')
+    expect(w.get('.makeup-day').element.disabled).toBe(true)
+    await w.get('[aria-labelledby="makeup-title"] button').trigger('click')
+    await flushPromises()
+    expect(w.get('button.btn-primary').element.disabled).toBe(true)
+    await w.get('[aria-label="2027-01-02"]').trigger('click')
+    await w.get('[aria-labelledby="makeup-title"] .btn-primary').trigger('click')
+    await flushPromises()
+    expect(claimMakeupCheckin).toHaveBeenCalledWith(usage.today, usage.today)
+    expect(w.get('[role=dialog]').text()).toContain('$5.33')
+    expect(w.text()).toContain('今日补签次数已用完')
+    w.unmount()
+  })
+
+  it('repairs a previous month after normal check-in and recovers only the make-up deposit', async () => {
+    const previous = { ...usage, ...received, today: usage.today, makeup_days: ['2026-12-27'] }
+    const record = { ...makeup, day: '2026-12-27', reward: 0.24, week_streak: 0 }
+    vi.mocked(getDailyCheckin).mockResolvedValueOnce(previous).mockResolvedValueOnce({ ...previous, makeup: record, makeup_days: [] })
+    vi.mocked(claimMakeupCheckin).mockRejectedValueOnce(new Error('offline'))
+    const w = render()
+    await flushPromises()
+    expect(w.findAll('.makeup-day')).toHaveLength(7)
+    expect(w.get('[aria-label="2027-01-02"]').element.disabled).toBe(true)
+    await w.get('[aria-label="2026-12-27"]').trigger('click')
+    await w.get('[aria-labelledby="makeup-title"] .btn-primary').trigger('click')
+    await flushPromises()
+    expect(claimMakeupCheckin).toHaveBeenCalledWith('2026-12-27', usage.today)
+    await w.get('button').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=dialog]').text()).toContain('$0.24')
+    expect(w.get('[role=dialog]').text()).not.toContain('$5.33')
+    expect(getCheckinMonth).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
   it('shows the credited amount and disables repeat claims', async () => {
     vi.mocked(getDailyCheckin).mockResolvedValue(state)
     vi.mocked(claimDailyCheckin).mockResolvedValue(received)
@@ -125,5 +168,19 @@ it('recovers a credited gift box after the open response is lost', async () => {
   expect(w.get('[role=dialog]').text()).toContain('隐藏款')
   expect(w.text()).toContain('今天的惊喜已收下')
   expect(openDailyGiftBox).toHaveBeenCalledTimes(1)
+  w.unmount()
+})
+
+it('reveals the mystery box cap only after crediting', async () => {
+  const today = { day: '2026-12-18', next_day: state.next_day, available: true }
+  vi.mocked(getDailyGiftBoxes).mockResolvedValueOnce(today)
+  vi.mocked(openDailyGiftBox).mockResolvedValueOnce({ ...today, available: false, reward: 5000, tier: 'daily' })
+  const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { ...common, ...dashboard } } })
+  const w = mount(DailyGiftBoxes, { global: { plugins: [i18n], stubs: { teleport: true } } })
+  await flushPromises()
+  expect(w.text()).not.toContain('5,000')
+  await w.get('button').trigger('click')
+  await flushPromises()
+  expect(w.get('[role=dialog]').text()).toContain('奖励上限 $5,000')
   w.unmount()
 })

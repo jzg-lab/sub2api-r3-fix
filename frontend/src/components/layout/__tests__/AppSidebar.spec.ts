@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
+import { userMenu } from '@/utils/memberMenu'
 
 const componentPath = resolve(dirname(fileURLToPath(import.meta.url)), '../AppSidebar.vue')
 const componentSource = readFileSync(componentPath, 'utf8')
@@ -65,8 +66,10 @@ describe('AppSidebar header styles', () => {
 
 describe('AppSidebar subscription feature flag', () => {
   it('gates the My Subscriptions entry behind the subscription public-settings flag', () => {
-    expect(componentSource).toContain('const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)')
-    expect(componentSource).toMatch(/path: '\/subscriptions'[^\n]*featureFlag: flagSubscription/)
+    const paths = (enabled: boolean) => userMenu({ subscription_enabled: enabled }, false, k => k).map(i => i.path)
+    expect(paths(true)).toContain('/subscriptions')
+    expect(paths(false)).not.toContain('/subscriptions')
+    expect(componentSource).toContain('userMenu(appStore.cachedPublicSettings, authStore.isSimpleMode, t)')
   })
 
   it('places group and subscription management together outside the orders menu', () => {
@@ -75,10 +78,12 @@ describe('AppSidebar subscription feature flag', () => {
   })
 
   it('derives the purchase entry label from the site billing mode', () => {
-    expect(componentSource).toContain("import { resolveSiteBillingMode } from '@/utils/siteBillingMode'")
-    expect(componentSource).toMatch(/case 'recharge_only':\s*return t\('nav\.recharge'\)/)
-    expect(componentSource).toMatch(/case 'subscription_only':\s*return t\('nav\.subscribe'\)/)
-    expect(componentSource).toMatch(/path: '\/purchase'[^\n]*label: purchaseNavLabel\.value/)
+    const label = (subscription: boolean, disabled: boolean) =>
+      userMenu({ subscription_enabled: subscription, payment_balance_disabled: disabled }, false, k => k)
+        .find(i => i.path === '/purchase')?.label
+    expect(label(false, false)).toBe('nav.recharge')
+    expect(label(true, true)).toBe('nav.subscribe')
+    expect(label(true, false)).toBe('nav.buySubscription')
   })
 })
 
@@ -86,7 +91,9 @@ describe('AppSidebar MCP entry', () => {
   it('uses the MCP logo and shows the entry only when the deployment enables MCP', () => {
     expect(componentSource).toContain("render: () => h(Icon, { name: 'mcp' })")
     expect(componentSource).toContain('const flagMCP = makeSidebarFlag(FeatureFlags.mcp)')
-    expect(componentSource).toMatch(/path: '\/settings\/mcp'[^\n]*icon: MCPIcon, featureFlag: flagMCP/)
+    expect(componentSource).toContain("'/settings/mcp': MCPIcon")
+    expect(userMenu({ mcp_enabled: true }, false, k => k).map(i => i.path)).toContain('/settings/mcp')
+    expect(userMenu({}, false, k => k).map(i => i.path)).not.toContain('/settings/mcp')
     expect(componentSource).toMatch(/if \(flagMCP\(\)\) filtered\.push\(\{ path: '\/settings\/mcp'[^\n]*icon: MCPIcon/)
     expect(componentSource).not.toMatch(/path: '\/settings\/mcp'[^\n]*PluginIcon/)
   })

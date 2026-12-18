@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 40" preserveAspectRatio="none">
+  <defs>
+    <g id="quarter">
+      <path d="M1 20V10Q1 1 10 1H94L99 3H108L112 1H116" stroke="black" stroke-width="1.2" fill="none"/>
+      <path d="M4 16V11C10 11 11 6 11 4H47M54 4H85L90 6H100" fill="none" stroke="black" stroke-width=".72" opacity=".85"/>
+      <path d="M3 20 5 15 7 20ZM6 14Q9 7 17 6Q11 11 6 14M10 7Q14 1 26 4Q15 4 10 7M27 4Q50 4 54 8Q42 6 27 4M73 6Q85 5 95 8Q85 8 73 6"/>
+      <path d="M11 7Q19 3 25 7Q18 8 11 7M47 4 50 2.4 53 4 50 5.6ZM102 4 109 4 112 6Z"/>
+      <circle cx="6" cy="6" r="1.1"/><circle cx="17.5" cy="10" r=".85"/>
+    </g>
+    <g id="half">
+      <use href="#quarter"/><use href="#quarter" transform="translate(232 0) scale(-1 1)"/>
+      <path d="M112 4 116 1 120 4 116 7Z"/>
+    </g>
+  </defs>
+  <use href="#half"/><use href="#half" transform="translate(0 40) scale(1 -1)"/>
+</svg>

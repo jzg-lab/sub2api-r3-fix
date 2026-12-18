@@ -41,6 +41,9 @@ func RegisterAdminRoutes(
 
 		// 用户管理
 		registerUserManagementRoutes(admin, h)
+		admin.GET("/membership", h.Redeem.ListMembers)
+		admin.PUT("/membership", h.Redeem.UpdateMembership)
+		admin.PUT("/membership/:id", h.Redeem.AssignMembership)
 
 		// 分组管理
 		registerGroupRoutes(admin, h)

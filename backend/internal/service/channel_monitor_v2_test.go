@@ -153,7 +153,7 @@ func TestParseChannelMonitorV2GroupBy(t *testing.T) {
 
 func TestChannelMonitorV2MatrixForwardsGroupingAndAdminScope(t *testing.T) {
 	want := &ChannelMonitorV2Matrix{GroupBy: ChannelMonitorV2GroupByPlatformModel}
-	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true}, matrix: want}
+	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true, RefreshIntervalSeconds: 300}, matrix: want}
 	result, err := NewChannelMonitorV2Service(repo).Matrix(context.Background(), ChannelMonitorV2Filter{}, ChannelMonitorV2GroupByPlatformModel, true)
 	require.NoError(t, err)
 	require.Same(t, want, result)
@@ -161,6 +161,7 @@ func TestChannelMonitorV2MatrixForwardsGroupingAndAdminScope(t *testing.T) {
 	require.True(t, repo.admin)
 
 	_, err = NewChannelMonitorV2Service(repo).Matrix(context.Background(), ChannelMonitorV2Filter{}, "bad", false)
+	require.Equal(t, 300, result.RefreshIntervalSeconds)
 	require.ErrorIs(t, err, ErrChannelMonitorV2InvalidGroupBy)
 }
 

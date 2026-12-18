@@ -27,7 +27,7 @@ beforeEach(() => {
   api.mockResolvedValue({ data: plazaFixture(), etag: 'version-1' })
 })
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
-const create = () => mount(ModelPlazaView, { global: { stubs: { PlazaNavBar: true, ModelPlazaContent: true } } })
+const create = () => mount(ModelPlazaView, { global: { stubs: { MemberSurface: { template: '<div><slot /></div>' }, PlazaNavBar: true, ModelPlazaContent: true } } })
 describe('live model prices', () => {
   it('shares an in-flight catalog and waits for prices before loading monitoring', async () => {
     state.auth = reactive({ isAuthenticated: true, user: { id: 1 } })
@@ -44,7 +44,7 @@ describe('live model prices', () => {
     await flushPromises()
     expect(api).toHaveBeenCalledTimes(1)
     expect(wrapper.findComponent(ModelPlazaContent).props('response')).not.toBeNull()
-    expect(get).toHaveBeenCalledTimes(2)
+    expect(get).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
   it('shows prefetched prices during revalidation and clears them on denial', async () => {
@@ -79,10 +79,10 @@ describe('live model prices', () => {
     expect(wrapper.findComponent(ModelPlazaContent).props('response')).not.toBeNull()
     wrapper.unmount()
   })
-  it('loads exact model statistics for signed-in plaza viewers', async () => {
+  it.each([true, false])('honors the monitoring interval with matrix metadata available: %s', async (withInterval) => {
     state.monitorEnabled = true
     state.auth = reactive({ isAuthenticated: true, user: { id: 1 } })
-    const matrix = { coverage: {}, group_by: 'platform_group_model', items: [] }
+    const matrix = { refresh_interval_seconds: withInterval ? 300 : undefined, coverage: {}, group_by: 'platform_group_model', items: [] }
     const get = vi.spyOn(apiClient, 'get').mockImplementation(async url => ({
       data: url.endsWith('/matrix') ? matrix : { config: { refresh_interval_seconds: 300 } },
     }))
@@ -92,6 +92,11 @@ describe('live model prices', () => {
       params: expect.objectContaining({ range: '24h', group_by: 'platform_group_model', include_output_tps: true, preserve_model_names: true }),
     }))
     expect(wrapper.findComponent(ModelPlazaContent).props('monitor')).toEqual(matrix)
+    const callsPerPoll = withInterval ? 1 : 2
+    await vi.advanceTimersByTimeAsync(297000)
+    expect(get).toHaveBeenCalledTimes(callsPerPoll)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(get).toHaveBeenCalledTimes(2 * callsPerPoll)
     wrapper.unmount()
   })
   it('revalidates at 3 seconds, keeps data on 304/failure and aborts on unmount', async () => {

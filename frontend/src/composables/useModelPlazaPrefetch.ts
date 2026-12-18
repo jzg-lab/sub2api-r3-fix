@@ -14,23 +14,16 @@ interface Prefetch {
 // One handoff within this tab. Never persist personalized prices or poll outside the plaza.
 let pending: Prefetch | undefined
 
-function take(userId: number | undefined, locale: string) {
-  const entry = pending
-  if (!entry) return
+function matchingPrefetch(userId: number | undefined, locale: string) {
+  if (!pending) return
+  if (pending.userId === userId && pending.locale === locale && pending.token === localStorage.getItem('auth_token')) return pending
+  pending.controller.abort()
+  clearTimeout(pending.expiry)
   pending = undefined
-  clearTimeout(entry.expiry)
-  if (entry.userId === userId && entry.locale === locale && entry.token === localStorage.getItem('auth_token')) {
-    return entry
-  }
-  entry.controller.abort()
 }
 
 export function prefetchPlaza(userId: number | undefined, locale: string) {
-  if (document.hidden || !navigator.onLine) return
-  if (pending && pending.userId === userId && pending.locale === locale &&
-    pending.token === localStorage.getItem('auth_token')) return
-  pending?.controller.abort()
-  clearTimeout(pending?.expiry)
+  if (document.hidden || !navigator.onLine || matchingPrefetch(userId, locale)) return
   const controller = new AbortController()
   const entry: Prefetch = {
     userId, locale, controller, token: localStorage.getItem('auth_token'),
@@ -50,8 +43,10 @@ export function prefetchPlaza(userId: number | undefined, locale: string) {
 }
 
 export function takePlazaPrefetch(userId: number | undefined, locale: string, signal: AbortSignal) {
-  const entry = take(userId, locale)
+  const entry = matchingPrefetch(userId, locale)
   if (!entry) return
+  pending = undefined
+  clearTimeout(entry.expiry)
   const cancel = () => entry.controller.abort()
   signal.addEventListener('abort', cancel, { once: true })
   return entry.result.finally(() => signal.removeEventListener('abort', cancel))

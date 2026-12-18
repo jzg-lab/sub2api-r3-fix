@@ -179,6 +179,7 @@ export interface MonitorMatrixRow {
 }
 
 export interface MonitorMatrixResponse {
+  refresh_interval_seconds?: MonitorConfig['refresh_interval_seconds']
   coverage: MonitorCoverage
   group_by: MonitorMatrixGroupBy
   items: MonitorMatrixRow[]

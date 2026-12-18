@@ -204,6 +204,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/vip',
+    name: 'Membership',
+    component: () => import('@/views/user/MembershipView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'membership.title', title: 'Membership' }
+  },
+  {
     path: '/activities/checkin',
     name: 'DailyCheckin',
     component: () => import('@/views/user/DailyCheckinView.vue'),
@@ -484,6 +490,12 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'admin.audit.title',
       descriptionKey: 'admin.audit.description'
     }
+  },
+  {
+    path: '/admin/membership',
+    name: 'AdminMembership',
+    component: () => import('@/views/admin/MembershipView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'membership.admin', title: 'Membership management' }
   },
   {
     path: '/admin/users',

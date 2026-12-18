@@ -129,6 +129,20 @@ func (h *RedeemHandler) ClaimDailyCheckin(c *gin.Context) {
 	respondDailyReward(c, h.redeemService.ClaimDailyCheckin)
 }
 
+func (h *RedeemHandler) ClaimMakeupCheckin(c *gin.Context) {
+	var req struct {
+		Day   string `json:"day" binding:"required,datetime=2006-01-02"`
+		Today string `json:"today" binding:"required,datetime=2006-01-02"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid check-in date")
+		return
+	}
+	respondDailyReward(c, func(ctx context.Context, uid int64) (*service.DailyCheckin, error) {
+		return h.redeemService.ClaimMakeupCheckin(ctx, uid, req.Day, req.Today)
+	})
+}
+
 func respondDailyReward[T any](c *gin.Context, action func(context.Context, int64) (*T, error)) {
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
 	if !ok {
