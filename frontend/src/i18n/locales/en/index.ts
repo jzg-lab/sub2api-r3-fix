@@ -1,3 +1,4 @@
+import tools from './tools'
 import membership from './membership'
 import adminAccessKeys from './adminAccessKeys'
 import mcp from './mcp'
@@ -10,6 +11,7 @@ import admin from './admin'
 import misc from './misc'
 
 export default {
+  ...tools,
   membership,
   adminAccessKeys,
   mcp,

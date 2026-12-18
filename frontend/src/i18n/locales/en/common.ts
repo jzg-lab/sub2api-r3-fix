@@ -164,6 +164,8 @@ export default {
 
   // Navigation
   nav: {
+    online: 'Online chat',
+    tokenRanking: 'Token leaderboard',
     dashboard: 'Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',

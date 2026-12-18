@@ -12,6 +12,7 @@ import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
+import { guides, nativeTools } from '@/utils/nativeTools'
 import { resolveRouteDocumentTitle } from './title'
 
 /**
@@ -226,6 +227,26 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'keys.title',
       descriptionKey: 'keys.description'
     }
+  },
+  { path: '/connect', redirect: guides[0].path },
+  ...guides.map(guide => ({
+    path: guide.path,
+    name: 'Guide-' + guide.client,
+    component: () => import('@/views/user/ConnectView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: guide.name, titleKey: 'guide.title' }
+  })),
+  ...nativeTools.map(tool => ({ path: tool.previous, redirect: tool.path })),
+  {
+    path: '/online',
+    name: 'Online',
+    component: () => import('@/views/user/OnlineView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Online chat', titleKey: 'nav.online' }
+  },
+  {
+    path: '/token-ranking',
+    name: 'TokenRanking',
+    component: () => import('@/views/user/TokenRankingView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Token leaderboard', titleKey: 'nav.tokenRanking' }
   },
   {
     path: '/quality-test',

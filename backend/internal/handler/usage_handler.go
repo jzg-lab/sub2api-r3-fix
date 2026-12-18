@@ -725,3 +725,24 @@ func (h *UsageHandler) GetMyAPIKeyDailyUsage(c *gin.Context) {
 		"end_date":   endTime.AddDate(0, 0, -1).Format("2006-01-02"),
 	})
 }
+
+// TokenRanking exposes only the top 50 and the authenticated user's position.
+func (h *UsageHandler) TokenRanking(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	period := c.DefaultQuery("period", "day")
+	if period != "day" && period != "week" {
+		response.BadRequest(c, "period must be day or week")
+		return
+	}
+	board, err := h.usageService.TokenRanking(c.Request.Context(), subject.UserID, period == "week")
+	if err != nil {
+		response.InternalError(c, "Failed to load token leaderboard")
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	response.Success(c, board)
+}
