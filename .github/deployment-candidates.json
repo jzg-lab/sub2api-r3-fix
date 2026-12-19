@@ -415,5 +415,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50463900317"
+  },
+  {
+    "id": "r17-32",
+    "source": "1d9c62a387823c534f918774e0cf9ceb8b5302f8",
+    "previous_source": "ca4824b34cd79215b208dd6ac5f66d19430a794f",
+    "version": "v0.2.30+r17.32",
+    "channel": "ordinary",
+    "summary": "修复路由规则弹窗遇到空名单后无法操作的问题。异常缓存判定采用同组同账号同模型其他用户的均值与标准差。合并账号状态列，路由状态列展示手测，细分手测失败原因并提高回答上限。",
+    "review": "生产绿槽 r17.31 ca4824b34cd79215b208dd6ac5f66d19430a794f 到本次代码包含主线 a673705ce 的手测结果上限 1 MiB、传输上限 8 MiB 和账号列调整。空名单固定返回数组，旧接口前端兼容。已开启过滤的组按排除本人后的总体方差判定，均值差需满足原差值及 2 个标准差，保留中位数和样本等门槛。生产核对四条已存规则过滤均未开启，不替管理员开启。原配置与存储格式不变，历史账单、用量、迁移、插件协议及运行环境无变化。回退兼容，旧版按下四分位判定。Go 1.27.5 路由、过滤、手测与内嵌资源回归通过，Node 24.24.0、pnpm 11.21.0 定向前端 8 项、语言 3 项、定向 ESLint、类型及生产构建通过。未主动调用付费上游，固定候选仍需完整 CI、隔离验收和新备份。",
+    "reviewed_by": "Codex 按用户本轮合并到 main、推送和上线指令审查生产到候选的全部差异。",
+    "input_source": "a743541849dd3f1d2bf344f999afed4127c53c98",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50494260021"
   }
 ]
