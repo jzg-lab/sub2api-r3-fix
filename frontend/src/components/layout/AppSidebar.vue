@@ -3,7 +3,7 @@
     class="sidebar"
     :class="[
       sidebarCollapsed ? 'w-[72px]' : 'w-64',
-      { '-translate-x-full lg:translate-x-0': !mobileOpen, 'user-console': !isAdmin }
+      { '-translate-x-full lg:translate-x-0': !mobileOpen, 'sidebar-user': !isAdmin }
     ]"
   >
     <!-- Logo/Brand -->
@@ -899,11 +899,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 @media (min-width: 1024px) and (max-height: 1020px) {
-  .user-console .sidebar-section { margin-bottom: 12px; }
-  .user-console .sidebar-section:last-child { margin-bottom: 0; }
-  .user-console .sidebar-section-title { margin-bottom: 4px; }
-  .user-console .sidebar-link { padding-block: 6px; margin-bottom: 2px; }
-  .user-console .sidebar-nav { padding-block: 12px; }
+  .sidebar-user .sidebar-section { margin-bottom: 12px; }
+  .sidebar-user .sidebar-section:last-child { margin-bottom: 0; }
+  .sidebar-user .sidebar-section-title { margin-bottom: 4px; }
+  .sidebar-user .sidebar-link { padding-block: 6px; margin-bottom: 2px; }
+  .sidebar-user .sidebar-nav { padding-block: 12px; }
 }
 
 .sidebar-logo {

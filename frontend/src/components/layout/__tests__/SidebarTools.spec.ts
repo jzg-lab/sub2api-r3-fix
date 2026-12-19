@@ -65,6 +65,13 @@ it('keeps the admin guide with the native tools, separate from billing and benef
   view.unmount()
 })
 
+it('keeps the fixed user sidebar outside the relative-positioned console content styles', () => {
+  auth.isAdmin = false
+  const view = render()
+  expect(view.get('.sidebar').classes()).not.toContain('user-console')
+  view.unmount()
+})
+
 it('preserves member visibility rules and the dashboard link', () => {
   auth.isAdmin = false
   const view = render()

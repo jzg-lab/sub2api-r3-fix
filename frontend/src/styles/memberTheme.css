@@ -253,7 +253,6 @@
   background-image: linear-gradient(90deg, var(--vip-mist), transparent 40%, var(--vip-mist));
 }
 .console-page[data-vip] .user-console::before { display: none; }
-[data-vip] .sidebar.user-console { position: fixed; }
 /* The active row is wrapped on all sides. The pattern never crosses its label. */
 .vip-satin .sidebar .sidebar-link-active {
   position: relative;
