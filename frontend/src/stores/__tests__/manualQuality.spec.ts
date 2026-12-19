@@ -2,6 +2,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n, loadLocaleMessages } from '@/i18n'
 import type { QualityResult } from '@/api/admin/manualQuality'
+import { nextTick } from 'vue'
+import { useAuthStore } from '../auth'
 import { useAppStore } from '../app'
 import { useManualQualityStore } from '../manualQuality'
 
@@ -26,6 +28,24 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers())
 
 describe('manual quality task lifecycle', () => {
+  it('isolates viewed runs by admin, account and result status', async () => {
+    const auth = useAuthStore()
+    const tests = useManualQualityStore()
+    const saved = { ...result, account_id: 7 }
+    auth.user = { id: 1 } as typeof auth.user
+    await nextTick()
+    tests.markViewed(saved)
+    expect(tests.isViewed(saved)).toBe(true)
+    expect(tests.isViewed({ ...saved, account_id: 8 })).toBe(false)
+    expect(tests.isViewed({ ...saved, status: 'failed' })).toBe(false)
+    auth.user = { id: 2 } as typeof auth.user
+    await nextTick()
+    expect(tests.isViewed(saved)).toBe(false)
+    auth.user = { id: 1 } as typeof auth.user
+    await nextTick()
+    expect(tests.isViewed(saved)).toBe(true)
+  })
+
   it('replaces the previous notice for a repeated test without removing other notices', async () => {
     const tests = useManualQualityStore()
     const app = useAppStore()

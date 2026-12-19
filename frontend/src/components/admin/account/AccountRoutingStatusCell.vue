@@ -36,10 +36,14 @@ const reasonText = computed(() => {
   const fmt = (val: number | null | undefined, multiplier: number, unit: string) =>
     val == null ? '—' : (val * multiplier).toFixed(2) + unit
   return {
-    ttft: label('max_ttft_seconds') + ' ' + fmt(stats?.ttft_avg_ms, 0.001, 's'),
+    ttft: stats?.ttft_avg_ms == null ? label('noTiming') : label('max_ttft_seconds') + ' ' + fmt(stats.ttft_avg_ms, 0.001, 's'),
     success: label('min_success_pct') + ' ' + fmt(stats?.success_rate, 100, '%'),
     cache: label('min_cache_pct') + ' ' + fmt(stats?.cache_hit_rate, 100, '%')
   }
 })
-const summary = computed(() => [label('minutes', { n: props.rule.window_minutes }), ...Object.values(reasonText.value)].join(' · '))
+const summary = computed(() => {
+  const { ttft, success, cache } = reasonText.value
+  const metrics = props.status?.stats.ttft_avg_ms == null ? [success, cache] : [ttft, success, cache]
+  return [label('minutes', { n: props.rule.window_minutes }), ...metrics].join(' · ')
+})
 </script>

@@ -41,8 +41,7 @@ func (r AccountRoutingRule) evaluate(stats AccountRecentStats) AccountRoutingSta
 	v := stats.View()
 	status := AccountRoutingStatus{State: "qualified", Stats: v}
 	// A route with no observations needs a small initial sample before any
-	// quality signal exists. Once requests exist, success and TTFT are
-	// immediate gates even when the cache sample minimum has not been reached.
+	// quality signal exists. Success and measured TTFT are immediate gates.
 	if v.Attempts == 0 && v.Attempts < int64(r.MinAttempts) {
 		status.State = "observing"
 		return status
@@ -67,7 +66,8 @@ func (r AccountRoutingRule) evaluate(stats AccountRecentStats) AccountRoutingSta
 
 func (r AccountRoutingRule) immediateQualityReasons(view AccountRecentStatsView) []string {
 	var reasons []string
-	if r.MaxTTFTSeconds > 0 && (view.TTFTAvgMs == nil || *view.TTFTAvgMs > r.MaxTTFTSeconds*1000) {
+	// Non-streaming tasks may have no timing. Only measured latency can exceed the limit.
+	if r.MaxTTFTSeconds > 0 && view.TTFTAvgMs != nil && *view.TTFTAvgMs > r.MaxTTFTSeconds*1000 {
 		reasons = append(reasons, "ttft")
 	}
 	if r.MinSuccessPct > 0 && (view.SuccessRate == nil || *view.SuccessRate < r.MinSuccessPct/100) {

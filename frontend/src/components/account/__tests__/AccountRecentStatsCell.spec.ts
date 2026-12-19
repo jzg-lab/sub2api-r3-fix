@@ -19,6 +19,17 @@ describe('AccountRecentStatsCell', () => {
     expect(wrapper.text()).not.toContain('fewSamples')
   })
 
+  it('omits missing first-token timing without dropping successful attempts or cache hits', () => {
+    const wrapper = mount(AccountRecentStatsCell, { props: { stats: {
+      ...stats, successes: 33, attempts: 33, failures: 0, success_rate: 1,
+      cache_hit_rate: 0.8246, ttft_avg_ms: null, latency_samples: 0
+    } } })
+    expect(wrapper.text()).toContain('100.00% (33/33)')
+    expect(wrapper.text()).toContain('82.46%')
+    expect(wrapper.text()).not.toContain('recentStats.ttft')
+    expect(wrapper.text()).not.toContain('—')
+  })
+
   it('distinguishes unknown data from a measured zero', () => {
     expect(mount(AccountRecentStatsCell).text()).toContain('noData')
     const wrapper = mount(AccountRecentStatsCell, { props: { stats: { ...stats, successes: 0, success_rate: 0, cache_hit_rate: null, ttft_avg_ms: null } } })

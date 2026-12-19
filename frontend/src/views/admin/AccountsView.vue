@@ -355,17 +355,14 @@
                 :rule="routingPreview.rule" :status="routingPreview.statuses?.[row.id]" :priority="row.priority"
               />
               <span v-else-if="routingError && Number(params.group) > 0" class="text-xs text-gray-500">{{ t('admin.accounts.routing.unknown') }}</span>
-              <div class="space-y-1 border-t border-gray-100 pt-1.5 first:border-0 first:pt-0 dark:border-dark-700">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <button class="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700" @click="manualQualityAccount = row">
-                    {{ t('admin.accounts.manualQuality.title') }}
-                  </button>
-                </div>
-                <span v-if="manualQualityById[row.id]" class="block max-w-48 text-[10px] leading-4 text-gray-500" :title="formatDateTime(manualQualityById[row.id].started_at)">
-                  {{ t(`admin.accounts.manualQuality.${manualQualityById[row.id].kind}`) }} · {{ manualQualityById[row.id].model }}
-                  <br />{{ t(`admin.accounts.manualQuality.status.${manualQualityById[row.id].status}`) }} · {{ formatDateTime(manualQualityById[row.id].started_at) }}
-                </span>
-                <span v-else class="block text-[10px] leading-4 text-gray-400">{{ t(manualQualityLoadError ? 'admin.accounts.manualQuality.summaryFailed' : 'admin.accounts.manualQuality.noResult') }}</span>
+              <div class="flex flex-nowrap items-center gap-1.5 whitespace-nowrap border-t border-gray-100 pt-1.5 text-xs first:border-0 first:pt-0 dark:border-dark-700">
+                <button class="shrink-0 rounded border border-gray-300 px-1.5 py-0.5 text-gray-600 hover:bg-gray-100 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700" @click="manualQualityAccount = row">
+                  {{ t('admin.accounts.manualQuality.title') }}
+                </button>
+                <template v-if="manualQualityById[row.id] && manualQualityById[row.id].status !== 'running'">
+                  <span v-if="manualQualityTasks.isViewed(manualQualityById[row.id])" class="text-gray-500 dark:text-gray-400">{{ t('admin.accounts.manualQuality.viewed') }}</span>
+                  <span v-else class="font-medium text-blue-600 dark:text-blue-400">{{ t('admin.accounts.manualQuality.unviewed') }}</span>
+                </template>
               </div>
             </div>
           </template>
@@ -522,7 +519,7 @@
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
-    <ManualQualityTestModal v-if="manualQualityAccount" :key="manualQualityAccount.id" :account="manualQualityAccount" :initial-result="manualQualityById[manualQualityAccount.id]" @close="manualQualityAccount = null" @result="onManualQualityResult" />
+    <ManualQualityTestModal v-if="manualQualityAccount" :key="manualQualityAccount.id" :account="manualQualityAccount" :initial-result="manualQualityById[manualQualityAccount.id]" @close="manualQualityAccount = null" @result="onManualQualityResult" @viewed="onManualQualityViewed" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
@@ -1050,6 +1047,7 @@ const queueBatchedUsage = (account: Account, options?: { force?: boolean; source
 
 const refreshTodayStatsBatch = async () => {
   void refreshRoutingStatus()
+  if (!hiddenColumns.has('routing')) void refreshManualQuality()
   if (hiddenColumns.has('today_stats') && hiddenColumns.has('usage') && hiddenColumns.has('recent_stats')) {
     todayStatsLoading.value = false
     todayStatsError.value = null
@@ -1094,18 +1092,22 @@ const refreshTodayStatsBatch = async () => {
 
 const manualQualityAccount = ref<Account | null>(null)
 const manualQualityById = ref<Record<number, QualityResult>>({})
-const manualQualityLoadError = ref(false)
+const manualQualityTasks = useManualQualityStore()
 let manualQualitySequence = 0
 const onManualQualityResult = (result: QualityResult) => {
-  ++manualQualitySequence
-  manualQualityById.value = { ...manualQualityById.value, [result.account_id]: result }
+  const current = manualQualityById.value[result.account_id]
+  if (current && Date.parse(result.started_at) < Date.parse(current.started_at)) return
+  if (current?.run_id === result.run_id && (current.status === result.status ||
+    result.status === 'running' || result.status === 'unknown' && current.status !== 'running')) return
+  manualQualityById.value[result.account_id] = result
 }
-const manualQualityTasks = useManualQualityStore()
+const onManualQualityViewed = (result: QualityResult) => {
+  const latest = manualQualityById.value[result.account_id]
+  if (latest?.run_id === result.run_id && latest.status === result.status) manualQualityTasks.markViewed(result)
+}
 watch(() => Object.values(manualQualityTasks.tasks).filter(task => task.saved).map(task => task.result), results => {
   for (const result of results) {
-    if (!result) continue
-    const current = manualQualityById.value[result.account_id]
-    if (!current || ((result.run_id !== current.run_id || result.status !== current.status) && Date.parse(result.started_at) >= Date.parse(current.started_at))) onManualQualityResult(result)
+    if (result) onManualQualityResult(result)
   }
 }, { immediate: true })
 const refreshManualQuality = async () => {
@@ -1115,10 +1117,15 @@ const refreshManualQuality = async () => {
   try {
     const summaries = await manualQualityAPI.summaries(ids)
     if (sequence !== manualQualitySequence) return
+    // A background test may have completed while the batch was in flight.
+    const previous = manualQualityById.value
     manualQualityById.value = Object.fromEntries(summaries.map(value => [value.account_id, value]))
-    manualQualityLoadError.value = false
+    for (const id of ids) {
+      const local = previous[id]
+      if (local && local.status !== 'running') onManualQualityResult(local)
+    }
   } catch {
-    if (sequence === manualQualitySequence) manualQualityLoadError.value = true
+    // Keep the last known results until the next list refresh.
   }
 }
 

@@ -130,6 +130,48 @@ func TestAccountRoutingTrialAppliesImmediateGatesBeforeCacheSampleMinimum(t *tes
 	require.True(t, rule.trialQualityPasses(noObservations), "one small initial sample is needed to establish live metrics")
 }
 
+func TestAccountRoutingUntimedSuccessDoesNotBlockCheaperLine(t *testing.T) {
+	_, accounts, cache := routingFixture(t, PlatformOpenAI)
+	rule := DefaultAccountRoutingRule()
+	rule.Enabled = true
+	rule.MinAttempts = 50
+	pool, _ := routingPool(accounts)
+	// Same priority, with the cheaper line still collecting cache samples.
+	accounts[1].Priority, accounts[4].Priority = 2, 2
+	accounts[1].RateMultiplier, accounts[4].RateMultiplier = new(0.13), new(0.085)
+	sample := AccountRecentStats{Successes: 33, InputTokens: 10000, CacheReadTokens: 8246}
+	cache.stats[5] = sample
+	preview := func() AccountRoutingStatus {
+		statuses, err := BuildAccountRoutingStatus(t.Context(), cache, accounts, rule)
+		require.NoError(t, err)
+		return statuses[5]
+	}
+	status := preview()
+	require.Equal(t, "observing", status.State)
+	require.Nil(t, status.Stats.TTFTAvgMs)
+	require.Empty(t, status.Reasons)
+	require.Contains(t, rule.order(pool, cache.stats, true), int64(5))
+	require.NotContains(t, rule.order(pool, cache.stats, false), int64(5))
+	sample.Successes = 50
+	cache.stats[5] = sample
+	require.Equal(t, "qualified", preview().State)
+	require.Equal(t, 1, preview().Rank)
+	require.Same(t, pool[4], rule.order(pool, cache.stats, false).best(pool[1], pool[4]))
+	sample.CacheReadTokens = 7999
+	require.Equal(t, []string{"cache"}, rule.evaluate(sample).Reasons)
+	sample.Failures = 8
+	require.Equal(t, []string{"success"}, rule.evaluate(sample).Reasons)
+	sample.Failures = 0
+	sample.Successes = 34
+	sample.TTFTCount, sample.TTFTSumMs = 1, 5001
+	cache.stats[5] = sample
+	require.Equal(t, []string{"ttft"}, preview().Reasons)
+	require.NotContains(t, rule.order(pool, cache.stats, true), int64(5))
+	sample.TTFTSumMs = 5000
+	require.True(t, rule.trialQualityPasses(sample))
+	require.Equal(t, []string{"success"}, rule.evaluate(AccountRecentStats{Failures: 2}).Reasons)
+}
+
 func TestAccountRoutingPreferenceAndFallback(t *testing.T) {
 	settings, accounts, cache := routingFixture(t, PlatformOpenAI)
 	rule, err := settings.GetAccountRoutingRule(context.Background(), 20)

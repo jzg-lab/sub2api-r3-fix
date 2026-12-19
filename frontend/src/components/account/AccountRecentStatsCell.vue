@@ -11,9 +11,9 @@
       <span class="text-gray-500 dark:text-gray-400">{{ t('admin.accounts.recentStats.cache') }}</span>
       <span class="rounded bg-purple-50 px-1.5 text-purple-700 dark:bg-purple-900/25 dark:text-purple-300">{{ percent(stats.cache_hit_rate) }}</span>
     </div>
-    <div class="flex items-center justify-between gap-3">
+    <div v-if="stats.ttft_avg_ms != null" class="flex items-center justify-between gap-3">
       <span class="text-gray-500 dark:text-gray-400">{{ t('admin.accounts.recentStats.ttft') }}</span>
-      <span class="text-gray-700 dark:text-gray-200">{{ stats.ttft_avg_ms == null ? '—' : `${(stats.ttft_avg_ms / 1000).toFixed(2)} s` }}</span>
+      <span class="text-gray-700 dark:text-gray-200">{{ (stats.ttft_avg_ms / 1000).toFixed(2) }} s</span>
     </div>
     <div v-if="stats.attempts < 10" class="text-gray-400">{{ t('admin.accounts.recentStats.fewSamples') }}</div>
   </div>

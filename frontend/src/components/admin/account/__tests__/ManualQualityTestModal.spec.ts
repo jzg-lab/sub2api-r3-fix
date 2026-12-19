@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ManualQualityTestModal from '../ManualQualityTestModal.vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAppStore } from '@/stores/app'
+import type { QualityResult } from '@/api/admin/manualQuality'
 import type { Account } from '@/types'
 
 const { api, models } = vi.hoisted(() => ({
@@ -16,9 +17,9 @@ const templates = [
   { kind: 'candy', prompt: 'candy default', reference_answer: '21' },
   { kind: 'pelican', prompt: 'pelican SVG', reference_answer: '' }
 ]
-const result = { ...templates[0], account_id: 7, model: 'm', upstream_model: 'upstream-m', status: 'completed', answer: '21', started_at: '2026-11-03T00:00:00Z', duration_ms: 42 }
-const mountModal = () => mount(ManualQualityTestModal, {
-  props: { account: { id: 7, name: 'upstream' } as Account },
+const result: QualityResult = { ...templates[0], kind: 'candy', run_id: 'run-1', account_id: 7, model: 'm', upstream_model: 'upstream-m', status: 'completed', answer: '21', started_at: '2026-11-03T00:00:00Z', duration_ms: 42 }
+const mountModal = (initialResult?: QualityResult) => mount(ManualQualityTestModal, {
+  props: { initialResult, account: { id: 7, name: 'upstream' } as Account },
   global: { stubs: {
     BaseDialog: { template: '<div><slot /></div>' },
     Select: { props: ['modelValue', 'options', 'id'], emits: ['update:modelValue'], template: '<select :id="id" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in options" :key="item.value" :value="item.value">{{ item.label }}</option></select>' }
@@ -36,6 +37,64 @@ beforeEach(async () => {
   models.mockResolvedValue([{ id: 'm', display_name: 'Model' }])
 })
 describe('ManualQualityTestModal', () => {
+  it('opens the latest model and template, marking it viewed only when visible in the foreground', async () => {
+    let intersect!: (visible: boolean) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = visible => callback([{ isIntersecting: visible }])
+      }
+      observe() {}
+      disconnect() {}
+    })
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    const latest: QualityResult = { ...result, model: 'gpt-6.3-astra', kind: 'pelican' }
+    api.result.mockResolvedValue(latest)
+    const wrapper = mountModal(latest)
+    try {
+      await flushPromises()
+      expect(api.result).toHaveBeenCalledWith(7, latest.model, latest.kind)
+      expect(api.run).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain(latest.model)
+      intersect(false)
+      expect(wrapper.emitted('viewed')).toBeUndefined()
+      intersect(true)
+      expect(wrapper.emitted('viewed')).toBeUndefined()
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(wrapper.emitted('viewed')).toEqual([[latest]])
+    } finally {
+      wrapper.unmount()
+      hidden.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+  it('does not mark a running test or failed detail fetch as viewed', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    try {
+      api.result.mockResolvedValueOnce({ ...result, status: 'running' }).mockRejectedValueOnce(new Error('offline'))
+      const wrapper = mountModal(result)
+      await flushPromises()
+      expect(wrapper.emitted('viewed')).toBeUndefined()
+      await wrapper.get('#quality-kind').setValue('pelican')
+      await flushPromises()
+      expect(wrapper.text()).toContain('offline')
+      expect(wrapper.emitted('viewed')).toBeUndefined()
+      wrapper.unmount()
+    } finally { vi.unstubAllGlobals() }
+  })
+  it('selects a newer summary over an earlier local test for a different model', async () => {
+    const first = mountModal()
+    await flushPromises()
+    await button(first, 'run').trigger('click')
+    await flushPromises()
+    first.unmount()
+    const latest = { ...result, run_id: 'run-2', model: 'another-model', started_at: '2026-11-03T01:00:00Z' }
+    api.result.mockResolvedValue(latest)
+    const reopened = mountModal(latest)
+    await flushPromises()
+    expect(api.result).toHaveBeenLastCalledWith(7, latest.model, latest.kind)
+    reopened.unmount()
+  })
   it('opens and saves without running; editing clears the reference', async () => {
     const wrapper = mountModal(); await flushPromises()
     expect(api.run).not.toHaveBeenCalled()

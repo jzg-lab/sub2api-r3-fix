@@ -26,7 +26,27 @@ export const useManualQualityStore = defineStore('manualQuality', () => {
   const auth = useAuthStore()
   const app = useAppStore()
   const tasks = ref<Record<string, QualityTask>>({})
+  // Keep only the last viewed run per administrator and account, never answers or prompts.
+  const viewed = ref<Record<number, string>>({})
+  const viewedKey = (accountId: number) => `manual-quality-viewed:${auth.user?.id}:${accountId}`
+  const runKey = (result: QualityResult) => `${result.run_id}:${result.status}`
+  function isViewed(result: QualityResult) {
+    const id = result.account_id
+    if (!auth.user?.id || !result.run_id) return false
+    if (viewed.value[id] === undefined) {
+      try { viewed.value[id] = localStorage.getItem(viewedKey(id)) || '' }
+      catch { viewed.value[id] = '' }
+    }
+    return viewed.value[id] === runKey(result)
+  }
+  function markViewed(result: QualityResult) {
+    if (!auth.user?.id || !result.run_id || result.status === 'running') return
+    viewed.value[result.account_id] = runKey(result)
+    try { localStorage.setItem(viewedKey(result.account_id), runKey(result)) }
+    catch { /* Keep the in-memory state when storage is unavailable. */ }
+  }
   function reset() {
+    viewed.value = {}
     const previous = tasks.value
     tasks.value = {}
     Object.values(previous).forEach(task => {
@@ -75,5 +95,5 @@ export const useManualQualityStore = defineStore('manualQuality', () => {
     return promise
   }
 
-  return { tasks, start, runAdmin, reset }
+  return { tasks, start, runAdmin, reset, isViewed, markViewed }
 })

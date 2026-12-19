@@ -5,12 +5,14 @@ import { flushPromises, mount } from '@vue/test-utils'
 import AccountsView from '../AccountsView.vue'
 
 const {
+  summaries,
   listAccounts,
   listWithEtag,
   getBatchTodayStats,
   getAllProxies,
   getAllGroups
 } = vi.hoisted(() => ({
+  summaries: vi.fn(),
   listAccounts: vi.fn(),
   listWithEtag: vi.fn(),
   getBatchTodayStats: vi.fn(),
@@ -18,6 +20,7 @@ const {
   getAllGroups: vi.fn()
 }))
 
+vi.mock('@/api/admin/manualQuality', () => ({ manualQualityAPI: { summaries } }))
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
@@ -49,7 +52,7 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    token: 'test-token'
+    user: { id: 42 }, token: 'test-token'
   })
 }))
 
@@ -77,6 +80,7 @@ const DataTableStub = {
         </div>
       </template>
       <div v-for="row in data" :key="row.id">
+        <div data-test="routing"><slot name="cell-routing" :row="row" /></div>
         <div data-test="capacity"><slot name="cell-capacity" :row="row" /></div>
         <div data-test="status"><slot name="cell-status" :row="row" /></div>
         <div data-test="account-rate"><slot name="cell-rate_multiplier" :row="row" /></div>
@@ -113,6 +117,7 @@ function mountView() {
         ImportDataModal: true,
         ReAuthAccountModal: true,
         AccountTestModal: true,
+        ManualQualityTestModal: true,
         AccountStatsModal: true,
         ScheduledTestsPanel: true,
         SyncFromCrsModal: true,
@@ -136,6 +141,7 @@ function mountView() {
 describe('admin AccountsView usage windows hint', () => {
   beforeEach(() => {
     localStorage.clear()
+    summaries.mockReset().mockResolvedValue([])
 
     listAccounts.mockReset()
     listWithEtag.mockReset()
@@ -158,6 +164,42 @@ describe('admin AccountsView usage windows hint', () => {
     getBatchTodayStats.mockResolvedValue({ stats: {} })
     getAllProxies.mockResolvedValue([])
     getAllGroups.mockResolvedValue([])
+  })
+
+  it('shows only the latest read state beside the manual test button across reloads', async () => {
+    const latest = { account_id: 1, run_id: 'run-1', model: 'gpt-6.3-astra', kind: 'candy', status: 'completed', started_at: '2026-12-12T15:03:45Z' }
+    summaries.mockResolvedValue([latest])
+    listAccounts.mockResolvedValue({
+      items: [{ id: 1, platform: 'openai', type: 'apikey' }, { id: 2, platform: 'openai', type: 'apikey' }],
+      total: 2, page: 1, page_size: 20, pages: 1
+    })
+    let wrapper = mountView()
+    await flushPromises()
+    expect(summaries).toHaveBeenCalledWith([1, 2])
+    const [row, empty] = wrapper.findAll('[data-test="routing"]')
+    const title = 'admin.accounts.manualQuality.title'
+    expect(empty.text()).toBe(title)
+    expect(row.text()).toBe(title + 'admin.accounts.manualQuality.unviewed')
+    expect(row.get('button').element.parentElement?.classList.contains('whitespace-nowrap')).toBe(true)
+    await row.get('button').trigger('click')
+    const modal = wrapper.getComponent({ name: 'ManualQualityTestModal' })
+    modal.vm.$emit('viewed', { ...latest, run_id: 'older' })
+    await flushPromises()
+    expect(row.text()).toContain('manualQuality.unviewed')
+    modal.vm.$emit('viewed', latest)
+    await flushPromises()
+    expect(row.text()).toBe(title + 'admin.accounts.manualQuality.viewed')
+    wrapper.unmount()
+    setActivePinia(createPinia())
+    wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="routing"]').text()).toContain('manualQuality.viewed')
+    wrapper.unmount()
+    summaries.mockResolvedValue([{ ...latest, run_id: 'run-2' }])
+    wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="routing"]').text()).toContain('manualQuality.unviewed')
+    wrapper.unmount()
   })
 
   it('keeps groups available when loading proxies fails', async () => {

@@ -32,7 +32,9 @@
         <button v-if="running" class="btn btn-secondary" @click="emit('close')">{{ t('qualityTest.background') }}</button>
       </div>
       <p v-if="running" role="status" class="text-sm text-gray-500">{{ t('admin.accounts.manualQuality.waitHint') }}</p>
-      <ManualQualityResult v-if="result" :result="result" />
+      <div v-if="result" ref="resultPanel" :key="result.run_id">
+        <ManualQualityResult :result="result" />
+      </div>
       <button v-if="result?.status === 'running'" class="btn btn-secondary" :disabled="running" @click="loadResult">{{ t('common.refresh') }}</button>
     </div>
   </BaseDialog>
@@ -51,7 +53,7 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import type { Account } from '@/types'
 
 const props = defineProps<{ account: Account; initialResult?: QualityResult }>()
-const emit = defineEmits<{ close: []; result: [result: QualityResult] }>()
+const emit = defineEmits<{ close: []; result: [result: QualityResult]; viewed: [result: QualityResult] }>()
 const { t } = useI18n()
 const loading = ref(true)
 const saving = ref(false)
@@ -62,9 +64,14 @@ const localError = ref('')
 const error = computed(() => task.value?.error || localError.value)
 const notice = ref('')
 const accountTasks = Object.entries(tests.tasks).filter(([key]) => key.startsWith(`admin:${props.account.id}:`)).map(([, task]) => task)
-const pending = accountTasks.find(task => task.running) || accountTasks.filter(task => task.result).sort((a, b) => (b.result?.started_at || '').localeCompare(a.result?.started_at || ''))[0]
-const model = ref(pending?.input?.model || DEFAULT_QUALITY_MODEL)
-const kind = ref<QualityKind>(pending?.input?.kind || props.initialResult?.kind || 'candy')
+const pending = accountTasks.find(task => task.running)
+const recent = accountTasks.filter(task => task.result).sort((a, b) =>
+  Date.parse(b.result!.started_at) - Date.parse(a.result!.started_at)
+)[0]
+const latest = props.initialResult && (!recent?.result || Date.parse(props.initialResult.started_at) >= Date.parse(recent.result.started_at))
+  ? props.initialResult : recent?.input
+const model = ref(pending?.input?.model || latest?.model || DEFAULT_QUALITY_MODEL)
+const kind = ref<QualityKind>(pending?.input?.kind || latest?.kind || 'candy')
 const prompt = ref('')
 const reference = ref('')
 const models = ref<{ value: string; label: string }[]>([])
@@ -75,9 +82,32 @@ const result = computed(() => {
   const local = task.value?.result
   const saved = savedResult.value
   if (!local) return saved
-  if (task.value?.saved && saved && Date.parse(saved.started_at) >= Date.parse(local.started_at)) return saved
+  if (saved && Date.parse(saved.started_at) > Date.parse(local.started_at)) return saved
   return local
 })
+// The result can be below the fold or arrive while this tab is in the background.
+const resultPanel = ref<HTMLElement | null>(null)
+watch([resultPanel, result], ([panel, current], _, onCleanup) => {
+  if (!panel || !current?.run_id || current.status === 'running') return
+  let visible = typeof IntersectionObserver === 'undefined'
+  let reported = false
+  const report = () => {
+    if (reported || !visible || document.hidden || !active || current !== result.value) return
+    reported = true
+    emit('viewed', current)
+  }
+  const observer = visible ? null : new IntersectionObserver(entries => {
+    visible = entries[entries.length - 1].isIntersecting
+    report()
+  })
+  observer?.observe(panel)
+  document.addEventListener('visibilitychange', report)
+  report()
+  onCleanup(() => {
+    observer?.disconnect()
+    document.removeEventListener('visibilitychange', report)
+  })
+}, { flush: 'post' })
 let resultSequence = 0
 let active = true
 const kinds = computed(() => (['candy', 'pelican'] as const).map(value => ({ value, label: t(`admin.accounts.manualQuality.${value}`) })))
@@ -97,7 +127,10 @@ async function loadResult() {
   if (!model.value || loading.value || running.value) return
   try {
     const saved = await manualQualityAPI.result(props.account.id, model.value, kind.value)
-    if (active && sequence === resultSequence) savedResult.value = saved
+    if (active && sequence === resultSequence) {
+      savedResult.value = saved
+      if (saved) emit('result', saved)
+    }
   } catch (cause) { if (active && sequence === resultSequence) localError.value = extractApiErrorMessage(cause) }
 }
 async function save() {

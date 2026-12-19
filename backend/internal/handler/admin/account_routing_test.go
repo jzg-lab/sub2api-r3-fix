@@ -61,8 +61,8 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	require.JSONEq(t, `{"enabled":true,"window_mode":"minutes","window_size":30}`, data.Get("rule.cache_filter").Raw)
 	require.False(t, request(http.MethodGet, "21", nil, 200).Get("rule.cache_filter.enabled").Bool())
 	require.Equal(t, "backup", data.Get("statuses.7.state").String())
-	require.Equal(t, "ttft", data.Get("statuses.7.reasons.0").String())
-	require.Equal(t, "success", data.Get("statuses.7.reasons.1").String())
+	require.JSONEq(t, `["success"]`, data.Get("statuses.7.reasons").Raw)
+	require.Equal(t, "null", data.Get("statuses.7.stats.ttft_avg_ms").Raw)
 	require.Equal(t, 1, stub.schedulerScoreFilterCalls)
 	rule.CacheFilter.WindowMode = "requests"
 	rule.CacheFilter.WindowSize = 79

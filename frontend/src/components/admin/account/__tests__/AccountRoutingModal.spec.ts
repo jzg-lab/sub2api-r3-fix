@@ -164,6 +164,21 @@ describe('Account routing', () => {
     expect(wrapper.get('[role=alert]').text()).toContain('已保存 1 个分组')
     wrapper.unmount()
   })
+  it('omits unavailable timing in the group preview while the line collects cache samples', () => {
+    const status = {
+      state: 'observing', rate: 0.085,
+      stats: { attempts: 33, success_rate: 1, cache_hit_rate: 0.8246, ttft_avg_ms: null }
+    } as AccountRoutingStatus
+    const wrapper = mount(AccountRoutingStatusCell, {
+      props: { status, rule: { ...rule, min_attempts: 50 }, priority: 2 },
+      global: { plugins: [i18n] }
+    })
+    expect(wrapper.text()).toContain('33 / 50')
+    expect(wrapper.attributes('title')).toContain('82.46%')
+    expect(wrapper.attributes('title')).not.toContain('首字')
+    wrapper.unmount()
+  })
+
   it('shows the group rank and specific failing metrics', async () => {
     const status = { state: 'qualified', rank: 2, rate: 0.3, stats: { ttft_avg_ms: 5100 } } as AccountRoutingStatus
     const wrapper = mount(AccountRoutingStatusCell, { props: { status, rule, priority: 3 }, global: { plugins: [i18n] } })
