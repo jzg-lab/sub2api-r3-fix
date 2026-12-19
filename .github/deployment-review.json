@@ -1,22 +1,20 @@
 {
   "status": "approved",
-  "channel": "special",
-  "source": "ea86a966fe5454f99338c0735bde2b4568c83cd4",
-  "previous_source": "dede1c48ca3590e9ebaec50b6eb57aaccfbed1e1",
+  "channel": "ordinary",
+  "source": "5693a90815fe5cb5c007909bb1bf79106e9061b4",
+  "previous_source": "30214e08c8f2970de9ec6e2e86c0b6a1e22be2a6",
   "official_version": "0.2.30",
   "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
   "integration_source": "407a6e011592367c4f120483c0652f1619308cbf",
-  "official_evidence": "本次只合并本项目 codex/account-list-cleanup，沿用已整合的官方 v0.2.30 和本地定制。",
+  "official_evidence": "仅快进合入本项目 codex/compact-account-status。沿用官方 v0.2.30 的整合结果和现有本地定制。",
   "reviewed_by": "Codex 按用户授权核对生产到目标的差异、迁移和回退。",
-  "summary": "账号列表移除 Workspace，状态与并发分列，上游声明倍率前移。手测单行显示最新查看状态。分组路由没有有效首字计时就跳过该条件。移除 OpenAI 降智探针和自动救治，保留真实请求保护。",
-  "evidence": "核实生产绿槽 r17.33、373 条迁移账本、六组路由参数、已启用的两个签名插件和服务入口。生产到目标未改迁移、依赖、协议或运行层。保留人工暂停、历史终止、普通请求认证与限流，旧探针和救治数据保留。宿主拒绝旧插件主动探针并下发暂停策略。Cookie Pin 源码和发版清单更新为 0.3.21，生产继续用原签名包。首字仅对已计时成功样本取均值，不放宽成功率或缓存门槛。查看记录按管理员和账号保存在本机浏览器。前端 3759 项、类型、构建、嵌入资源、Go 路由与接口、旧表与暂停保护定向回归通过。本地浏览器核对按钮单行和查看状态。没有发起付费模型调用。 r17.34 未登记。修复账号暂停查询关闭错误后复核 r17.33 接流及原插件、账本。相对 669ec02c6d720d86e3afe6a97a750dad776fad84 的本地 Go lint 0 项，临时 PostgreSQL 17 历史迁移、人工暂停、历史终止、账号组编辑和退役接口回归通过。",
+  "summary": "账号列表状态列改为左对齐竖排。主状态下方每行显示一个限流模型及倒计时，长模型名悬停查看。",
+  "evidence": "核对生产蓝槽 r17.35、373 条迁移账本、原签名插件和服务状态。从生产到目标仅有 Vue 展示、测试、内嵌资源、文档及发布元数据差异。无数据写入、迁移、配置、依赖、插件、协议或运行层变更。回退至 r17.35 恢复旧排版。前端 33 项相关测试、ESLint、类型和构建、Go embed 测试通过。暗色模拟验证单个模型、五个模型及长名称的排版。",
   "compatibility": {
     "data": "unchanged",
-    "config": "reviewed_change",
-    "plugins": "reviewed_change",
+    "config": "unchanged",
+    "plugins": "unchanged",
     "runtime": "unchanged",
-    "rollback": "conditional"
-  },
-  "special_plan": "固定标签和完整 CI 通过后，仅在独立目录使用逐文件核验本次 Cookie Pin 源码摘要的专项工具。复用原运行层与原签名 Cookie Pin 0.3.20、Data Save 0.5.17，不更新插件包或数据库。隔离验证插件、分组规则、故障保护与新旧版本交接，核验新备份、账本、入口、路由参数后再切换。",
-  "rollback_plan": "保留 r17.33 镜像、两套原签名包和配置。旧版可读现有数据库，但回退会恢复旧版首字判断并可能重启探测和救治。回退前核对旧探针配置、暂停标志和在途任务，确认可接受后按受控交接回退，保留所有历史数据。"
+    "rollback": "compatible"
+  }
 }
