@@ -25,8 +25,11 @@ export async function runUserQualityTest(apiKey: string, input: QualityTemplate 
   if (!response.body) throw new Error('No response body')
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
+  const answerEncoder = new TextEncoder()
+  const maxAnswerBytes = 1 * 1024 * 1024
   let buffer = ''
   let bytes = 0
+  let answerBytes = 0
   let finished = ''
   let ended = false
   try {
@@ -34,7 +37,7 @@ export async function runUserQualityTest(apiKey: string, input: QualityTemplate 
       const { value, done } = await reader.read()
       if (done) break
       bytes += value.byteLength
-      if (bytes > 2 * 1024 * 1024) throw new Error('Test response is too large')
+      if (bytes > 8 * 1024 * 1024) throw new Error('Test response exceeded the 8 MiB transport limit')
       buffer += decoder.decode(value, { stream: true })
       buffer = buffer.replace(/\r\n/g, '\n')
       let boundary: number
@@ -47,14 +50,24 @@ export async function runUserQualityTest(apiKey: string, input: QualityTemplate 
         const chunk = JSON.parse(data)
         if (chunk.error) throw new Error(chunk.error.message || 'Test failed')
         const choice = chunk.choices?.find((value: { index: number }) => value.index === 0)
-        if (typeof choice?.delta?.content === 'string') result.answer += choice.delta.content
-        if (result.answer.length > 256 * 1024) throw new Error('Test answer is too large')
+        if (typeof choice?.delta?.content === 'string') {
+          const delta = choice.delta.content
+          const deltaBytes = answerEncoder.encode(delta).byteLength
+          if (answerBytes + deltaBytes > maxAnswerBytes) throw new Error('Test answer exceeded the 1 MiB result limit. The partial answer is available.')
+          result.answer += delta
+          answerBytes += deltaBytes
+        }
         if (choice?.finish_reason) finished = choice.finish_reason
         if (chunk.usage) result.usage = Object.fromEntries(Object.entries(chunk.usage).filter((entry): entry is [string, number] => typeof entry[1] === 'number'))
       }
     }
     result.status = ended && finished === 'stop' && result.answer.trim() ? 'completed' : 'failed'
-    if (result.status === 'failed') result.error = 'No complete text response was received.'
+    if (result.status === 'failed') {
+      if (finished && finished !== 'stop') result.error = `The upstream stopped before completing the answer (finish reason: ${finished}).`
+      else if (!ended) result.error = 'The connection ended before the completion marker.'
+      else if (!result.answer.trim()) result.error = 'The upstream completed without returning text.'
+      else result.error = 'The response ended without a valid completion marker.'
+    }
   } catch (cause) {
     // Keep a partial answer for review, but never report it as a completed test.
     result.status = 'failed'

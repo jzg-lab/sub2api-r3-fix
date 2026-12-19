@@ -53,7 +53,7 @@ export const manualQualityAPI = {
         const { done, value } = await reader.read()
         if (done) throw new Error('The connection closed before the result arrived. Reopen to check the saved result.')
         buffer += decoder.decode(value, { stream: true })
-        if (buffer.length > 2 * 1024 * 1024) throw new Error('Test response is too large')
+        if (buffer.length > 8 * 1024 * 1024) throw new Error('Test response exceeded the 8 MiB transport limit')
         let boundary: number
         while ((boundary = buffer.indexOf('\n\n')) !== -1) {
           const frame = buffer.slice(0, boundary)
