@@ -164,6 +164,8 @@ export default {
 
   // Navigation
   nav: {
+    online: '在线使用',
+    tokenRanking: 'Token排行榜',
     dashboard: '仪表盘',
     announcements: '公告',
     apiKeys: 'API 密钥',

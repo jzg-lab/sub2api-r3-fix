@@ -1065,3 +1065,13 @@ Wire 的探针/救治/浏览器依赖已回归正式 provider，重新生成不�
 - 迁移 293 将内置默认钻石会员改为黑金会员，保留内部 ID `diamond`、自定义名称和配色、门槛、奖励及指定和领取记录。回归见 `TestMembershipBlackGoldDefaults`。
 - 初始 VIP 0 至 5 的门槛为 $0、$1,000、$5,000、$10,000、$50,000、$100,000，两种奖励均默认 0。升级奖励按领取时规则，每档 ID 限领一次，历史达标用户也能领。跨档合并领取，删除后新建为新档位。迁移 296 限定只有规则生效后的在线直充和余额码按充值前等级加赠，管理员加款计入升级进度但不加赠，手动指定仅固定徽章与加赠比例。退款按原订单比例冲减加赠，已领取的加赠从后续加赠抵扣，已领升级奖励保留。
 - 用户主动领取到普通余额。后端 `membership.go` 锁定用户并在同一事务内写领取记录、结清待领加赠和增加余额，提交后刷新缓存。接口为 `GET /api/v1/user/membership`、`POST /api/v1/user/membership/claim` 和管理端 `/api/v1/admin/membership`。回归入口为 `TestMembershipPostgres`、`TestMembershipLevelValidation`、`Membership.spec.ts` 及上节签到回归。
+
+## 在线使用、Token 排行榜与接入指南
+
+- 两个原自定义菜单的书签和已保存的排序、隐藏规则由 `nativeTools.ts` 和 `memberMenu.ts` 映射到 `/online`、`/token-ranking`。删除原菜单后仍有站内入口。兑换码购买等其他自定义项继续按原配置处理。
+- `features/online` 使用本人的可用密钥列表，手动选择后通过本站网关读取模型、发送流式对话、提交图片生成及编辑。仅异步提交明确返回未启用时改发同步请求。异步任务可在重新选中原密钥后续查。聊天记录按账号放在本机 IndexedDB，保存任务 ID 和密钥编号，密钥值不写入历史。旧子域名的本机聊天记录不会自动迁移。临时图片链接可能过期。
+- `GET /api/v1/usage/token-ranking?period=day|week` 使用当前登录身份。按使用记录的输入、输出、缓存创建和读取之和降序，同量按用户 ID 升序，排除已删除账号和零用量。单进程按周期分别按需缓存五分钟，跨周期失效。仅返回前 50 名、本人名次及差距。姓名含 @ 时也使用脱敏邮箱。搜索在浏览器完成。
+- `/connect` 为可调序的侧栏父项，`GuideMenu.vue` 展开四篇指南。页面读取站点配置，支持客户端切换、安装命令、CC Switch 导入、手动配置及复制。密钥预览始终遮盖，用户主动复制含密钥的片段或导入时带入所选密钥。
+- `AppSidebar.vue` 共用个人菜单分组。普通用户沿用站点保存的排序及隐藏规则。管理员保留管理区和「我的账户」，
+  按默认分类展示「应用与工具」「充值与账单」「会员与福利」，个人资料在侧栏底部。简易管理员模式和普通用户后台模式仍隐藏个人区。
+- 回归入口为 `TestTokenRanking*`、`features/online/__tests__`、`SidebarTools.spec.ts`、`Membership.spec.ts`、`ccswitchImport*.spec.ts`。数据库专项使用独立的 `SCOPED_ADMIN_TEST_DSN`。
