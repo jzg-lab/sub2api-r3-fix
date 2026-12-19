@@ -56,28 +56,17 @@
               {{ label(!active.min_attempts ? 'needsSamples' : rule.trial_enabled ? 'trialOn' : 'trialOff', { pct: rule.trial_pct }) }}
             </p>
             <section class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
                   <h4 class="font-semibold">{{ label('cacheFilterTitle') }}</h4>
-                  <p class="mt-1 text-xs text-gray-500 dark:text-dark-300">{{ label('cacheFilterSummary') }}</p>
+                  <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-dark-300">{{ label('cacheFilterSummary') }}</p>
                 </div>
-                <Toggle v-model="cacheFilter.enabled" :aria-label="label('cacheFilterEnable')" />
+                <Toggle v-model="rule.cache_filter.enabled" :aria-label="label('cacheFilterEnable')" />
               </div>
-              <div class="grid gap-3 sm:grid-cols-3" :class="{ 'opacity-60': !cacheFilter.enabled }">
-                <label v-for="item in cacheFilterFields" :key="item.key" class="space-y-1 text-xs">
-                  <span class="block text-gray-600 dark:text-dark-300">{{ label(item.label) }}</span>
-                  <span class="flex items-center gap-2">
-                    <input v-model.number="cacheFilter[item.key]" type="number" class="input min-w-0 !py-1.5 text-right tabular-nums"
-                      :aria-label="label(item.label)" :disabled="!cacheFilter.enabled" :min="item.min" :max="item.max" :step="item.step" required />
-                    <span class="shrink-0 text-gray-500">{{ label(item.unit) }}</span>
-                  </span>
-                </label>
-              </div>
-              <p class="text-xs leading-5 text-gray-500 dark:text-dark-300">{{ label('cacheFilterFormula') }}</p>
-              <div class="space-y-2 border-t border-gray-100 pt-3 dark:border-dark-700">
+              <div v-if="rule.cache_filter.enabled || cacheFilters.length || cacheFilterError" class="space-y-2 border-t border-gray-100 pt-3 dark:border-dark-700">
                 <div class="flex items-center justify-between gap-2">
                   <h5 class="text-xs font-semibold">{{ label('cacheFilterActiveTitle') }}</h5>
-                  <button v-if="cacheFilters.length" type="button" class="text-xs text-primary-600 hover:underline" @click="loadCacheFilters">
+                  <button type="button" class="text-xs text-primary-600 hover:underline" @click="loadCacheFilters">
                     {{ label('refreshCacheFilters') }}
                   </button>
                 </div>
@@ -105,7 +94,7 @@
               <p class="font-medium text-primary-700 dark:text-primary-300">{{ label('order') }}</p>
               <details>
                 <summary class="cursor-pointer text-gray-600 dark:text-gray-300">{{ label('details') }}</summary>
-                <p v-for="key in ['metrics', 'rate', 'scope', 'fallback']" :key="key" class="mt-1">{{ label(key) }}</p>
+                <p v-for="key in ['metrics', 'rate', 'scope', 'fallback', 'cacheFilterFormula']" :key="key" class="mt-1">{{ label(key) }}</p>
               </details>
             </div>
             <details v-if="groups.length > 1">
@@ -152,7 +141,7 @@ const label = (key: string, values: Record<string, number | string> = {}) => t(`
 const app = useAppStore()
 const options = computed(() => props.groups.map(g => ({ value: g.id, label: g.name })))
 const groupID = ref(props.groups.find(g => g.id === props.initialGroup)?.id ?? props.groups[0]?.id)
-const rule = ref<AccountRoutingRule>()
+const rule = ref<AccountRoutingRule & { cache_filter: AccountCacheFilterRule }>()
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
@@ -168,23 +157,6 @@ const gates = [
 ] as const
 type Gate = typeof gates[number]['key']
 const active = reactive({ max_ttft_seconds: true, min_success_pct: true, min_cache_pct: true, min_attempts: true })
-const defaultCacheFilter = (): AccountCacheFilterRule => ({
-  enabled: false, window_minutes: 10, min_requests: 20, min_input_tokens: 50000,
-  max_user_cache_pct: 20, min_peer_median_cache_pct: 75, min_peer_users: 3,
-  min_peer_gap_pct: 30, consecutive_minutes: 3, exclusion_minutes: 30
-})
-const cacheFilter = computed(() => rule.value?.cache_filter ?? defaultCacheFilter())
-const cacheFilterFields = [
-  { key: 'window_minutes', label: 'cacheWindow', unit: 'minutesUnit', min: 2, max: 30, step: 1 },
-  { key: 'min_requests', label: 'cacheMinRequests', unit: 'attempts', min: 1, max: 100000, step: 1 },
-  { key: 'min_input_tokens', label: 'cacheMinInput', unit: 'tokens', min: 1, max: 1000000000, step: 1 },
-  { key: 'max_user_cache_pct', label: 'cacheUserMax', unit: 'percent', min: 0, max: 100, step: 1 },
-  { key: 'min_peer_median_cache_pct', label: 'cachePeerMedian', unit: 'percent', min: 0, max: 100, step: 1 },
-  { key: 'min_peer_users', label: 'cacheMinPeers', unit: 'users', min: 1, max: 1000, step: 1 },
-  { key: 'min_peer_gap_pct', label: 'cachePeerGap', unit: 'percent', min: 0, max: 100, step: 1 },
-  { key: 'consecutive_minutes', label: 'cacheStreak', unit: 'minutesUnit', min: 1, max: 30, step: 1 },
-  { key: 'exclusion_minutes', label: 'cacheExclusion', unit: 'minutesUnit', min: 1, max: 1440, step: 1 }
-] as const
 function toggleGate(key: Gate) {
   active[key] = !active[key]
   if (key === 'min_attempts' && !active[key] && rule.value) rule.value.trial_enabled = false
@@ -210,7 +182,7 @@ async function load() {
     const selectedGroup = groupID.value
     const { rule: saved } = await adminAPI.accounts.getAccountRoutingRule(selectedGroup)
     if (seq !== request) return
-    const draft = { ...saved, cache_filter: { ...defaultCacheFilter(), ...saved.cache_filter }, trial_pct: saved.trial_pct || 2 }
+    const draft = { ...saved, cache_filter: { enabled: saved.cache_filter?.enabled ?? false }, trial_pct: saved.trial_pct || 2 }
     for (const g of gates) {
       active[g.key] = saved[g.key] > 0
       if (!active[g.key]) draft[g.key] = g.initial
@@ -228,7 +200,7 @@ watch(options, list => { if (!groupID.value && list.length) groupID.value = list
 
 async function save() {
   if (!rule.value || !groupID.value || saving.value) return
-  const payload = { ...rule.value, cache_filter: { ...cacheFilter.value } }
+  const payload = { ...rule.value, cache_filter: { ...rule.value.cache_filter } }
   for (const g of gates) if (!active[g.key]) payload[g.key] = 0
   // A disabled trial must be saveable even after an invalid draft percentage.
   if (!payload.trial_enabled && !(payload.trial_pct >= 0.01 && payload.trial_pct <= 100)) payload.trial_pct = 2

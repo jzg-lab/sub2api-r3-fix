@@ -17,11 +17,7 @@ vi.mock('@/api/admin', async () => {
 const rule: AccountRoutingRule = {
   enabled: true, window_minutes: 10, max_ttft_seconds: 5, min_success_pct: 90, min_cache_pct: 80,
   min_attempts: 10, trial_enabled: false, trial_pct: 2,
-  cache_filter: {
-    enabled: false, window_minutes: 10, min_requests: 20, min_input_tokens: 50000,
-    max_user_cache_pct: 20, min_peer_median_cache_pct: 75, min_peer_users: 3,
-    min_peer_gap_pct: 30, consecutive_minutes: 3, exclusion_minutes: 30
-  }
+  cache_filter: { enabled: false }
 }
 const groups = [{ id: 2, name: 'Group 2' }, { id: 4, name: 'Group 4' }] as AdminGroup[]
 function open() {
@@ -44,7 +40,7 @@ describe('Account routing', () => {
     const wrapper = open()
     await flushPromises()
     expect(list).toHaveBeenCalledWith('/admin/accounts/routing-rules/4/cache-filters')
-    expect(wrapper.text()).toContain('当前没有异常缓存用户')
+    expect(wrapper.text()).not.toContain('当前过滤名单')
     expect(wrapper.text()).toContain('2 个标准差')
     await wrapper.get('button[aria-label="低倍率线路试运行"]').trigger('click')
     await wrapper.get('input[aria-label="试运行比例"]').setValue('100')
@@ -97,23 +93,36 @@ describe('Account routing', () => {
     expect(trial.attributes('aria-checked')).toBe('false')
     wrapper.unmount()
   })
-  it('accepts the default token threshold when enabling cache filtering and preserves the trial switch', async () => {
+  it('uses one cache switch and saves without legacy thresholds or trial changes', async () => {
+    get.mockResolvedValueOnce({ rule: { ...rule, cache_filter: { enabled: false, min_peer_gap_pct: 30 } } })
     const wrapper = open()
     await flushPromises()
-    const toggle = wrapper.get('button[aria-label="启用异常缓存用户过滤"]')
-    const input = wrapper.get<HTMLInputElement>('input[aria-label="个人最低输入 Token"]')
-    expect(input.element.disabled).toBe(true)
+    const section = wrapper.get('section')
+    const toggle = section.get('button[aria-label="启用异常缓存用户过滤"]')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(section.find('input').exists()).toBe(false)
     await toggle.trigger('click')
-    expect(input.element.disabled).toBe(false)
-    expect(input.element.valueAsNumber).toBe(50000)
-    expect(wrapper.get<HTMLFormElement>('form').element.checkValidity()).toBe(true)
-    await input.setValue('0')
-    expect(input.element.checkValidity()).toBe(false)
-    await input.setValue('50000')
-    expect(input.element.checkValidity()).toBe(true)
+    expect(section.find('input').exists()).toBe(false)
+    expect(section.text()).toContain('当前没有异常缓存用户')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(save).toHaveBeenCalledWith(4, { ...rule, cache_filter: { ...rule.cache_filter, enabled: true } })
+    expect(save).toHaveBeenCalledWith(4, { ...rule, cache_filter: { enabled: true } })
+    wrapper.unmount()
+  })
+  it('keeps current exclusions visible and lets admins disable the filter', async () => {
+    get.mockResolvedValueOnce({ rule: { ...rule, cache_filter: { enabled: true } } })
+    list.mockResolvedValueOnce({ data: { items: [{
+      user_id: 7, account_id: 2, user_name: 'Demo', model: 'Example', peer_users: 4,
+      user_cache_pct: 50, peer_median_cache_pct: 65, excluded_until: new Date(Date.now() + 60000).toISOString()
+    }] } })
+    const wrapper = open()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Demo')
+    expect(wrapper.text()).toContain('解除并暂缓重判')
+    await wrapper.get('button[aria-label="启用异常缓存用户过滤"]').trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith(4, rule)
     wrapper.unmount()
   })
   it('loads the selected group, copies on explicit selection and reports partial failure', async () => {

@@ -68,7 +68,6 @@ func (h *AccountHandler) UpdateAccountRoutingRule(c *gin.Context) {
 		response.BadRequest(c, "Invalid account routing rule")
 		return
 	}
-	rule = rule.Normalize()
 	if !rule.Valid() {
 		response.BadRequest(c, "Invalid account routing rule")
 		return

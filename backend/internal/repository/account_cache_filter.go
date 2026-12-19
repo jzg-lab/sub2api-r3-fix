@@ -14,6 +14,12 @@ import (
 
 const accountRoutingRuleSettingPrefix = "account_routing_rule_"
 
+const (
+	cacheFilterWindow             = 10 * time.Minute
+	cacheFilterConsecutiveMinutes = 3
+	cacheFilterDuration           = 30 * time.Minute
+)
+
 type accountCacheFilterGroupRule struct {
 	groupID       int64
 	routingWindow int
@@ -150,7 +156,7 @@ func (r *channelMonitorV2Repository) RecomputeAccountCacheFilters(ctx context.Co
 			continue
 		}
 		windowEnd := targetStart.Add(time.Minute)
-		windowStart := windowEnd.Add(-time.Duration(config.rule.WindowMinutes) * time.Minute)
+		windowStart := windowEnd.Add(-cacheFilterWindow)
 		samples, err := loadAccountCacheFilterSamples(ctx, tx, groupID, windowStart, targetStart, windowEnd)
 		if err != nil {
 			return nil, fmt.Errorf("load account cache filter samples for group %d: %w", groupID, err)
@@ -167,7 +173,7 @@ func (r *channelMonitorV2Repository) RecomputeAccountCacheFilters(ctx context.Co
 		upserts := make([]accountCacheFilterStateUpsert, 0)
 		periods := make([]accountCacheFilterPeriodInsert, 0)
 		for cohort, cohortSamples := range byCohort {
-			assessments := service.AssessAccountCacheFilter(config.rule, cohortSamples)
+			assessments := service.AssessAccountCacheFilter(cohortSamples)
 			for _, assessment := range assessments {
 				identity := accountCacheFilterIdentity{accountID: cohort.accountID, model: cohort.model, userID: assessment.UserID}
 				previous := states[identity]
@@ -186,10 +192,10 @@ func (r *channelMonitorV2Repository) RecomputeAccountCacheFilters(ctx context.Co
 					PeerLowerQuartilePct: assessment.PeerLowerQuartilePct, PeerUsers: assessment.PeerUsers,
 					Requests: assessment.Requests, InputTokens: assessment.InputTokens, UpdatedAt: now,
 				})
-				if streak >= config.rule.ConsecutiveMinutes {
+				if streak >= cacheFilterConsecutiveMinutes {
 					periods = append(periods, accountCacheFilterPeriodInsert{
 						GroupID: groupID, AccountID: cohort.accountID, Model: cohort.model, UserID: assessment.UserID,
-						ExcludedFrom: now, ExcludedUntil: now.Add(time.Duration(config.rule.ExclusionMinutes) * time.Minute),
+						ExcludedFrom: now, ExcludedUntil: now.Add(cacheFilterDuration),
 						DetectedAt: now, UserCachePct: assessment.UserCachePct,
 						PeerMedianCachePct:   assessment.PeerMedianCachePct,
 						PeerLowerQuartilePct: assessment.PeerLowerQuartilePct,

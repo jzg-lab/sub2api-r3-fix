@@ -268,3 +268,22 @@ func TestAccountRoutingPreservesSubscriptionPool(t *testing.T) {
 		selected.ReleaseFunc()
 	}
 }
+
+func TestAccountRoutingCacheFilterLegacySettings(t *testing.T) {
+	ctx := context.Background()
+	repo := &fakeSettingRepo{}
+	settings := NewSettingService(repo, &config.Config{})
+	require.NoError(t, repo.Set(ctx, accountRoutingKey(1), `{"trial_pct":7,"cache_filter":{"enabled":true,"max_user_cache_pct":20,"min_peer_gap_pct":30,"min_peer_median_cache_pct":75}}`))
+	rule, err := settings.GetAccountRoutingRule(ctx, 1)
+	require.NoError(t, err)
+	require.True(t, rule.CacheFilter.Enabled)
+	require.Equal(t, float64(7), rule.TrialPct)
+	require.NoError(t, settings.SetAccountRoutingRule(ctx, 1, rule))
+	raw, err := repo.GetValue(ctx, accountRoutingKey(1))
+	require.NoError(t, err)
+	require.NotContains(t, raw, "max_user_cache_pct")
+	require.NoError(t, repo.Set(ctx, accountRoutingKey(2), `{"enabled":true}`))
+	rule, err = settings.GetAccountRoutingRule(ctx, 2)
+	require.NoError(t, err)
+	require.False(t, rule.CacheFilter.Enabled)
+}

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+const (
+	cacheFilterMinRequests    = 20
+	cacheFilterMinInputTokens = 50000
+	cacheFilterMinPeers       = 3
+)
+
 const AccountCacheFilterManualCooldown = 10 * time.Minute
 const AccountCacheFilterSnapshotTTL = 75 * time.Second
 
@@ -78,7 +84,7 @@ type AccountCacheFilterAdjustmentCache interface {
 // AssessAccountCacheFilter compares each sufficiently sampled user with the
 // other sufficiently sampled users in the same upstream cohort. Each user has
 // equal weight, regardless of traffic volume.
-func AssessAccountCacheFilter(rule AccountCacheFilterRule, samples []AccountCacheFilterSample) map[int64]AccountCacheFilterAssessment {
+func AssessAccountCacheFilter(samples []AccountCacheFilterSample) map[int64]AccountCacheFilterAssessment {
 	assessments := make(map[int64]AccountCacheFilterAssessment, len(samples))
 	byUser := make(map[int64]AccountCacheFilterSample, len(samples))
 	for _, sample := range samples {
@@ -96,7 +102,7 @@ func AssessAccountCacheFilter(rule AccountCacheFilterRule, samples []AccountCach
 
 	eligible := make([]accountCacheFilterEligibleRate, 0, len(byUser))
 	for userID, sample := range byUser {
-		if sample.Requests >= int64(rule.MinRequests) && sample.InputTokens >= rule.MinInputTokens && sample.InputTokens > 0 {
+		if sample.Requests >= cacheFilterMinRequests && sample.InputTokens >= cacheFilterMinInputTokens {
 			rate := cacheFilterRate(sample.CacheRead, sample.InputTokens)
 			eligible = append(eligible, accountCacheFilterEligibleRate{userID: userID, rate: rate})
 		}
@@ -124,23 +130,17 @@ func AssessAccountCacheFilter(rule AccountCacheFilterRule, samples []AccountCach
 		selfRate := cacheFilterRate(sample.CacheRead, sample.InputTokens)
 		assessment.UserCachePct = selfRate * 100
 		selfRank, selfEligible := rankByUser[sample.UserID]
-		if !selfEligible {
-			selfRank = -1
-		}
 		assessment.PeerUsers = len(eligible)
-		if selfRank >= 0 {
+		if selfEligible {
 			assessment.PeerUsers--
 		}
-		if assessment.PeerUsers > 0 && assessment.PeerUsers >= rule.MinPeerUsers {
+		if selfEligible && assessment.PeerUsers >= cacheFilterMinPeers {
+			// Keep the historical comparison fields for the admin list only.
 			assessment.PeerMedianCachePct = cacheFilterPercentileWithout(eligible, selfRank, 0.5)
 			assessment.PeerLowerQuartilePct = cacheFilterPercentileWithout(eligible, selfRank, 0.25)
 			peerRateCount := float64(assessment.PeerUsers)
-			cohortRateSum := peerRateSum
-			cohortRateSquareSum := peerRateSquareSum
-			if selfEligible {
-				cohortRateSum -= selfRate
-				cohortRateSquareSum -= selfRate * selfRate
-			}
+			cohortRateSum := peerRateSum - selfRate
+			cohortRateSquareSum := peerRateSquareSum - selfRate*selfRate
 			// Use the population variance of eligible peers, excluding this user.
 			peerMean := cohortRateSum / peerRateCount
 			peerVariance := cohortRateSquareSum/peerRateCount - peerMean*peerMean
@@ -151,9 +151,7 @@ func AssessAccountCacheFilter(rule AccountCacheFilterRule, samples []AccountCach
 			peerStdDevPct := math.Sqrt(peerVariance) * 100
 			// Allow rounding at inclusive thresholds, but never flag a tie.
 			const epsilonPct = 1e-9
-			assessment.Outlier = selfEligible && assessment.UserCachePct < rule.MaxUserCachePct &&
-				assessment.PeerMedianCachePct >= rule.MinPeerMedianCachePct &&
-				peerGapPct > epsilonPct && peerGapPct+epsilonPct >= math.Max(rule.MinPeerGapPct, 2*peerStdDevPct)
+			assessment.Outlier = peerGapPct > epsilonPct && peerGapPct+epsilonPct >= 2*peerStdDevPct
 		}
 		assessments[sample.UserID] = assessment
 	}

@@ -648,15 +648,6 @@ export interface AccountRoutingRule {
 
 export interface AccountCacheFilterRule {
   enabled: boolean
-  window_minutes: number
-  min_requests: number
-  min_input_tokens: number
-  max_user_cache_pct: number
-  min_peer_median_cache_pct: number
-  min_peer_users: number
-  min_peer_gap_pct: number
-  consecutive_minutes: number
-  exclusion_minutes: number
 }
 
 export interface AccountCacheFilterStatus {

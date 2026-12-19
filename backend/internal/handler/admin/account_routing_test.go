@@ -54,9 +54,12 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	rule.TrialPct = 101
 	request(http.MethodPut, "20", rule, 400)
 	rule.TrialPct = 2
+	rule.CacheFilter.Enabled = true
 	request(http.MethodPut, "20", rule, 200)
 	data := request(http.MethodGet, "20?preview=1", nil, 200)
 	require.True(t, data.Get("rule.trial_enabled").Bool())
+	require.JSONEq(t, `{"enabled":true}`, data.Get("rule.cache_filter").Raw)
+	require.False(t, request(http.MethodGet, "21", nil, 200).Get("rule.cache_filter.enabled").Bool())
 	require.Equal(t, "backup", data.Get("statuses.7.state").String())
 	require.Equal(t, "ttft", data.Get("statuses.7.reasons.0").String())
 	require.Equal(t, "success", data.Get("statuses.7.reasons.1").String())
