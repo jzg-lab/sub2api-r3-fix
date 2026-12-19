@@ -708,8 +708,8 @@ export async function updateAccountRoutingRule(groupID: number, rule: AccountRou
 }
 
 export async function getAccountCacheFilters(groupID: number): Promise<AccountCacheFilterListResponse> {
-  const { data } = await apiClient.get<AccountCacheFilterListResponse>(`/admin/accounts/routing-rules/${groupID}/cache-filters`)
-  return data
+  const { data } = await apiClient.get<Partial<AccountCacheFilterListResponse>>(`/admin/accounts/routing-rules/${groupID}/cache-filters`)
+  return { items: Array.isArray(data?.items) ? data.items : [] }
 }
 
 export async function releaseAccountCacheFilter(groupID: number, entry: Pick<AccountCacheFilterStatus, 'account_id' | 'user_id' | 'model'>): Promise<{ released: boolean; manual_exempt_minutes: number }> {

@@ -8,8 +8,12 @@ import AccountRoutingModal from '../AccountRoutingModal.vue'
 import AccountRoutingStatusCell from '../AccountRoutingStatusCell.vue'
 import Select from '@/components/common/Select.vue'
 
-const { get, save } = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }))
-vi.mock('@/api/admin', () => ({ adminAPI: { accounts: { getAccountRoutingRule: get, updateAccountRoutingRule: save } } }))
+const { get, save, list } = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), list: vi.fn() }))
+vi.mock('@/api/client', () => ({ apiClient: { get: list } }))
+vi.mock('@/api/admin', async () => {
+  const { getAccountCacheFilters } = await import('@/api/admin/accounts')
+  return { adminAPI: { accounts: { getAccountRoutingRule: get, updateAccountRoutingRule: save, getAccountCacheFilters } } }
+})
 const rule: AccountRoutingRule = {
   enabled: true, window_minutes: 10, max_ttft_seconds: 5, min_success_pct: 90, min_cache_pct: 80,
   min_attempts: 10, trial_enabled: false, trial_pct: 2,
@@ -30,10 +34,26 @@ beforeEach(async () => {
   setActivePinia(createPinia())
   await loadLocaleMessages('zh')
   i18n.global.locale.value = 'zh'
+  list.mockReset().mockResolvedValue({ data: { items: [] } })
   get.mockReset().mockResolvedValue({ rule })
   save.mockReset().mockResolvedValue(rule)
 })
 describe('Account routing', () => {
+  it('keeps the rule editable when an older server returns a null filter list', async () => {
+    list.mockResolvedValueOnce({ data: { items: null } })
+    const wrapper = open()
+    await flushPromises()
+    expect(list).toHaveBeenCalledWith('/admin/accounts/routing-rules/4/cache-filters')
+    expect(wrapper.text()).toContain('当前没有异常缓存用户')
+    expect(wrapper.text()).toContain('2 个标准差')
+    await wrapper.get('button[aria-label="低倍率线路试运行"]').trigger('click')
+    await wrapper.get('input[aria-label="试运行比例"]').setValue('100')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith(4, { ...rule, trial_enabled: true, trial_pct: 100 })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+  })
   it('updates the visible formula and saves only selected groups with trial off', async () => {
     const wrapper = open()
     await flushPromises()

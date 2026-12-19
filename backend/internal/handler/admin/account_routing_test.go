@@ -2,16 +2,26 @@ package admin
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+type emptyCacheFilterRepository struct {
+	service.AccountCacheFilterRepository
+}
+
+func (emptyCacheFilterRepository) ListAccountCacheFilters(context.Context, int64, time.Time) ([]service.AccountCacheFilterStatus, error) {
+	return nil, nil
+}
 
 func TestAccountRoutingRuleAPI(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -20,6 +30,7 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	h := &AccountHandler{adminService: stub, settingService: service.NewSettingService(newTestSettingRepo(), nil), recentStatsCache: &recentAccountAdminCache{}}
 	r := gin.New()
 	r.GET("/rules/:group_id", h.GetAccountRoutingRule)
+	r.GET("/rules/:group_id/cache-filters", h.GetAccountCacheFilters)
 	r.PUT("/rules/:group_id", h.UpdateAccountRoutingRule)
 	request := func(method, path string, body any, code int) gjson.Result {
 		t.Helper()
@@ -33,6 +44,8 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 		return gjson.Get(rec.Body.String(), "data")
 	}
 	request(http.MethodGet, "0", nil, 400)
+	h.cacheFilterRepository = emptyCacheFilterRepository{}
+	require.Equal(t, "[]", request(http.MethodGet, "20/cache-filters", nil, 200).Get("items").Raw)
 	require.False(t, request(http.MethodGet, "20?preview=1", nil, 200).Get("rule.enabled").Bool())
 	require.Zero(t, stub.schedulerScoreFilterCalls)
 	rule := service.DefaultAccountRoutingRule()

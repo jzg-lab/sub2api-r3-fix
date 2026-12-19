@@ -97,6 +97,9 @@ func (h *AccountHandler) GetAccountCacheFilters(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	if items == nil {
+		items = []service.AccountCacheFilterStatus{}
+	}
 	response.Success(c, gin.H{"items": items})
 }
 

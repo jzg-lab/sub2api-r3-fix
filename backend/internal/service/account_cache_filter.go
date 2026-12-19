@@ -97,7 +97,8 @@ func AssessAccountCacheFilter(rule AccountCacheFilterRule, samples []AccountCach
 	eligible := make([]accountCacheFilterEligibleRate, 0, len(byUser))
 	for userID, sample := range byUser {
 		if sample.Requests >= int64(rule.MinRequests) && sample.InputTokens >= rule.MinInputTokens && sample.InputTokens > 0 {
-			eligible = append(eligible, accountCacheFilterEligibleRate{userID: userID, rate: cacheFilterRate(sample.CacheRead, sample.InputTokens)})
+			rate := cacheFilterRate(sample.CacheRead, sample.InputTokens)
+			eligible = append(eligible, accountCacheFilterEligibleRate{userID: userID, rate: rate})
 		}
 	}
 	sort.Slice(eligible, func(i, j int) bool {
@@ -107,7 +108,11 @@ func AssessAccountCacheFilter(rule AccountCacheFilterRule, samples []AccountCach
 		return eligible[i].rate < eligible[j].rate
 	})
 	rankByUser := make(map[int64]int, len(eligible))
+	// Sum in sorted order so comparisons on the boundary are reproducible.
+	var peerRateSum, peerRateSquareSum float64
 	for i, item := range eligible {
+		peerRateSum += item.rate
+		peerRateSquareSum += item.rate * item.rate
 		rankByUser[item.userID] = i
 	}
 
@@ -118,21 +123,37 @@ func AssessAccountCacheFilter(rule AccountCacheFilterRule, samples []AccountCach
 		assessment := AccountCacheFilterAssessment{UserID: sample.UserID, Requests: sample.Requests, InputTokens: sample.InputTokens}
 		selfRate := cacheFilterRate(sample.CacheRead, sample.InputTokens)
 		assessment.UserCachePct = selfRate * 100
-		selfEligible := sample.Requests >= int64(rule.MinRequests) && sample.InputTokens >= rule.MinInputTokens && sample.InputTokens > 0
-		selfRank, isEligible := rankByUser[sample.UserID]
-		if !isEligible {
+		selfRank, selfEligible := rankByUser[sample.UserID]
+		if !selfEligible {
 			selfRank = -1
 		}
 		assessment.PeerUsers = len(eligible)
 		if selfRank >= 0 {
 			assessment.PeerUsers--
 		}
-		if assessment.PeerUsers >= rule.MinPeerUsers {
+		if assessment.PeerUsers > 0 && assessment.PeerUsers >= rule.MinPeerUsers {
 			assessment.PeerMedianCachePct = cacheFilterPercentileWithout(eligible, selfRank, 0.5)
 			assessment.PeerLowerQuartilePct = cacheFilterPercentileWithout(eligible, selfRank, 0.25)
+			peerRateCount := float64(assessment.PeerUsers)
+			cohortRateSum := peerRateSum
+			cohortRateSquareSum := peerRateSquareSum
+			if selfEligible {
+				cohortRateSum -= selfRate
+				cohortRateSquareSum -= selfRate * selfRate
+			}
+			// Use the population variance of eligible peers, excluding this user.
+			peerMean := cohortRateSum / peerRateCount
+			peerVariance := cohortRateSquareSum/peerRateCount - peerMean*peerMean
+			if peerVariance < 0 {
+				peerVariance = 0
+			}
+			peerGapPct := (peerMean - selfRate) * 100
+			peerStdDevPct := math.Sqrt(peerVariance) * 100
+			// Allow rounding at inclusive thresholds, but never flag a tie.
+			const epsilonPct = 1e-9
 			assessment.Outlier = selfEligible && assessment.UserCachePct < rule.MaxUserCachePct &&
 				assessment.PeerMedianCachePct >= rule.MinPeerMedianCachePct &&
-				assessment.PeerLowerQuartilePct-assessment.UserCachePct >= rule.MinPeerGapPct
+				peerGapPct > epsilonPct && peerGapPct+epsilonPct >= math.Max(rule.MinPeerGapPct, 2*peerStdDevPct)
 		}
 		assessments[sample.UserID] = assessment
 	}

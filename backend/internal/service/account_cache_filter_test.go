@@ -104,3 +104,33 @@ func TestAdjustAccountRecentStatsPreservesRawRatesAndBoundsFilteredValues(t *tes
 	require.GreaterOrEqual(t, bounded.CacheReadTokens, int64(0))
 	require.GreaterOrEqual(t, bounded.InputTokens, int64(0))
 }
+
+func TestAssessAccountCacheFilterPeerVariance(t *testing.T) {
+	rule := DefaultAccountCacheFilterRule()
+	rule.MinRequests, rule.MinInputTokens = 1, 1
+	rule.MaxUserCachePct = 100
+	for _, tc := range []struct {
+		name  string
+		user  int64
+		peers []int64
+		gap   float64
+		want  bool
+	}{
+		{"tight peers", 10, []int64{88, 90, 92}, 30, true},
+		{"large variance despite healthy median and quartile", 10, []int64{0, 90, 90, 90}, 30, false},
+		{"equal peers and exact minimum gap", 60, []int64{90, 90, 90}, 30, true},
+		{"less than minimum gap", 61, []int64{90, 90, 90}, 30, false},
+		{"within two population deviations", 50, []int64{60, 60, 100, 100}, 20, false},
+		{"inclusive two deviations", 40, []int64{60, 60, 100, 100}, 20, true},
+		{"tie with zero thresholds", 90, []int64{90, 90, 90}, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rule.MinPeerGapPct = tc.gap
+			samples := []AccountCacheFilterSample{{UserID: 1, Requests: 1, NewRequests: 1, InputTokens: 100, CacheRead: tc.user}}
+			for i, pct := range tc.peers {
+				samples = append(samples, AccountCacheFilterSample{UserID: int64(i + 2), Requests: 1, InputTokens: 100, CacheRead: pct})
+			}
+			require.Equal(t, tc.want, AssessAccountCacheFilter(rule, samples)[1].Outlier)
+		})
+	}
+}
