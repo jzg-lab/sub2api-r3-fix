@@ -35,10 +35,10 @@ func TestChannelMonitorV2PlazaKeepsUnlistedModelMetricsSeparate(t *testing.T) {
 				sqlmock.NewRows([]string{"usage", "errors", "through", "computed", "backfill"}).AddRow(start, start, end, end, start))
 			mock.ExpectQuery(`(?s)SELECT m.bucket_start.*FROM channel_monitor_v2_metrics_rollup`).
 				WithArgs(start, end, pq.Array([]string{"openai"}), pq.Array([]int64{37}), 3600).WillReturnRows(
-				sqlmock.NewRows([]string{"bucket", "platform", "group", "name", "model", "success", "errors", "affected", "attempts", "input", "output", "creation", "read", "ttft_sum", "ttft_count", "duration_sum", "duration_count"}).
-					AddRow(start, "openai", 37, "GPT", "gpt-5.6-sol", 100, 0, 0, 0, 1000, 100, 0, 0, 20000, 100, 100000, 100).
-					AddRow(start, "openai", 37, "GPT", "gpt-6.1-sol", 8, 2, 0, 0, 80, 80, 0, 0, 800, 8, 8000, 8).
-					AddRow(start, "openai", 37, "GPT", "gpt-6.1-terra", 2, 0, 0, 0, 20, 20, 0, 0, 1000, 2, 2000, 2))
+				sqlmock.NewRows([]string{"bucket", "platform", "group", "name", "model", "success", "errors", "affected", "attempts", "input", "output", "creation", "read", "cache_excluded_input", "cache_excluded_read", "cache_excluded_requests", "ttft_sum", "ttft_count", "duration_sum", "duration_count"}).
+					AddRow(start, "openai", 37, "GPT", "gpt-5.6-sol", 100, 0, 0, 0, 1000, 100, 0, 0, 0, 0, 0, 20000, 100, 100000, 100).
+					AddRow(start, "openai", 37, "GPT", "gpt-6.1-sol", 8, 2, 0, 0, 80, 80, 0, 0, 0, 0, 0, 800, 8, 8000, 8).
+					AddRow(start, "openai", 37, "GPT", "gpt-6.1-terra", 2, 0, 0, 0, 20, 20, 0, 0, 0, 0, 0, 1000, 2, 2000, 2))
 			mock.ExpectQuery(`(?s)SELECT h.bucket_start.*FROM channel_monitor_v2_latency_histograms_rollup`).
 				WithArgs(start, end, pq.Array([]string{"openai"}), pq.Array([]int64{37}), 3600, 0).WillReturnRows(
 				sqlmock.NewRows([]string{"bucket", "platform", "group", "model", "user", "metric", "bound", "count"}).
