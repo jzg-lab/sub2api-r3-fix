@@ -88,8 +88,7 @@ func readAccountCacheFilterRules(ctx context.Context, db interface {
 		if err != nil || id <= 0 {
 			continue
 		}
-		var rule service.AccountRoutingRule
-		rule = service.DefaultAccountRoutingRule()
+		rule := service.DefaultAccountRoutingRule()
 		if err := json.Unmarshal([]byte(raw), &rule); err != nil || !rule.Valid() {
 			continue
 		}
