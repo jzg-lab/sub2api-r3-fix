@@ -177,7 +177,7 @@ const cacheFilter = computed(() => rule.value?.cache_filter ?? defaultCacheFilte
 const cacheFilterFields = [
   { key: 'window_minutes', label: 'cacheWindow', unit: 'minutesUnit', min: 2, max: 30, step: 1 },
   { key: 'min_requests', label: 'cacheMinRequests', unit: 'attempts', min: 1, max: 100000, step: 1 },
-  { key: 'min_input_tokens', label: 'cacheMinInput', unit: 'tokens', min: 1, max: 1000000000, step: 1000 },
+  { key: 'min_input_tokens', label: 'cacheMinInput', unit: 'tokens', min: 1, max: 1000000000, step: 1 },
   { key: 'max_user_cache_pct', label: 'cacheUserMax', unit: 'percent', min: 0, max: 100, step: 1 },
   { key: 'min_peer_median_cache_pct', label: 'cachePeerMedian', unit: 'percent', min: 0, max: 100, step: 1 },
   { key: 'min_peer_users', label: 'cacheMinPeers', unit: 'users', min: 1, max: 1000, step: 1 },

@@ -913,6 +913,7 @@ API Key 合并计算。本人至少有 20 次请求和 5 万输入 Token，其�
 同伴中位数下限、同伴数量、偏差、连续次数和过滤时长可按分组调整。样本不足或多数用户同时偏低时
 不判定。过滤到期自动恢复，管理员可查看异常用户名、账号、模型、对照率和剩余时间，也可手动解除；
 手动解除后 10 分钟内不重新判定。
+最低输入 Token 字段以 1 Token 为步长，默认值 50,000 可直接保存。
 
 用户识别只使用 `usage_logs` 的分组、上游账号、请求模型、用户和 Token 汇总，不读提示词或响应正文。
 粘性会话切换时的强制缓存计费记录带独立标记，不参加异常判定或路由扣减。Redis 中每分钟刷新
@@ -922,8 +923,9 @@ API Key 合并计算。本人至少有 20 次请求和 5 万输入 Token，其�
 总览、模型和用户行只调整缓存率分子和分母，并标记有过滤样本。管理员还可见过滤前缓存率。成功率、首字延迟、
 错误、请求数、吞吐、完整输入/输出 Token、账单、成本利润与个人用量沿用原始统计。迁移
 `297_account_cache_filter.sql` 增加检测状态和独立过滤额，迁移
-`298_usage_log_force_cache_billing_marker.sql` 标记强制缓存计费。新代码已实现但尚未部署，
-目标环境需要先执行这两项迁移。入口为 `account_cache_filter.go`、
+`298_usage_log_force_cache_billing_marker.sql` 标记强制缓存计费。两项迁移已在生产执行。
+缺少 `cache_filter` 的旧规则读取时补入默认关闭的过滤设置，保留已保存的试运行开关和比例。
+入口为 `account_cache_filter.go`、
 `repository/account_cache_filter.go`、`channel_monitor_v2_aggregation.go`、
 `account_routing.go` 和管理员账号页的路由规则面板。
 
