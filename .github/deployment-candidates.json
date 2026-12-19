@@ -357,5 +357,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50412992756"
+  },
+  {
+    "id": "r17-26",
+    "source": "ee64560d3c021e1abaa7615eef087bde247b874b",
+    "previous_source": "364e976b2a817256f2db515948bc43555929fd75",
+    "version": "v0.2.30+r17.26",
+    "channel": "ordinary",
+    "summary": "管理员侧栏显示“应用与工具”分组标题，四篇接入指南仍可折叠展开。",
+    "review": "实际生产 r17.25 管理员视图将个人菜单统一显示在“我的账户”下，原有工具分组标题不可见。只在已有 group=tools 菜单项前显示 membership.tools 标题，路径、权限、API、个人密钥、计费和普通用户菜单不变。无数据库迁移、依赖、站点配置、插件或运行环境变化。r17.25 可作为回退，差异仅为管理员侧栏标题。git diff --check 通过。GitHub CI 及正式镜像验收待本次固定提交运行。",
+    "reviewed_by": "Codex，按用户确认的应用与工具分组要求审核管理员侧栏修正。",
+    "input_source": "b12c0e3bb18377ee12fe65bf4c5ef809d8745886",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50422277092"
   }
 ]
