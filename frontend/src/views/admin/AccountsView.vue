@@ -309,7 +309,7 @@
             </AccountCapacityCell>
           </template>
           <template #cell-status="{ row }">
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex flex-col items-start gap-1">
               <AccountStatusIndicator
                 :account="row"
                 :usage="usageBatchByAccountId[String(row.id)] ?? null"

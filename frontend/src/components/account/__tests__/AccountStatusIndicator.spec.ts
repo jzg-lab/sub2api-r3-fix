@@ -51,6 +51,28 @@ function makeAccount(overrides: Partial<Account>): Account {
 }
 
 describe('AccountStatusIndicator', () => {
+  it('stacks model limits below the status and keeps each countdown on its model row', () => {
+    const models = ['gpt-5.5', 'model-b', 'model-c', 'model-d', 'model-e']
+    const limits = Object.fromEntries(models.map(model => [model, {
+      rate_limited_at: '2026-12-20T00:00:00Z',
+      rate_limit_reset_at: '2099-12-20T00:10:00Z'
+    }]))
+    const wrapper = mount(AccountStatusIndicator, {
+      props: { account: makeAccount({ platform: 'openai', extra: { model_rate_limits: limits } }) }
+    })
+    try {
+      expect(wrapper.classes()).toEqual(expect.arrayContaining(['flex-col', 'items-start']))
+      const [status, ...rows] = Array.from(wrapper.element.children)
+      expect(status.querySelector('.badge')?.textContent).toBe('admin.accounts.status.active')
+      expect(rows).toHaveLength(models.length)
+      rows.forEach((row, i) => {
+        expect(row.classList.contains('whitespace-nowrap')).toBe(true)
+        expect(row.firstElementChild?.textContent).toContain(models[i])
+        expect(row.firstElementChild?.textContent).toContain('1h')
+      })
+    } finally { wrapper.unmount() }
+  })
+
   it('shows the backend quota pause as a rate limit without a fabricated 429 marker', async () => {
     vi.useFakeTimers()
     const now = new Date('2026-10-04T00:00:00Z')
