@@ -343,5 +343,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50405233947"
+  },
+  {
+    "id": "r17-25",
+    "source": "364e976b2a817256f2db515948bc43555929fd75",
+    "previous_source": "79ae266527b4fff735c65a4fc61af1523c7ea7b8",
+    "version": "v0.2.30+r17.25",
+    "channel": "ordinary",
+    "summary": "在线使用、Token 排行榜改为站内页面。选择本人密钥对话和生图，查看日榜、周榜和个人排名。新增可折叠的四篇接入指南。",
+    "review": "从实际绿槽 r17.24 比较到审核源码。无数据库迁移、依赖、线上配置、插件、运行环境和计费规则变化。登录后按北京时间查询既有 usage_logs 和 users，前五十名和本人按请求分离，邮箱脱敏。使用原网关、本人密钥与现有图片任务，聊天记录仅保存在当前浏览器。保留原复合密钥导入。回退 r17.24 后新页面不可用，无新持久化业务结构需要还原。隔离 PostgreSQL、Go 三包定向 race、增量 lint、前端 445 文件 3766 项、ESLint、类型检查、生产构建和内嵌资源测试通过。未进行真实收费调用。正式切流前重验运行层、签名插件、账本、隔离往返及备份。",
+    "reviewed_by": "Codex，按用户确认的站内工具、本人密钥和四篇指南范围审核并执行合并及部署。",
+    "input_source": "b956db3f544af176d312f61a152a0d039899964e",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50412992756"
   }
 ]
