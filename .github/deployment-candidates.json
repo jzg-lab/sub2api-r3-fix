@@ -371,5 +371,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50422277092"
+  },
+  {
+    "id": "r17-27",
+    "source": "d2621fecb6192a3f8e8d92cd00a0ba2f33e3d44b",
+    "previous_source": "364e976b2a817256f2db515948bc43555929fd75",
+    "version": "v0.2.30+r17.27",
+    "channel": "ordinary",
+    "summary": "管理员与普通用户的「应用与工具」都包含在线使用、Token 排行榜和可折叠的四篇指南，充值及会员入口单独分组。",
+    "review": "从蓝槽 r17.25 比较到审核源码，仅有侧栏、回归测试、重建的内嵌资源、文档及候选元数据。上一候选只增加标题，追加自定义工具会重复标题，未切换。共享个人菜单渲染后，管理员保留管理区及我的账户，普通用户沿用站点自定义顺序和隐藏规则，简易及后台模式限制不变。无网关、数据库、依赖、站点配置、插件、运行环境或账务变更。回退 r17.25 仅恢复原侧栏展示。新组件回归先复现后通过，冻结安装、前端 446 文件 3770 项、ESLint、类型检查、构建、Go 内嵌资源测试通过。未调用付费模型。正式切换前另核验完整 CI、原签名插件、生产基线、隔离往返及新备份。",
+    "reviewed_by": "Codex，按用户授权将站内工具、可折叠指南及相应菜单合入主线并部署。",
+    "input_source": "00ba6359084424805458f0b4daacb58d8b2f5c84",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50424792553"
   }
 ]
