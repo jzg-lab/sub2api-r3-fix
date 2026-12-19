@@ -102,6 +102,8 @@ func writeRetrievedModel(c *gin.Context, body []byte) {
 			return
 		}
 	}
+	// The catalogue was loaded successfully. A miss is a local group restriction.
+	service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 	c.JSON(http.StatusNotFound, gin.H{"error": gin.H{
 		"type": "invalid_request_error", "code": "model_not_found", "param": "model",
 		"message": fmt.Sprintf("Model %q does not exist or is not available for this group", modelID),

@@ -481,7 +481,7 @@ func TestApplyIgnoredErrorsAdjustsRateOnly(t *testing.T) {
 	require.Equal(t, int64(100), m.RequestCount)
 }
 
-func TestErrorsForViewerStripsDetailsAndCountsForNonAdmin(t *testing.T) {
+func TestErrorsForViewerHidesIgnoredCategoriesAndRedactsNonAdmin(t *testing.T) {
 	fixture := &ChannelMonitorV2List[ChannelMonitorV2ErrorRow]{
 		Items: []ChannelMonitorV2ErrorRow{{
 			Category: "timeout",
@@ -496,9 +496,14 @@ func TestErrorsForViewerStripsDetailsAndCountsForNonAdmin(t *testing.T) {
 				Message:            "gateway timeout sk-secret",
 				Count:              12,
 			}},
+		}, {
+			Category: "quota_or_balance",
+			Count:    63,
+			Rate:     0.6,
+			Details:  []ChannelMonitorV2ErrorDetail{{Message: "Insufficient account balance"}},
 		}},
 	}
-	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true}, errors: fixture}
+	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true, IgnoredErrorCategories: []string{"quota_or_balance"}}, errors: fixture}
 	svc := NewChannelMonitorV2Service(repo)
 
 	userList, err := svc.ErrorsForViewer(context.Background(), ChannelMonitorV2Filter{}, false)
@@ -507,11 +512,14 @@ func TestErrorsForViewerStripsDetailsAndCountsForNonAdmin(t *testing.T) {
 	require.Len(t, userList.Items, 1)
 	require.Zero(t, userList.Items[0].Count)
 	require.Empty(t, userList.Items[0].Details)
-	require.InDelta(t, 0.4, userList.Items[0].Rate, 0.0001)
+	require.Equal(t, "timeout", userList.Items[0].Category)
+	require.Equal(t, 1.0, userList.Items[0].Rate)
 
 	adminList, err := svc.ErrorsForViewer(context.Background(), ChannelMonitorV2Filter{}, true)
 	require.NoError(t, err)
 	require.True(t, repo.admin)
+	require.Len(t, adminList.Items, 1)
+	require.Equal(t, 1.0, adminList.Items[0].Rate)
 	require.Equal(t, int64(42), adminList.Items[0].Count)
 	require.Len(t, adminList.Items[0].Details, 1)
 	require.Contains(t, adminList.Items[0].Details[0].Message, "gateway timeout")

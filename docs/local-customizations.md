@@ -578,6 +578,9 @@ V2 渠道状态默认展示平台/分组卡片、所选区间指标及状态时�
 筛选/矩阵/趋势/明细页面。`monitor_view=details`（兼容 `v2`）和旧分析查询链接进入分析，
 `monitor_view=cards` 显式进入概览，往返保留查询。V1 仍使用原页面和开关，详见
 [渠道监控](CHANNEL_MONITOR.md)。详细分析错误列表隐藏管理员配置为忽略的类别；管理员仍可在运维错误日志中查看原始记录。
+本地余额不足和分组模型拒绝在 V2 请求去重后排除。运维 SLA 详情默认打开请求错误列表，业务限制可在「排除项」
+中查询。回归见 `TestChannelMonitorV2LocalRejectionsPostgres`、`TestErrorsForViewerHidesIgnoredCategoriesAndRedactsNonAdmin`
+和 `OpsDashboardHeader.spec.ts`。
 
 2026-12-20 本地变更取消 OpenAI 降智探针页、统计接口、OAuth 账号健康轮询、主动检测、
 重新启用和救治接口。后台不再创建探针或救治任务，导入不唤醒检测，模型偏差仍按业务用量记录。

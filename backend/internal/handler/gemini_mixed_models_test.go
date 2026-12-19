@@ -221,8 +221,10 @@ func TestGeminiNativeModelsUsesDeclaredMappings(t *testing.T) {
 		"gemini-synced-custom":               http.StatusOK,
 		"gemini-4-argon-high":                http.StatusNotFound,
 	} {
-		rec := f.get(model)
+		c, rec := f.context("/v1beta/models/"+model, model, service.GroupModelAllowlist{})
+		f.handler.GeminiV1BetaGetModel(c)
 		require.Equal(t, status, rec.Code, model+": "+rec.Body.String())
+		require.Equal(t, status == http.StatusNotFound, service.HasOpsClientBusinessLimited(c))
 		if status == http.StatusOK {
 			require.JSONEq(t, `{"name":"models/`+model+`","supportedGenerationMethods":["generateContent","streamGenerateContent"]}`, rec.Body.String())
 		} else {

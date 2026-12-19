@@ -113,6 +113,11 @@ func TestChannelIdleProbePostgres(t *testing.T) {
 	usage(service.ChannelIdleProbeAgent)
 	failure(service.ChannelIdleProbeAgent, "probe", 502, "bad gateway")
 	require.Nil(t, status())
+	// The final local rejection must supersede an earlier failed attempt.
+	failure("customer", "local-final", 502, "bad gateway")
+	exec(`INSERT INTO ops_error_logs(group_id,platform,error_phase,error_type,error_owner,status_code,request_id,error_message,is_business_limited)
+		VALUES($1,'openai','routing','model_not_found','platform',404,'local-final','Model "m" is not available for this group',true)`, gid)
+	require.Nil(t, status())
 	lease := uuid.NewString()
 	require.NotNil(t, claim(lease))
 	require.Nil(t, claim(uuid.NewString()))

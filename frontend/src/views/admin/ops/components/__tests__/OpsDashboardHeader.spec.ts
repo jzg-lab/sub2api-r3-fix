@@ -19,6 +19,25 @@ function mountHeader(value = overview) {
   })
 }
 
+describe('OpsDashboardHeader SLA', () => {
+  it('opens the SLA error list and skips a low SLA diagnosis with only excluded requests', async () => {
+    const wrapper = mountHeader({
+      ...overview, qps: { current: 1, avg: 1, peak: 1 }, sla: 0,
+      request_count_total: 2, request_count_sla: 0, business_limited_count: 2
+    })
+    await flushPromises()
+    const card = wrapper.get('[data-testid="sla-card"]')
+    expect(card.text()).not.toContain('0.000%')
+    expect(wrapper.text()).not.toContain('admin.ops.diagnosis.slaCritical')
+    await card.get('button').trigger('click')
+    expect(wrapper.emitted('openErrorDetails')).toEqual([['request']])
+    expect(wrapper.emitted('openRequestDetails')).toBeUndefined()
+    await wrapper.setProps({ overview: { ...wrapper.props('overview')!, request_count_sla: 1, business_limited_count: 1 } })
+    expect(wrapper.text()).toContain('admin.ops.diagnosis.slaCritical')
+    wrapper.unmount()
+  })
+})
+
 describe('OpsDashboardHeader output TPS', () => {
 
   it('shows per-request P50, slower-tail percentiles and sample count separately from traffic TPS', async () => {

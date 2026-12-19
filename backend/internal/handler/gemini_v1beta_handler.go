@@ -319,6 +319,7 @@ func (h *GatewayHandler) GeminiV1BetaGetModel(c *gin.Context) {
 				c.JSON(http.StatusOK, gemini.FallbackModel(modelName))
 				return
 			}
+			service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 			googleError(c, http.StatusNotFound, "models/"+modelName+" is not found")
 			return
 		}

@@ -206,8 +206,8 @@
       >
         <MetricCell
           :label="t('channelMonitorV2.metrics.successRate')"
-          :value="formatPercent(1 - snapshot.metrics.error_rate)"
-          :detail="t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(snapshot.metrics.error_rate) })"
+          :value="monitorHasRequests(snapshot.metrics, snapshot.health) ? formatPercent(1 - snapshot.metrics.error_rate) : '—'"
+          :detail="monitorHasRequests(snapshot.metrics, snapshot.health) ? t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(snapshot.metrics.error_rate) }) : ''"
           :state="snapshot.health.error_rate"
         />
         <MetricCell
@@ -322,10 +322,11 @@
                       </div>
                     </div>
                   </td>
-                  <td>
+                  <td v-if="monitorHasRequests(row.metrics, row.health)">
                     <span class="block">{{ formatPercent(1 - row.metrics.error_rate) }}</span>
                     <small class="text-xs text-gray-400">{{ t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(row.metrics.error_rate) }) }}</small>
                   </td>
+                  <td v-else>—</td>
                   <td>
                     <span class="block">{{ formatMs(row.metrics.ttft.p50_ms) }}</span>
                     <small class="text-xs text-gray-400">{{ latencyDetail(row.metrics.ttft) }}</small>
@@ -347,7 +348,6 @@
               v-for="row in errorRows"
               :key="row.category"
               class="rounded-2xl bg-gray-50 p-4 text-sm dark:bg-dark-900/30"
-              :class="row.ignored ? 'opacity-60' : ''"
             >
               <button
                 type="button"
@@ -356,19 +356,14 @@
               >
                 <span class="flex min-w-0 items-center gap-1.5 truncate text-gray-700 dark:text-gray-200">
                   <span class="truncate">{{ errorLabel(row.category) }}</span>
-                  <span v-if="row.ignored" class="badge badge-gray shrink-0 !px-1.5 !py-0 text-[10px]">{{ t('channelMonitorV2.ignored') }}</span>
                 </span>
                 <span class="h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
                   <i
-                    class="block h-full rounded-full"
-                    :class="row.ignored ? 'bg-gray-400 dark:bg-gray-500' : 'bg-gradient-to-r from-red-400 to-red-500'"
+                    class="block h-full rounded-full bg-gradient-to-r from-red-400 to-red-500"
                     :style="{ width: `${Math.max(2, row.rate * 100)}%` }"
                   ></i>
                 </span>
-                <small
-                  class="w-14 text-right text-xs tabular-nums"
-                  :class="row.ignored ? 'text-gray-400' : 'text-gray-500'"
-                >{{ formatPercent(row.rate) }}</small>
+                <small class="w-14 text-right text-xs tabular-nums text-gray-500">{{ formatPercent(row.rate) }}</small>
                 <Icon name="chevronDown" size="sm" :class="['text-gray-400 transition-transform', expandedErrors.has(row.category) ? 'rotate-180' : '']" />
               </button>
               <div v-if="expandedErrors.has(row.category)" class="mt-3 space-y-2 border-t border-gray-100 pt-3 dark:border-dark-700">
@@ -427,10 +422,11 @@
                       >{{ t('channelMonitorV2.currentUser') }}</span>
                     </strong>
                   </td>
-                  <td>
+                  <td v-if="monitorHasRequests(row.metrics)">
                     <span class="block">{{ formatPercent(1 - row.metrics.error_rate) }}</span>
                     <small class="text-xs text-gray-400">{{ t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(row.metrics.error_rate) }) }}</small>
                   </td>
+                  <td v-else>—</td>
                   <td>
                     <span class="block">{{ formatMs(row.metrics.ttft.p50_ms) }}</span>
                     <small class="text-xs text-gray-400">{{ latencyDetail(row.metrics.ttft) }}</small>
@@ -511,6 +507,7 @@ import {
   tokensPerSecondFromTpm,
   healthScoreClass,
   monitorErrorCategoryLabel,
+  monitorHasRequests,
   ttftDisplayState,
 } from '@/features/channel-monitor-v2/monitorFormat'
 
@@ -797,7 +794,8 @@ async function loadTab(signal?: AbortSignal, id = sequence) {
     if (activeTab.value === 'models') {
       modelRows.value = (await api.getModels(filter.value, isAdmin.value, signal)).items || []
     } else if (activeTab.value === 'errors') {
-      errorRows.value = (await api.getErrors(filter.value, isAdmin.value, signal)).items || []
+      const result = await api.getErrors(filter.value, isAdmin.value, signal)
+      errorRows.value = (result.items || []).filter(row => !row.ignored)
     } else if (showUserRanking.value) {
       userRows.value = (await api.getUsers(filter.value, isAdmin.value, signal)).items || []
     } else {

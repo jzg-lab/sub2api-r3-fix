@@ -186,8 +186,11 @@ export function monitorErrorCategoryLabel(category: string): string {
   return category
 }
 
-function monitorHasRequests(metrics: MonitorMetric, health: MonitorHealth): boolean {
-  return metrics.request_count > 0 || health.error_rate !== 'unknown'
+// Public responses redact counts. A non-zero rate still proves there was
+// traffic, even below the configured minimum sample for a health score.
+export function monitorHasRequests(metrics: MonitorMetric, health?: MonitorHealth): boolean {
+  return metrics.request_count > 0 || (metrics.success_rate ?? 0) > 0 || metrics.error_rate > 0
+    || (health != null && health.error_rate !== 'unknown')
 }
 
 function monitorHasCache(metrics: MonitorMetric, health: MonitorHealth): boolean {

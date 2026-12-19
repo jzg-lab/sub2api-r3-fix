@@ -148,7 +148,7 @@ export default {
       groupsEmpty: 'No groups available',
       errorsTitle: 'Error categories and ignores',
       errorsHint:
-        'Checked “ignore” categories are excluded from error rate and health score and hidden from channel status; uncheck a category to inspect it there, or use the operations error log. Unmatched errors roll into “Other”.',
+        'Channel statistics exclude local rejections for insufficient user balance or models unavailable in the group. Ignored categories do not affect error rates or health scores and are hidden from the error breakdown. Original records remain in the operations error log.',
       ignoredSummary: 'Ignored {ignored} categories · counted in error rate {counted} categories',
       healthTitle: 'Health thresholds',
       healthHint: 'Controls user-facing health colors and the overall score.',

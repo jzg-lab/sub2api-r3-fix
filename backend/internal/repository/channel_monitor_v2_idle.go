@@ -119,15 +119,16 @@ const liveTrafficSuccess = `SELECT ul.created_at FROM usage_logs ul LEFT JOIN gr
 
 const liveTrafficFailures = `SELECT d.created_at FROM (
           SELECT DISTINCT ON (COALESCE(NULLIF(current_error.request_id,''),'error:'||current_error.id::text))
-            current_error.created_at,current_error.error_type,current_error.error_owner,current_error.status_code,current_error.upstream_status_code,
+            current_error.created_at,current_error.error_type,current_error.error_owner,
+            current_error.status_code,current_error.upstream_status_code,current_error.is_business_limited,
             lower(concat_ws(' ',current_error.error_type,current_error.error_source,current_error.error_message,current_error.upstream_error_message,current_error.upstream_error_detail,current_error.error_body)) AS text
           FROM ops_error_logs current_error LEFT JOIN groups g ON g.id=current_error.group_id LEFT JOIN accounts a ON a.id=current_error.account_id
           WHERE current_error.group_id=card.gid AND current_error.created_at>=now()-interval '15 minutes'
             AND lower(CASE WHEN g.platform='composite' THEN COALESCE(a.platform,current_error.platform) ELSE COALESCE(NULLIF(current_error.platform,''),g.platform) END)=card.platform
-            AND current_error.status_code>=400 AND NOT current_error.is_count_tokens AND NOT current_error.is_business_limited AND ` + realMonitorError + `
+            AND current_error.status_code>=400 AND NOT current_error.is_count_tokens AND ` + realMonitorError + `
           ORDER BY COALESCE(NULLIF(current_error.request_id,''),'error:'||current_error.id::text),current_error.created_at DESC,current_error.id DESC
         ) d CROSS JOIN LATERAL (SELECT ` + channelMonitorV2ErrorCategorySQL + ` AS category) classified
-        WHERE classified.category IN ('upstream_5xx','transport_or_stream','account_pool_unavailable','timeout') AND NOT(classified.category=ANY(COALESCE(card.ignored,'{}')))
+        WHERE NOT d.is_business_limited AND classified.category IN ('upstream_5xx','transport_or_stream','account_pool_unavailable','timeout') AND NOT(classified.category=ANY(COALESCE(card.ignored,'{}')))
         ORDER BY d.created_at DESC`
 
 // The key picker needs only card identities. Composite groups can represent several

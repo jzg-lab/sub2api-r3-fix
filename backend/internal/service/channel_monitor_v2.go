@@ -45,7 +45,7 @@ type ChannelMonitorV2Config struct {
 	GroupIDs               []int64                          `json:"group_ids"`
 	HealthThresholds       ChannelMonitorV2HealthThresholds `json:"health_thresholds"`
 	// IgnoredErrorCategories are excluded from error_rate / health scoring.
-	// They still appear in the error breakdown with ignored=true (greyed in UI).
+	// They are hidden from the error breakdown for all viewers.
 	// Unknown categories always roll into "other" via the taxonomy classifier.
 	IgnoredErrorCategories []string  `json:"ignored_error_categories"`
 	UpdatedAt              time.Time `json:"updated_at"`
@@ -280,8 +280,7 @@ type ChannelMonitorV2ErrorRow struct {
 	Count    int64                         `json:"count"`
 	Rate     float64                       `json:"rate"`
 	Details  []ChannelMonitorV2ErrorDetail `json:"details,omitempty"`
-	// Ignored is true when this category is excluded from error_rate scoring
-	// via config.ignored_error_categories. Still shown in breakdown (UI greys it).
+	// Kept for wire compatibility. Ignored categories are omitted for both roles.
 	Ignored bool `json:"ignored"`
 }
 
@@ -320,7 +319,7 @@ type ChannelMonitorV2Repository interface {
 	ListProbeKeys(context.Context, int64) ([]ChannelProbeKey, error)
 	GetLiveGroups(context.Context, []int64, ChannelMonitorV2Config) ([]ChannelGroupState, error)
 	GetMatrix(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, groupBy ChannelMonitorV2GroupBy, includeAdmin bool) (*ChannelMonitorV2Matrix, error)
-	// GetErrors loads category rates. When includeAdmin is false, implementations
+	// GetErrors loads category counts. When includeAdmin is false, implementations
 	// must omit error Details (no ops_error_logs sample scan) for privacy.
 	GetErrors(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2List[ChannelMonitorV2ErrorRow], error)
 	GetUsers(ctx context.Context, filter ChannelMonitorV2Filter, config ChannelMonitorV2Config, includeAdmin bool) (*ChannelMonitorV2List[ChannelMonitorV2UserRow], error)
@@ -614,9 +613,8 @@ func (s *ChannelMonitorV2Service) Errors(ctx context.Context, filter ChannelMoni
 	return s.ErrorsForViewer(ctx, filter, false)
 }
 
-// ErrorsForViewer returns the error breakdown.
-// Non-admin callers receive category rates + ignored flags only: absolute Count
-// is zeroed and Details (upstream messages / status codes / volume) are omitted.
+// ErrorsForViewer computes shares over visible errors only, before redacting
+// absolute counts and upstream messages for non-admin callers.
 func (s *ChannelMonitorV2Service) ErrorsForViewer(ctx context.Context, filter ChannelMonitorV2Filter, admin bool) (*ChannelMonitorV2List[ChannelMonitorV2ErrorRow], error) {
 	cfg, err := s.getEnabledConfig(ctx)
 	if err != nil {
@@ -626,10 +624,28 @@ func (s *ChannelMonitorV2Service) ErrorsForViewer(ctx context.Context, filter Ch
 	if err != nil {
 		return nil, err
 	}
-	if !admin && list != nil {
-		for i := range list.Items {
-			list.Items[i].Count = 0
-			list.Items[i].Details = nil
+	if list == nil {
+		return nil, nil
+	}
+	ignored := ChannelMonitorV2IgnoredCategorySet(*cfg)
+	visible := list.Items[:0]
+	var total int64
+	for _, row := range list.Items {
+		if _, skip := ignored[row.Category]; skip || row.Ignored {
+			continue
+		}
+		total += row.Count
+		visible = append(visible, row)
+	}
+	list.Items = visible
+	for i := range list.Items {
+		row := &list.Items[i]
+		if total > 0 {
+			row.Rate = float64(row.Count) / float64(total)
+		}
+		if !admin {
+			row.Count = 0
+			row.Details = nil
 		}
 	}
 	return list, nil
@@ -832,7 +848,7 @@ func normalizeChannelMonitorV2Config(cfg *ChannelMonitorV2Config) error {
 }
 
 // DefaultChannelMonitorV2IgnoredErrorCategories are factory defaults for
-// ignored_error_categories: excluded from error_rate / health scoring only.
+// ignored_error_categories: excluded from scoring and the error breakdown.
 // Operators can clear or extend via admin config.
 var DefaultChannelMonitorV2IgnoredErrorCategories = []string{
 	"authentication",

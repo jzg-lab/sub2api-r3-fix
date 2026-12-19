@@ -25,6 +25,24 @@ func requestModelForTest(h *GatewayHandler, group *service.Group, modelID, etag 
 	return rec
 }
 
+func TestRetrieveModelOnlyMarksLocalCatalogueMissAsBusinessLimited(t *testing.T) {
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{
+		{`{"data":[]}`, http.StatusNotFound},
+		{`{"data":[{"id":"gpt-5"}]}`, http.StatusOK},
+		{`{"data":null`, http.StatusBadGateway},
+	} {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Params = gin.Params{{Key: "model", Value: "gpt-5"}}
+		writeRetrievedModel(c, []byte(tc.body))
+		require.Equal(t, tc.status, rec.Code)
+		require.Equal(t, tc.status == http.StatusNotFound, service.HasOpsClientBusinessLimited(c))
+	}
+}
+
 func TestRetrieveModelMatchesVisibleCatalogue(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, platform := range []string{service.PlatformOpenAI, service.PlatformAnthropic, service.PlatformGemini, service.PlatformGrok, service.PlatformTypeSafe, service.PlatformComposite} {

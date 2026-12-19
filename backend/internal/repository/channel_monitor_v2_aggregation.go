@@ -271,6 +271,29 @@ WHEN ` + column + ` <= 300000 THEN 300000 WHEN ` + column + ` <= 600000 THEN 600
 ELSE 2147483647 END`
 }
 
+// A local balance or group-model rejection says nothing about channel health.
+// Routing can also mark temporary pool exhaustion as limited. Exact gateway
+// messages cover Google balance errors and older unmarked catalogue misses.
+const channelMonitorV2LocalRejectionSQL = `(
+    current_error.status_code BETWEEN 400 AND 499
+    AND current_error.error_owner IS DISTINCT FROM 'provider'
+    AND current_error.error_source IS DISTINCT FROM 'upstream_http'
+    AND current_error.error_phase NOT IN ('upstream', 'network', 'account_auth')
+    AND COALESCE(current_error.upstream_status_code, 0) = 0
+    AND (
+      (current_error.is_business_limited AND (
+        current_error.error_type IN ('billing_error', 'model_not_found')
+        OR current_error.error_message ILIKE 'model % not in whitelist'
+        OR (current_error.status_code = 404 AND current_error.error_message ILIKE 'models/% is not found')
+      ))
+      OR lower(trim(current_error.error_message)) IN ('insufficient account balance', 'insufficient balance', 'insufficient_balance')
+      OR (current_error.status_code = 404 AND current_error.error_message ILIKE ANY(ARRAY[
+        'model %not available for this group', 'model is not available for any eligible route group',
+        'model % is not supported by any configured account in this group'
+      ]))
+    )
+) IS TRUE`
+
 const channelMonitorV2ErrorCategorySQL = `CASE
     -- Keep in lockstep with service.ClassifyChannelMonitorV2Error needles.
     WHEN error_type = 'cyber_policy' OR text LIKE ANY(ARRAY['%content policy%','%content_policy%','%safety policy%','%moderation%','%blocked keyword%']) THEN 'content_policy'
@@ -314,6 +337,7 @@ WITH dedup AS (
     COALESCE(current_error.group_id, 0) AS group_id,
     COALESCE(NULLIF(TRIM(current_error.requested_model), ''), NULLIF(TRIM(current_error.model), ''), 'unknown') AS model,
     current_error.user_id, current_error.error_type, current_error.error_owner, COALESCE(current_error.status_code, 0) AS status_code,
+    ` + channelMonitorV2LocalRejectionSQL + ` AS local_rejection,
     COALESCE(current_error.upstream_status_code, 0) AS upstream_status_code,
     lower(CONCAT_WS(' ', current_error.error_type, current_error.error_source, current_error.error_message, current_error.upstream_error_message, current_error.upstream_error_detail, current_error.error_body)) AS text,
     (CASE WHEN jsonb_typeof(current_error.upstream_errors) = 'array' THEN jsonb_array_length(current_error.upstream_errors) > 0 ELSE FALSE END
@@ -337,6 +361,8 @@ WITH dedup AS (
   SELECT *, ` + channelMonitorV2ErrorCategorySQL + ` AS category
   FROM dedup
   WHERE bucket_start >= $1 AND bucket_start < $2
+    -- Filter the final outcome, never resurrect an earlier failed attempt.
+    AND NOT local_rejection
 ), metric_rows AS (
   INSERT INTO channel_monitor_v2_metrics_1m (bucket_start, platform, group_id, model, error_requests, upstream_affected_requests, upstream_attempt_count, computed_at)
   SELECT bucket_start, platform, group_id, model, COUNT(*), COUNT(*) FILTER (WHERE upstream_affected), SUM(upstream_attempts), NOW()

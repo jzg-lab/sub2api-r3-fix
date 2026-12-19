@@ -37,6 +37,14 @@ describe('channel cards with public, redacted metrics', () => {
     })).toEqual({ availability: '—', cache: '—', ttft: '—' })
   })
 
+  it('distinguishes an empty window from redacted traffic below the score threshold', () => {
+    const unscored: MonitorHealth = { ...health, error_rate: 'unknown', overall: 'unknown' }
+    const empty = { ...metrics, success_rate: 0, error_rate: 0 }
+    expect(monitorCardMetrics(empty, unscored).availability).toBe('—')
+    expect(monitorCardMetrics({ ...empty, success_rate: 1 }, unscored).availability).toBe('100.0%')
+    expect(monitorCardMetrics({ ...empty, error_rate: 1 }, unscored).availability).toBe('0.00%')
+  })
+
   it('aligns sparse history to the selected range, including interior and trailing gaps', async () => {
     const starts = monitorBucketStarts(coverage)
     const warningHealth: MonitorHealth = { ...health, overall: 'healthy', error_rate: 'warning', score: 95 }

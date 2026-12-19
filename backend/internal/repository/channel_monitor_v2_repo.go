@@ -734,8 +734,6 @@ func (r *channelMonitorV2Repository) GetErrors(ctx context.Context, filter servi
 	}
 	defer func() { _ = rows.Close() }()
 	counts := map[string]int64{}
-	var total int64
-	ignoredSet := service.ChannelMonitorV2IgnoredCategorySet(cfg)
 	for rows.Next() {
 		var platform, model, category string
 		var count int64
@@ -749,13 +747,12 @@ func (r *channelMonitorV2Repository) GetErrors(ctx context.Context, filter servi
 			category = "other"
 		}
 		counts[category] += count
-		total += count
 	}
 	items := make([]service.ChannelMonitorV2ErrorRow, 0, len(counts))
 	// Upstream message samples are admin-only: skip the raw ops_error_logs scan
 	// for user-facing callers (privacy + avoids multi-million-row online scans).
 	var details map[string][]service.ChannelMonitorV2ErrorDetail
-	if includeAdmin {
+	if includeAdmin && len(counts) > 0 {
 		loaded, detailErr := r.loadErrorDetails(ctx, filter, cfg)
 		if detailErr != nil {
 			return nil, detailErr
@@ -763,22 +760,13 @@ func (r *channelMonitorV2Repository) GetErrors(ctx context.Context, filter servi
 		details = loaded
 	}
 	for category, count := range counts {
-		rate := 0.0
-		if total > 0 {
-			rate = float64(count) / float64(total)
-		}
-		_, ignored := ignoredSet[category]
-		row := service.ChannelMonitorV2ErrorRow{Category: category, Count: count, Rate: rate, Ignored: ignored}
+		row := service.ChannelMonitorV2ErrorRow{Category: category, Count: count}
 		if includeAdmin {
 			row.Details = details[category]
 		}
 		items = append(items, row)
 	}
-	// Stable: counted categories first (by count), then ignored (grey in UI).
 	sort.Slice(items, func(i, j int) bool {
-		if items[i].Ignored != items[j].Ignored {
-			return !items[i].Ignored && items[j].Ignored
-		}
 		return items[i].Count > items[j].Count
 	})
 	return &service.ChannelMonitorV2List[service.ChannelMonitorV2ErrorRow]{Coverage: *coverage, Items: items}, rows.Err()
@@ -790,6 +778,7 @@ func (r *channelMonitorV2Repository) loadErrorDetails(ctx context.Context, filte
 		"current_error.created_at < $2",
 		"NOT current_error.is_count_tokens",
 		realMonitorError,
+		"NOT (" + channelMonitorV2LocalRejectionSQL + ")",
 		"(COALESCE(current_error.status_code, 0) >= 400 OR current_error.error_type = 'cyber_policy')",
 		`(NULLIF(current_error.request_id, '') IS NULL OR NOT EXISTS (
 				SELECT 1 FROM ops_error_logs newer
