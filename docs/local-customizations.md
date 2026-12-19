@@ -1043,4 +1043,6 @@ Wire 的探针/救治/浏览器依赖已回归正式 provider，重新生成不�
 - `features/online` 使用本人的可用密钥列表，手动选择后通过本站网关读取模型、发送流式对话、提交图片生成及编辑。仅异步提交明确返回未启用时改发同步请求。异步任务可在重新选中原密钥后续查。聊天记录按账号放在本机 IndexedDB，保存任务 ID 和密钥编号，密钥值不写入历史。旧子域名的本机聊天记录不会自动迁移。临时图片链接可能过期。
 - `GET /api/v1/usage/token-ranking?period=day|week` 使用当前登录身份。按使用记录的输入、输出、缓存创建和读取之和降序，同量按用户 ID 升序，排除已删除账号和零用量。单进程按周期分别按需缓存五分钟，跨周期失效。仅返回前 50 名、本人名次及差距。姓名含 @ 时也使用脱敏邮箱。搜索在浏览器完成。
 - `/connect` 为可调序的侧栏父项，`GuideMenu.vue` 展开四篇指南。页面读取站点配置，支持客户端切换、安装命令、CC Switch 导入、手动配置及复制。密钥预览始终遮盖，用户主动复制含密钥的片段或导入时带入所选密钥。
-- 回归入口为 `TestTokenRanking*`、`features/online/__tests__`、`Membership.spec.ts`、`ccswitchImport*.spec.ts`。数据库专项使用独立的 `SCOPED_ADMIN_TEST_DSN`。
+- `AppSidebar.vue` 共用个人菜单分组。普通用户沿用站点保存的排序及隐藏规则。管理员保留管理区和「我的账户」，
+  按默认分类展示「应用与工具」「充值与账单」「会员与福利」，个人资料在侧栏底部。简易管理员模式和普通用户后台模式仍隐藏个人区。
+- 回归入口为 `TestTokenRanking*`、`features/online/__tests__`、`SidebarTools.spec.ts`、`Membership.spec.ts`、`ccswitchImport*.spec.ts`。数据库专项使用独立的 `SCOPED_ADMIN_TEST_DSN`。

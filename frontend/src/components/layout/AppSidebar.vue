@@ -100,49 +100,14 @@
             </router-link>
           </template>
         </div>
-
-        <!-- Personal Section for Admin (hidden in simple mode) -->
-        <div v-if="!authStore.isSimpleMode" class="sidebar-section">
-          <div class="sidebar-section-title" :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
-            <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">
-              {{ t('nav.myAccount') }}
-            </span>
-          </div>
-
-          <template v-for="(item, index) in personalNavItems" :key="item.path">
-            <div
-              v-if="item.group === 'tools' && personalNavItems[index - 1]?.group !== 'tools'"
-              class="sidebar-section-title"
-              :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }"
-              :aria-hidden="sidebarCollapsed ? 'true' : 'false'"
-            >
-              <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">
-                {{ t('membership.tools') }}
-              </span>
-            </div>
-            <GuideMenu v-if="item.path === '/connect'" :collapsed="sidebarCollapsed" @expand="toggleSidebar" @navigate="handleMenuItemClick" />
-            <router-link v-else
-              :to="item.path"
-              class="sidebar-link mb-1"
-              :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
-              :title="sidebarCollapsed ? item.label : undefined"
-              :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
-              @click="handleMenuItemClick(item.path)"
-            >
-              <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-              <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-              <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-            </router-link>
-          </template>
-        </div>
       </template>
 
-      <!-- Regular User View -->
-      <template v-else-if="!appStore.backendModeEnabled">
+      <!-- Both roles share the personal sections. Only members use saved menu rules. -->
+      <template v-if="showPersonalMenu">
         <div v-for="section in userSections" :key="section.group" class="sidebar-section">
           <div class="sidebar-section-title" :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed">
             <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">
-              {{ t('membership.' + section.group) }}
+              {{ t(isAdmin && section.group === 'work' ? 'nav.myAccount' : 'membership.' + section.group) }}
             </span>
           </div>
           <template v-for="item in section.items" :key="item.path">
@@ -166,7 +131,7 @@
 
     <!-- Bottom Section -->
     <div class="sidebar-footer mt-auto border-t border-gray-100 p-3 dark:border-dark-800">
-      <router-link v-if="!isAdmin && !appStore.backendModeEnabled" to="/profile" class="sidebar-link mb-1"
+      <router-link v-if="showPersonalMenu" to="/profile" class="sidebar-link mb-1"
         :class="{ 'sidebar-link-active': isActive('/profile'), 'sidebar-link-collapsed': sidebarCollapsed }"
         :title="t('nav.profile')" @click="handleMenuItemClick('/profile')">
         <UserIcon class="h-5 w-5 flex-shrink-0" />
@@ -229,7 +194,6 @@ interface NavItem {
   path: string
   label: string
   icon: unknown
-  group?: string
   iconSvg?: string
   hideInSimpleMode?: boolean
   children?: NavItem[]
@@ -274,6 +238,7 @@ const adminSettingsStore = useAdminSettingsStore()
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
+const showPersonalMenu = computed(() => isAdmin.value ? !authStore.isSimpleMode : !appStore.backendModeEnabled)
 const sidebarNavRef = ref<HTMLElement | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 
@@ -715,20 +680,14 @@ const userIcons: Record<string, unknown> = {
 const userItems = computed(() => userMenu(appStore.cachedPublicSettings, authStore.isSimpleMode, t)
   .map(item => ({ ...item, icon: userIcons[item.path] ?? (item.group === 'billing' ? TicketIcon : ChartIcon) })))
 
-// User navigation items (for regular users)
 const membership = useMembershipStore()
-const userSections = computed(() => groupMenu(userItems.value, membership.summary?.config.menu))
+const userSections = computed(() => {
+  if (isAdmin.value) return groupMenu(userItems.value.filter(item => item.path !== '/dashboard'))
+  return groupMenu(userItems.value, membership.summary?.config.menu)
+})
 watch([() => authStore.user?.id, () => authStore.user?.balance], () => {
   if (route.path !== '/vip' && !appStore.backendModeEnabled) void membership.refresh()
 }, { immediate: true })
-
-// Personal navigation items (for admin's "My Account" section, without Dashboard).
-// Admins access 可用渠道 from this section just like regular users — there is no
-// separate admin entry, since the page is purely a user-facing view.
-const personalNavItems = computed((): NavItem[] => [
-  ...userItems.value.filter(item => item.path !== '/dashboard'),
-  { path: '/profile', label: t('nav.profile'), icon: UserIcon }
-])
 
 const customMenuItemsForAdmin = computed(() => {
   return adminSettingsStore.customMenuItems
