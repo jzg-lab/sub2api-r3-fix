@@ -677,7 +677,7 @@ func (r *accountRepository) updateLockedAccount(
 		SetStatus(account.Status).
 		SetErrorMessage(account.ErrorMessage).
 		SetAutoPauseOnExpired(account.AutoPauseOnExpired)
-	// Scheduling belongs to explicit controls and qualification commits.
+	// Scheduling belongs to explicit controls.
 	if account.Status == service.StatusError {
 		builder.SetSchedulable(false)
 	} else if !preserveScheduling {
@@ -960,12 +960,7 @@ func lockAndMergeAccountProbeExtra(
 			}
 		}
 	}
-	// 探针系统管理键（sol_fallback / qualification）防漂移：两者只经窄接口
-	// （SetOpenAIDowngradeFallbackMode）与创建边界写入，不存在经整行 Update 的
-	// 系统写者——陈旧表单快照带回的旧值或缺失一律让位给行内现值；行内没有
-	// 时把表单值丢弃（系统不在该状态，表单不得凭旧快照复活）。FOR NO KEY
-	// UPDATE 行锁下读现值，并发探针写入不会被编辑覆盖（2026-09-17 移植自
-	// 二开 fork 的 PreserveAccountProtection 行锁防线）。
+	// 旧版限制只认数据库中的现值，防止普通编辑清空或复活旧标记。
 	for key, raw := range map[string][]byte{
 		service.OpenAIDowngradeSolFallbackExtraKey:   currentSolFallback,
 		service.OpenAIDowngradeQualificationExtraKey: currentQualification,
@@ -2077,14 +2072,12 @@ func (r *accountRepository) SetGrokOAuthRefreshTempUnschedulableIfCredentialsUnc
 // unschedulable, or temporarily unschedulable, ensuring scheduler and sticky session
 // logic can promptly detect the latest account state and avoid using unavailable accounts.
 func (r *accountRepository) syncSchedulerAccountSnapshot(ctx context.Context, accountID int64) {
-	if err := r.SyncOpenAIDowngradeAccountSnapshot(ctx, accountID); err != nil {
+	if err := r.syncSchedulerAccountSnapshotChecked(ctx, accountID); err != nil {
 		logger.LegacyPrintf("repository.account", "[Scheduler] sync account snapshot failed: id=%d err=%v", accountID, err)
 	}
 }
 
-// SyncOpenAIDowngradeAccountSnapshot exposes checked post-commit propagation
-// for the probe transaction; the durable outbox remains the retry path.
-func (r *accountRepository) SyncOpenAIDowngradeAccountSnapshot(ctx context.Context, accountID int64) error {
+func (r *accountRepository) syncSchedulerAccountSnapshotChecked(ctx context.Context, accountID int64) error {
 	if r == nil || r.schedulerCache == nil || accountID <= 0 {
 		return nil
 	}
@@ -2682,14 +2675,6 @@ func (r *accountRepository) ClearRateLimitIfObserved(ctx context.Context, id int
 	return r.clearPlatformRateLimitIfObserved(ctx, id, service.PlatformGrok, observedLimitedAt, observedResetAt)
 }
 
-// ClearOpenAIRateLimitIfObserved 是 OpenAI 侧同款 CAS：探针稀疏复查期间收到
-// 上游真实接受（传输 OK 且 2xx）时，只清除「本针观察到的那一次持有」——
-// 官方到点重置与供应商提前手动重置都由此回到调度（2026-09-16 用户裁定）。
-// 平台钉 openai，探测期间他处延长/改写的持有不被旧观察值误清。
-func (r *accountRepository) ClearOpenAIRateLimitIfObserved(ctx context.Context, id int64, observedLimitedAt, observedResetAt time.Time) (bool, error) {
-	return r.clearPlatformRateLimitIfObserved(ctx, id, service.PlatformOpenAI, observedLimitedAt, observedResetAt)
-}
-
 func (r *accountRepository) clearPlatformRateLimitIfObserved(ctx context.Context, id int64, platform string, observedLimitedAt, observedResetAt time.Time) (bool, error) {
 	updated, err := r.client.Account.Update().
 		Where(
@@ -3083,52 +3068,6 @@ func (r *accountRepository) SetSchedulable(ctx context.Context, id int64, schedu
 	return nil
 }
 
-// SetSchedulableInRescueLane retains the legacy group-bound control, but active
-// rescue and termination cannot bypass qualification through this entry point.
-func (r *accountRepository) SetSchedulableInRescueLane(ctx context.Context, id int64, rescueGroupID int64, schedulable bool) error {
-	baseCtx := ctx
-	contextTx := dbent.TxFromContext(ctx)
-	client := clientFromContext(ctx, r.client)
-	var tx *dbent.Tx
-	if contextTx == nil {
-		var err error
-		tx, err = r.client.Tx(ctx)
-		if err != nil && !errors.Is(err, dbent.ErrTxStarted) {
-			return err
-		}
-		if tx != nil {
-			defer func() { _ = tx.Rollback() }()
-			ctx = dbent.NewTxContext(ctx, tx)
-			client = tx.Client()
-		}
-	}
-	if err := validateOpenAIOAuthSchedulableInRescueLane(ctx, client, id, rescueGroupID, schedulable); err != nil {
-		return err
-	}
-	result, err := client.Account.Update().
-		Where(dbaccount.IDEQ(id)).
-		SetSchedulable(schedulable).
-		Save(ctx)
-	if err != nil {
-		return err
-	}
-	if result != 1 {
-		return service.ErrAccountNotFound
-	}
-	if err := enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
-		return err
-	}
-	if tx != nil {
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
-	if contextTx == nil {
-		r.syncSchedulerAccountSnapshot(baseCtx, id)
-	}
-	return nil
-}
-
 func (r *accountRepository) AutoPauseExpiredAccounts(ctx context.Context, now time.Time) (int64, error) {
 	rows, err := r.sql.QueryContext(ctx, `
 		UPDATE accounts
@@ -3168,16 +3107,6 @@ func (r *accountRepository) AutoPauseExpiredAccounts(ctx context.Context, now ti
 		}
 	}
 	return int64(len(accountIDs)), nil
-}
-
-// SetOpenAIDowngradeFallbackMode persists the model-family restriction used
-// while an account is healthy only on the sol track. UpdateExtra is atomic and
-// refreshes the scheduler snapshot, so a runner transition cannot leave an old
-// in-memory account eligible for astra traffic.
-func (r *accountRepository) SetOpenAIDowngradeFallbackMode(ctx context.Context, id int64, active bool) error {
-	return r.UpdateExtra(ctx, id, map[string]any{
-		service.OpenAIDowngradeSolFallbackExtraKey: active,
-	})
 }
 
 func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates map[string]any) error {
@@ -3221,11 +3150,7 @@ func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates m
 	if service.ShouldEnsureCodexFingerprintSeedForExtraUpdates(updates) {
 		extraExpression = ensureCodexFingerprintSeedSQL(extraExpression)
 	}
-	// 纯调度器中立键(codex 用量倒计时/计费探针快照等,每 ~30s 必变的派生值)
-	// 不构成行的实质代际变化:不推 updated_at,否则资格探针的 CAS 提交
-	// (CommitOpenAIDowngradeMutation 以 updated_at 为代际)在用量轮询周期内
-	// 几乎必然失配,新号永远无法通过资格检测。指纹 seed 的 ensure 已由 SQL
-	// 内 CASE 守卫(seed 有效时表达式保值),不受此影响。
+	// 用量倒计时等派生快照不改变账号代际，避免干扰并发更新。
 	updatedAtClause := ", updated_at = NOW()"
 	if !durableSchedulerChange {
 		updatedAtClause = ""

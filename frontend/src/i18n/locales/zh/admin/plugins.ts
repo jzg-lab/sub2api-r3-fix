@@ -1,7 +1,7 @@
 export default {
   plugins: {
     title: '插件管理',
-    qualityScope: '质量调度限制',
+    qualityScope: '旧版账号调度保护',
     qualityScopeAll: '全部分组（原有规则）',
     qualityScopeSelected: '仅选中分组',
     description: '安装和管理独立运行的出站传输与数据留存插件。',

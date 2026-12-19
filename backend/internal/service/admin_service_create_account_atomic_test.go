@@ -65,7 +65,7 @@ func atomicAccountCreateInput(groupIDs []int64) *CreateAccountInput {
 func TestAdminCreateAccountUsesAtomicGroupAndOutboxWriter(t *testing.T) {
 	for _, groupIDs := range [][]int64{nil, {9, 3}} {
 		repo := &atomicAccountCreateTestRepo{}
-		groups := openAIProbeCreateGroupRepoStub{}
+		groups := atomicCreateGroupRepoStub{}
 		svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo, groupRepo: groups}
 		account, err := svc.CreateAccount(context.Background(), atomicAccountCreateInput(groupIDs))
 		require.NoError(t, err)
@@ -84,7 +84,7 @@ func TestAdminCreateAccountUsesAtomicGroupAndOutboxWriter(t *testing.T) {
 func TestAdminCreateAccountDoesNotPublishFailedAtomicWrite(t *testing.T) {
 	writeErr := errors.New("group or outbox write failed")
 	repo := &atomicAccountCreateTestRepo{err: writeErr}
-	groups := openAIProbeCreateGroupRepoStub{}
+	groups := atomicCreateGroupRepoStub{}
 	svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo, groupRepo: groups}
 	account, err := svc.CreateAccount(context.Background(), atomicAccountCreateInput([]int64{9}))
 	require.ErrorIs(t, err, writeErr)
@@ -129,4 +129,10 @@ func TestAdminCreateOllamaCloudAccountWithoutGlobalModelPrice(t *testing.T) {
 	require.Same(t, repo.created, account)
 	require.Equal(t, 1, repo.calls)
 	require.Equal(t, PlatformOllamaCloud, account.Platform)
+}
+
+type atomicCreateGroupRepoStub struct{ AdminGroupRepository }
+
+func (atomicCreateGroupRepoStub) GetByID(_ context.Context, id int64) (*Group, error) {
+	return &Group{ID: id}, nil
 }

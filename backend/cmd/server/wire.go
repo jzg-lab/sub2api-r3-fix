@@ -128,8 +128,6 @@ func provideCleanup(
 	antigravityOAuth *service.AntigravityOAuthService,
 	grokOAuth *service.GrokOAuthService,
 	openAIGateway *service.OpenAIGatewayService,
-	openAIDowngradeProbe *service.OpenAIDowngradeProbeRunner,
-	openAIRescueLane *service.OpenAIRescueLane,
 	scheduledTestRunner *service.ScheduledTestRunnerService,
 	backupSvc *service.BackupService,
 	paymentOrderExpiry *service.PaymentOrderExpiryService,
@@ -195,18 +193,6 @@ func provideCleanup(
 				return nil
 			}},
 			{"RequestSideEffects", func() error { return service.WaitDeploymentAsync(ctx) }},
-			{"OpenAIDowngradeProbe", func() error {
-				if openAIDowngradeProbe != nil {
-					openAIDowngradeProbe.Stop()
-				}
-				return nil
-			}},
-			{"OpenAIRescueLane", func() error {
-				if openAIRescueLane != nil {
-					openAIRescueLane.Stop()
-				}
-				return nil
-			}},
 			{"OpenAIOperationsService", func() error {
 				if openAIOperations != nil {
 					openAIOperations.Stop()

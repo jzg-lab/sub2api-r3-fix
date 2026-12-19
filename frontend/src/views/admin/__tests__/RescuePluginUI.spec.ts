@@ -62,14 +62,15 @@ describe('救号插件实际包内页面', () => {
   it('发送顶层 config，保留隐藏的 xhigh/密集档/false 配置，并消费规范化回包', async () => {
     const ui = startUI()
     await ui.load()
-    field('probe_interval_seconds').value = '300'
+    expect(document.getElementById('quality_probe_enabled')).toBeNull()
+    field('default_ttl_seconds').value = '300'
     field('drop_account_ids').value = '123'
     field('save').click()
     field('save').click()
     const requests = ui.requests('config.save')
     expect(requests).toHaveLength(1)
     expect(requests[0]).not.toHaveProperty('params')
-    expect(requests[0].config).toMatchObject({ ...initialConfig, probe_interval_seconds: 300, drop_account_ids: [123] })
+    expect(requests[0].config).toMatchObject({ ...initialConfig, quality_probe_enabled: false, default_ttl_seconds: 300, drop_account_ids: [123] })
     await ui.respond(requests[0], { ok: true, config: { ...initialConfig, probe_burst_until_passes: 10, drop_account_ids: [123] } })
     expect(field('drop_account_ids').value).toBe('')
     field('save').click()
@@ -84,11 +85,11 @@ describe('救号插件实际包内页面', () => {
   ])('展示宿主真实错误且保留草稿 %j', async (payload, expected) => {
     const ui = startUI()
     await ui.load()
-    field('probe_model').value = 'edited-fixture'
+    field('cookie_names').value = 'edited-fixture'
     field('save').click()
     await ui.respond(ui.requests('config.save')[0], { ok: false, ...payload })
     expect(message()).toContain(expected)
-    expect(field('probe_model').value).toBe('edited-fixture')
+    expect(field('cookie_names').value).toBe('edited-fixture')
     expect(field('save').disabled).toBe(false)
   })
 
@@ -112,8 +113,8 @@ describe('救号插件实际包内页面', () => {
     await ui.respond(request, { ok: true, config: initialConfig, request_id: 'unknown' })
     expect(field('save').disabled).toBe(true)
     await ui.load()
-    await ui.respond(request, { ok: true, config: { ...initialConfig, probe_interval_seconds: 7000 } })
-    expect(field('probe_interval_seconds').value).toBe('900')
+    await ui.respond(request, { ok: true, config: { ...initialConfig, default_ttl_seconds: 7000 } })
+    expect(field('default_ttl_seconds').value).toBe('240')
   })
 
   it('resize 为顶层无回包通知，关闭时清除轮询和未决请求', async () => {

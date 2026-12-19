@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -28,11 +27,8 @@ func hostHTTPFixture(t *testing.T) (*pluginHostHTTP, *Account, *http.Request, pl
 	req.Header.Set("Chatgpt-Account-Id", "fixture-subject")
 	profile := &tlsfingerprint.Profile{CipherSuites: []uint16{0x1301}}
 	host := &pluginHostHTTP{
-		brokerID: 7, business: make(map[string]*pluginHTTPGrant), probes: make(map[int64]*pluginHTTPGrant),
-		probeRunning: make(map[int64]bool),
-		resolve:      func(*Account) *tlsfingerprint.Profile { return profile },
-		account:      func(context.Context, int64) (*Account, error) { return account, nil },
-		controls:     &probePolicyControls{allowed: map[int64]bool{42: true}},
+		brokerID: 7, business: make(map[string]*pluginHTTPGrant),
+		resolve: func(*Account) *tlsfingerprint.Profile { return profile },
 	}
 	binding, err := host.bind(t.Context(), req, account.Proxy.URL(), account)
 	require.NoError(t, err)
@@ -80,69 +76,43 @@ func TestPluginHostHTTPBindingSingleUseAndIsolation(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
-			_, release, err := host.authorize(ctx, binding, start)
+			_, err := host.authorize(ctx, binding, start)
 			if field != "valid" {
 				require.ErrorIs(t, err, errPluginHTTPBinding)
-				require.Nil(t, release)
 				return
 			}
 			require.NoError(t, err)
-			release()
-			_, _, err = host.authorize(t.Context(), binding, start)
+			_, err = host.authorize(t.Context(), binding, start)
 			require.ErrorIs(t, err, errPluginHTTPBinding, "business grant must never replay")
 		})
 	}
 }
 
-func TestPluginHostHTTPProbeRechecksCurrentAuthority(t *testing.T) {
-	for _, field := range []string{"deleted", "db", "controls", "disabled", "proxy", "identity", "profile", "capacity", "rate_limit", "overload", "temporary", "valid"} {
-		t.Run(field, func(t *testing.T) {
-			host, account, _, binding, start := hostHTTPFixture(t)
-			binding.IsProbe = true
-			future := time.Now().Add(time.Hour)
-			switch field {
-			case "deleted":
-				host.account = func(context.Context, int64) (*Account, error) { return nil, nil }
-			case "db":
-				host.account = func(context.Context, int64) (*Account, error) { return nil, errors.New("fixture") }
-			case "controls":
-				host.controls = &probePolicyControls{err: errors.New("fixture")}
-			case "disabled":
-				host.controls = &probePolicyControls{allowed: map[int64]bool{42: false}}
-			case "proxy":
-				account.Proxy = nil
-			case "identity":
-				account.Credentials["access_token"] = "rotated-fixture"
-			case "profile":
-				host.resolve = func(*Account) *tlsfingerprint.Profile { return nil }
-			case "capacity":
-				account.Concurrency++
-			case "rate_limit":
-				account.RateLimitResetAt = &future
-			case "overload":
-				account.OverloadUntil = &future
-			case "temporary":
-				account.TempUnschedulableUntil = &future
-			}
-			_, release, err := host.authorize(t.Context(), binding, start)
-			if field != "valid" {
-				require.Error(t, err)
-				require.Empty(t, host.probeRunning, "failed admission must release its reservation")
-				return
-			}
-			require.NoError(t, err)
-			_, _, err = host.authorize(t.Context(), binding, start)
-			require.Error(t, err, "same account cannot run concurrent background probes")
-			release()
-			release()
-			require.Empty(t, host.probeRunning)
-		})
+func pluginHTTPProfileKey(profile *tlsfingerprint.Profile) string {
+	if profile == nil {
+		return "disabled"
 	}
+	return "enabled:" + profile.TransportKey()
 }
 
-func TestPluginHostHTTPProfileSnapshotAndProbeGeneration(t *testing.T) {
+func TestPluginHostHTTPRejectsProbeEvenWithValidBusinessBinding(t *testing.T) {
+	host, _, _, binding, start := hostHTTPFixture(t)
+	binding.IsProbe = true
+	md, _ := metadata.FromOutgoingContext(pluginv1.WithHostHTTPBinding(t.Context(), binding))
+	stream := &hostHTTPFixtureStream{ctx: metadata.NewIncomingContext(t.Context(), md), input: []*pluginv1.ForwardRequest{
+		{Frame: &pluginv1.ForwardRequest_Start{Start: start}},
+	}}
+	require.NoError(t, host.Forward(stream))
+	require.Len(t, stream.output, 1)
+	require.Equal(t, "HOST_HTTP_BINDING", stream.output[0].GetError().Code)
+	require.False(t, stream.output[0].GetError().RequestSent)
+	binding.IsProbe = false
+	_, err := host.authorize(t.Context(), binding, start)
+	require.NoError(t, err)
+}
+
+func TestPluginHostHTTPProfileSnapshot(t *testing.T) {
 	host, account, req, first, _ := hostHTTPFixture(t)
-	require.Nil(t, host.probes[account.ID].ctx, "background grant must not retain business context")
 	require.NotNil(t, host.business[first.Request].ctx)
 	original := host.business[first.Request].profile.TransportKey()
 	profile := host.resolve(account)
@@ -150,19 +120,8 @@ func TestPluginHostHTTPProfileSnapshotAndProbeGeneration(t *testing.T) {
 	require.Equal(t, original, host.business[first.Request].profile.TransportKey())
 	second, err := host.bind(t.Context(), req, account.Proxy.URL(), account)
 	require.NoError(t, err)
-	require.NotEqual(t, first.Probe, second.Probe, "TLS drift must revoke old background grants")
-	req.URL.Path += "/compact"
-	third, err := host.bind(t.Context(), req, account.Proxy.URL(), account)
-	require.NoError(t, err)
-	require.Equal(t, second.Probe, third.Probe, "compact and responses share one background target")
-	require.NotEqual(t, second.Request, third.Request)
-	req.URL.Path = "/unsupported-a"
-	fourth, err := host.bind(t.Context(), req, account.Proxy.URL(), account)
-	require.NoError(t, err)
-	req.URL.Path = "/unsupported-b"
-	fifth, err := host.bind(t.Context(), req, account.Proxy.URL(), account)
-	require.NoError(t, err)
-	require.NotEqual(t, fourth.Probe, fifth.Probe, "invalid canonical targets must not compare equal")
+	require.NotEqual(t, first.Request, second.Request)
+	require.Equal(t, profile.TransportKey(), host.business[second.Request].profile.TransportKey())
 }
 
 type hostHTTPFixtureStream struct {
@@ -250,17 +209,12 @@ func TestPluginHostHTTPTraceIdentityFollowsOnlyBusinessGrant(t *testing.T) {
 		bindings[i], err = host.bind(ctx, req, account.Proxy.URL(), account)
 		require.NoError(t, err)
 	}
-	require.Nil(t, host.probes[account.ID].ctx)
-	for _, i := range []int{1, 0, 2} {
-		binding := bindings[i%2]
-		binding.IsProbe = i == 2
+	for _, i := range []int{1, 0} {
+		binding := bindings[i]
 		calls := 0
 		host.upstream = hostHTTPUpstreamFixture{call: func(r *http.Request, proxy string, id int64, concurrency int, profile *tlsfingerprint.Profile) (*http.Response, error) {
 			calls++
-			wantID, wantClientID := "", ""
-			if !binding.IsProbe {
-				wantID, wantClientID = ids[i], ids[1-i]
-			}
+			wantID, wantClientID := ids[i], ids[1-i]
 			require.Equal(t, wantID, r.Context().Value(ctxkey.RequestID))
 			require.Equal(t, wantClientID, r.Context().Value(ctxkey.ClientRequestID))
 			require.Nil(t, r.Context().Value(privateContextKey{}))

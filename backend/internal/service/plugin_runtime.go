@@ -45,8 +45,6 @@ type pluginRuntime struct {
 	pausedAccountIDsSource func(context.Context) ([]int64, error)
 	pausedAccountIDs       []int64
 	probeBaseConfig        []byte
-	probeAccountsMu        sync.Mutex
-	probeAccounts          map[int64]time.Time
 }
 
 func startPluginRuntime(ctx context.Context, installation *PluginInstallation, startTimeout time.Duration, socketDir string, hostServices ...pluginv1.HostServiceServer) (*pluginRuntime, error) {
@@ -197,11 +195,12 @@ func (r *pluginRuntime) validateAndApplyConfig(ctx context.Context, configJSON [
 }
 
 func (r *pluginRuntime) validateAndApplyNormalizedConfig(ctx context.Context, configJSON []byte) ([]byte, error) {
+	pinPlugin := r.pausedAccountIDsSource != nil || (r.installation != nil && r.installation.PluginKey == rescueCookiePinPluginID)
 	pausedIDs, err := r.loadPausedAccountIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if r.pausedAccountIDsSource != nil {
+	if pinPlugin {
 		configJSON, err = withPluginProbePauses(configJSON, pausedIDs)
 		if err != nil {
 			return nil, err
@@ -234,7 +233,7 @@ func (r *pluginRuntime) validateAndApplyNormalizedConfig(ctx context.Context, co
 	if err != nil {
 		return nil, fmt.Errorf("序列化插件规范化配置: %w", err)
 	}
-	if r.pausedAccountIDsSource != nil {
+	if pinPlugin {
 		configJSON, err = withPluginProbePauses(configJSON, pausedIDs)
 		if err != nil {
 			return nil, err
@@ -247,7 +246,7 @@ func (r *pluginRuntime) validateAndApplyNormalizedConfig(ctx context.Context, co
 	if !applied.Applied {
 		return nil, fmt.Errorf("插件拒绝应用配置: %s", applied.Message)
 	}
-	if r.pausedAccountIDsSource != nil {
+	if pinPlugin {
 		configJSON, err = withPluginProbePauses(configJSON, nil)
 		if err != nil {
 			return nil, err
@@ -333,7 +332,6 @@ func (r *pluginRuntime) roundTrip(ctx context.Context, request *http.Request, pr
 			_ = request.Body.Close()
 		}
 	}()
-	r.trackProbeAccount(account.ID, time.Now())
 	streamCtx, cancel := context.WithCancel(ctx)
 	if r.hostHTTP != nil {
 		binding, err := r.hostHTTP.bind(streamCtx, request, proxyURL, account)

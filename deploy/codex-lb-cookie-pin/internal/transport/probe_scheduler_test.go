@@ -107,45 +107,6 @@ func TestProbeScanReservesAccountBeforeDispatch(t *testing.T) {
 	if requests.Load() != 1 {
 		t.Fatalf("duplicate scheduled request: %d", requests.Load())
 	}
-	if len(srv.probeWake) != 1 {
-		t.Fatal("completion must wake the scheduler with a coalesced notification")
-	}
-}
-
-func TestProbeLoopWakeUsesNearestDeadline(t *testing.T) {
-	started := make(chan struct{}, 1)
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		started <- struct{}{}
-		writePassingScheduledProbe(t, w, r)
-	}))
-	defer up.Close()
-	store := cookiestore.New()
-	store.SetConfig(probeTestConfig())
-	srv := stoppedProbeServer(t, store)
-	now := time.Now()
-	stashFrom(srv, 42, up.URL, now)
-	state := prober.NewState(42)
-	deadline := now.Add(100 * time.Millisecond)
-	state.NextProbeAt = deadline
-	srv.states[42] = state
-	srv.probeStop = nil
-	srv.startProbeLoopLocked()
-	defer func() {
-		srv.probeStop()
-		srv.probeWg.Wait()
-		waitProbeIdle(t, srv, 42)
-	}()
-	for range 100 {
-		srv.wakeProbeLoop()
-	}
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("scheduler waited for the old ten-second polling tick")
-	}
-	if time.Now().Before(deadline) {
-		t.Fatal("notification bypassed the scheduled deadline")
-	}
 }
 
 func writePassingScheduledProbe(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -189,4 +150,66 @@ func TestRepeatedCookieRenewalDoesNotAccelerateProbes(t *testing.T) {
 	if _, busy := srv.probeRunning.Load(int64(42)); busy {
 		t.Fatal("stopped scheduler dispatched a due probe")
 	}
+}
+
+// Legacy transport tests simulate an older scheduler. The plugin never dispatches these requests.
+func (s *Server) scanProbeTemplates(ctx context.Context, now time.Time) time.Duration {
+	s.probeMu.Lock()
+	defer s.probeMu.Unlock()
+	nextScan := 10 * time.Second
+	if ctx.Err() != nil {
+		return nextScan
+	}
+	cfg := s.Store.Config()
+	s.expireTemplatesLocked(now, cfg)
+	for accountID, tmpl := range s.templates {
+		if s.probePaused(accountID) {
+			continue
+		}
+		state := s.states[accountID]
+		if !tmpl.Confirmed || !cfg.Enabled || !cfg.QualityProbeEnabled || !scopeMatch(cfg.InjectScope, tmpl.URL) || tmpl.Model == "" {
+			continue
+		}
+		if !s.hostProbeAllowedLocked(accountID, tmpl, now) {
+			if cancel, running := s.probeRunning.Load(accountID); running {
+				cancel.(context.CancelFunc)()
+			}
+			continue
+		}
+		if state == nil {
+			state = prober.NewState(accountID)
+			state.NextProbeAt = now.Add(postCaptureProbeDelay)
+			s.states[accountID] = state
+		}
+		if !s.restoreProtectionLocked(accountID, state) {
+			continue
+		}
+		if info := s.Store.SignInfo(accountID, now); info.HasSign {
+			pullForFreshSign(state, info.CapturedAt, now)
+		}
+		if _, busy := s.probeRunning.Load(accountID); busy {
+			continue
+		}
+		dueAt := state.NextProbeAt
+		if state.BackoffUntil.After(dueAt) {
+			dueAt = state.BackoffUntil
+		}
+		dueAt = maxTime(dueAt, state.RetryNotBefore)
+		if dueAt.After(now) {
+			nextScan = min(nextScan, dueAt.Sub(now))
+			continue
+		}
+		if !s.reserveProbeBudgetLocked(accountID, tmpl.ProxyURL) {
+			continue
+		}
+		cycleCtx, cancel := context.WithCancel(ctx)
+		if _, busy := s.probeRunning.LoadOrStore(accountID, cancel); busy {
+			delete(s.probeBudget, accountID)
+			cancel()
+			continue
+		}
+		tmplCopy := *tmpl
+		go s.runReservedProbeCycle(cycleCtx, cancel, accountID, &tmplCopy, state, cfg)
+	}
+	return nextScan
 }

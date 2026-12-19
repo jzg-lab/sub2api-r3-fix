@@ -843,42 +843,6 @@ export default {
         downloadChart: 'Download',
         downloadChartHint: 'Download chart as image'
       },
-openaiDowngrade: {
-        description: 'Probe statistics for the last 24 hours, refreshed every 60 seconds.',
-        overview: 'Last 24 hours',
-        limits: 'Shows up to 200 accounts and the latest 100 events. Viewing or refreshing does not run probes.',
-        disabled: 'Ops monitoring is disabled. Probe statistics are unavailable.',
-        title: 'OpenAI downgrade probes',
-        summary: '{probes} probes in 24h, {success} successful',
-        degraded: 'Degraded accounts: {count}',
-        fullBuckets: 'Full buckets: {count}',
-        buckets: 'Exit buckets',
-        accounts: 'Account probe stats',
-        timeline: 'Event timeline',
-        healthy: 'On duty',
-        circuit: 'Circuit',
-        reprobe: 'Reprobe',
-        replace: 'Replace',
-        account: 'Account',
-        state: 'State',
-        successRate: 'Success rate',
-        reasoning: 'Avg reasoning',
-        probes: 'Probes',
-        loadFailed: 'Failed to load OpenAI downgrade probe data',
-        states: {
-          onDuty: 'On duty',
-          circuitOpen: 'Circuit open',
-          reprobe: 'Bucket reprobe',
-          pendingReplace: 'Pending replacement'
-        },
-        events: {
-          circuitOpen: 'Circuit opened',
-          bucketReprobe: 'Bucket reprobe started',
-          bucketRescue: 'Bucket rescue',
-          replaceRequired: 'Replacement required',
-          recovered: 'Recovered'
-        }
-      },
 
     },
 

@@ -104,6 +104,7 @@ func TestApplyConfigInvalidatesQualification(t *testing.T) {
 
 func TestApplyConfigReplayKeepsEvidence(t *testing.T) {
 	cfg := probeTestConfig()
+	cfg.QualityProbeEnabled = false
 	store := cookiestore.New()
 	store.SetConfig(cfg)
 	srv := stoppedProbeServer(t, store)

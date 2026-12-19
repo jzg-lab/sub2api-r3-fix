@@ -62,13 +62,13 @@ async function setup({ config = defaults, error, load = true, testFailure, evide
   return { getElement, messages, reply, parent, windowListeners, settle };
 }
 
-test('saves the probe switch in the native top-level config envelope', async () => {
-  const ui = await setup();
-  ui.getElement('quality_probe_enabled').checked = true;
+test('retires probe controls even for saved configurations that enabled them', async () => {
+  const ui = await setup({ config: { ...defaults, quality_probe_enabled: true } });
+  assert.doesNotMatch(html, /id="(quality_probe_enabled|probe_model|probe_interval_seconds)"/);
   ui.getElement('save').click();
   await ui.settle();
   const save = ui.messages.find(message => message.type === 'config.save');
-  assert.equal(save.config.quality_probe_enabled, true);
+  assert.equal(save.config.quality_probe_enabled, false);
   assert.equal(save.params, undefined);
   assert.equal(ui.getElement('msg').className, 'msg ok');
 });
@@ -84,22 +84,14 @@ test('preserves advanced saved settings not represented in the form', async () =
   }
 });
 
-test('clears an explicit probe model to follow business requests', async () => {
-  const ui = await setup({ config: { ...defaults, probe_model: 'fixed-model' } });
-  ui.getElement('probe_model').value = '';
-  ui.getElement('save').click();
-  await ui.settle();
-  assert.equal(ui.messages.find(message => message.type === 'config.save').config.probe_model, '');
-});
-
 test('displays the native host string error and keeps the unsaved draft', async () => {
   const ui = await setup({ error: 'host rejected configuration' });
-  ui.getElement('quality_probe_enabled').checked = true;
+  ui.getElement('default_ttl_seconds').value = '350';
   ui.getElement('save').click();
   await ui.settle();
   assert.equal(ui.getElement('msg').textContent, '保存失败: host rejected configuration');
-  assert.equal(ui.getElement('quality_probe_enabled').checked, true);
-  assert.match(ui.getElement('status').innerHTML, /质量探针 — 关（跟随业务模型）/);
+  assert.equal(ui.getElement('default_ttl_seconds').value, '350');
+  assert.doesNotMatch(ui.getElement('status').innerHTML, /质量探针/);
 });
 
 test('also displays an object-shaped error from a compatible host', async () => {
@@ -155,7 +147,7 @@ test('does not replay a previous one-shot cookie drop while saving the switch', 
 });
 
 
-test('separates unknown reconciliation, probe and business evidence and escapes operation IDs', async () => {
+test('separates unknown reconciliation and business evidence and escapes operation IDs', async () => {
   const ui = await setup({ evidence: { available: false, accounts: [
     { account_id: 42, probe_passed: 3, business_dispatched: 4, business_succeeded: 2,
       operation: { phase: 'unknown', id: '<img src=x onerror=alert(1)>' } },
@@ -164,7 +156,7 @@ test('separates unknown reconciliation, probe and business evidence and escapes 
   const status = ui.getElement('status').innerHTML;
   assert.match(status, /unknown · 待人工对账/);
   assert.match(status, /unknown · 已对账/);
-  assert.match(status, /探测通过（非业务）/);
+  assert.doesNotMatch(status, /探测通过/);
   assert.match(status, /业务已派发/);
   assert.match(status, /业务完整成功/);
   assert.match(status, /统计可能不完整/);

@@ -57,7 +57,7 @@ func TestOpenAITelemetryProxyReloadsAccountAndHonorsCancellation(t *testing.T) {
 			proxy := openAITransportTestProxy()
 			queued := &Account{ID: 17, Status: StatusActive, ProxyID: &proxy.ID, Proxy: proxy}
 			current := *queued
-			repo := &downgradeProbeAccountRepoStub{account: &current}
+			repo := &telemetryAccountRepo{account: &current}
 			lookupCalls := 0
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -89,8 +89,8 @@ func TestOpenAITelemetryProxyReloadsAccountAndHonorsCancellation(t *testing.T) {
 				}
 				return &currentProxy, nil
 			}}
-			runner := &OpenAIDowngradeProbeRunner{accountRepo: repo, proxyRepo: proxies}
-			got, err := runner.resolveTelemetryProxyURL(ctx, queued)
+			lookup := openAITelemetryRoute{accountRepo: repo, proxyRepo: proxies}
+			got, err := lookup.resolveTelemetryProxyURL(ctx, queued)
 			if mode == "current" {
 				require.NoError(t, err)
 				require.Equal(t, proxy.URL(), got)
@@ -108,11 +108,20 @@ func TestOpenAITelemetryProxyReloadsAccountAndHonorsCancellation(t *testing.T) {
 
 func TestOpenAITelemetryUsesCurrentDirectRoute(t *testing.T) {
 	account := &Account{ID: 17, Status: StatusActive}
-	runner := &OpenAIDowngradeProbeRunner{accountRepo: &downgradeProbeAccountRepoStub{account: account}}
+	lookup := openAITelemetryRoute{accountRepo: &telemetryAccountRepo{account: account}}
 	manager := &openAICodexTelemetryManager{}
-	manager.bindProxyLookup(runner.resolveTelemetryProxyURL)
+	manager.bindProxyLookup(lookup.resolveTelemetryProxyURL)
 	job := openAICodexTelemetryJob{client: openAICodexTelemetryIdentity{account: account}}
 	route, err := manager.resolveProxyURL(context.Background(), job)
 	require.NoError(t, err)
 	require.Empty(t, route)
+}
+
+type telemetryAccountRepo struct {
+	AccountRepository
+	account *Account
+}
+
+func (r *telemetryAccountRepo) GetByID(context.Context, int64) (*Account, error) {
+	return r.account, nil
 }

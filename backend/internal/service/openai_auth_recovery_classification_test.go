@@ -340,13 +340,10 @@ func TestOpenAITerminalAuthenticationNeighborConsumers(t *testing.T) {
 	} {
 		t.Run(message, func(t *testing.T) {
 			require.True(t, isNonRetryableRefreshError(errors.New(message)))
-			require.True(t, rescueSeedAuthRejected(errors.New(message)))
 			require.False(t, isRecoverableOpenAIUnauthorized([]byte(
 				`{"error":{"code":"invalid_token","message":"`+message+`"}}`)))
 		})
 	}
-	require.False(t, rescueSeedAuthRejected(nil))
-	require.False(t, rescueSeedAuthRejected(errors.New("temporary network failure")))
 	require.True(t, isRecoverableOpenAIUnauthorized([]byte(`{"error":{"code":"token_expired"}}`)))
 }
 

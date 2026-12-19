@@ -1,10 +1,7 @@
 package service
 
 import (
-	"context"
-	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -36,72 +33,4 @@ func TestOpenAIRescueGroupChangesRejectedBeforeWrites(t *testing.T) {
 	require.ErrorIs(t, ValidateOpenAIRescueGroupEdit(account, []int64{2, 2}), ErrOpenAIRescueGroupLocked)
 	account.Extra[openAIRescueLaneExtraKey] = nil
 	require.NoError(t, ValidateOpenAIRescueGroupEdit(account, []int64{}))
-}
-
-func TestOpenAIRescueTerminationSuppressesAutomaticEntry(t *testing.T) {
-	account := rescueLaneTestAccount()
-	account.Status = StatusActive
-	account.Extra[OpenAIRescueTerminatedAtExtraKey] = "stopped"
-	repo := &rescueLaneRepo{account: account, roster: []Account{*account}}
-	lane := newRescueLaneTestLane(repo, nil)
-	require.False(t, ShouldAutoEnterRescueLane(&OpenAIDowngradeMutation{State: &OpenAIDowngradeProbeState{State: OpenAIDowngradeStatePendingReplace}}, account, time.Now()))
-	require.ErrorIs(t, lane.EnterRescue(t.Context(), account.ID, OpenAIRescueTriggerAuto), ErrOpenAIRescueTerminated)
-	lane.SetProbeStateSource(func(context.Context, []int64) (map[int64]OpenAIProbeHealthSnapshot, error) {
-		return map[int64]OpenAIProbeHealthSnapshot{account.ID: {State: OpenAIDowngradeStatePendingReplace}}, nil
-	})
-	entered, _, _, err := lane.RunReconcileSweep(t.Context())
-	require.NoError(t, err)
-	require.Zero(t, entered)
-	require.Empty(t, repo.binds)
-}
-
-func TestOpenAIRescueOldSeedCannotChangeRestartedRescue(t *testing.T) {
-	for _, authRejected := range []bool{false, true} {
-		t.Run(map[bool]string{false: "success", true: "auth_rejection"}[authRejected], func(t *testing.T) {
-			account := rescueLaneTestAccount()
-			oldTime := time.Now().UTC()
-			account.Extra[openAIRescueLaneExtraKey] = rescueLaneMarkerExtraValue(OpenAIRescueLaneMarker{EnteredAt: oldTime, OrigGroupIDs: []int64{3}})
-			repo := &rescueLaneRepo{account: account}
-			lane := newRescueLaneTestLane(repo, nil)
-			newMarker := rescueLaneMarkerExtraValue(OpenAIRescueLaneMarker{EnteredAt: oldTime.Add(time.Millisecond), OrigGroupIDs: []int64{5}})
-			lane.seed = func(context.Context, int64) error {
-				account.Extra[openAIRescueLaneExtraKey] = newMarker
-				if authRejected {
-					return errors.New("API returned 401: revoked")
-				}
-				return nil
-			}
-			_ = lane.seedAndAccount(t.Context(), account, OpenAIRescueTriggerManual)
-			require.Equal(t, newMarker, account.Extra[openAIRescueLaneExtraKey])
-			require.Empty(t, repo.binds)
-			require.Len(t, repo.extraSets, 1, "only the old episode attempt reservation precedes restart")
-		})
-	}
-}
-
-func TestOpenAIRescueRestartSynchronizesPluginBeforeSeed(t *testing.T) {
-	for _, syncFails := range []bool{false, true} {
-		t.Run(map[bool]string{false: "synced", true: "unavailable"}[syncFails], func(t *testing.T) {
-			account := rescueLaneTestAccount()
-			account.Extra[openAIRescueLaneExtraKey] = rescueLaneMarkerExtraValue(OpenAIRescueLaneMarker{EnteredAt: time.Now().UTC(), OrigGroupIDs: []int64{3}})
-			lane := newRescueLaneTestLane(&rescueLaneRepo{account: account}, nil)
-			var calls []string
-			lane.SetPluginProbePauseSync(func(context.Context) error {
-				calls = append(calls, "sync")
-				if syncFails {
-					return errors.New("plugin unavailable")
-				}
-				return nil
-			})
-			lane.seed = func(context.Context, int64) error { calls = append(calls, "seed"); return nil }
-			err := lane.seedAndAccount(t.Context(), account, OpenAIRescueTriggerManual)
-			if syncFails {
-				require.Error(t, err)
-				require.Equal(t, []string{"sync"}, calls)
-			} else {
-				require.NoError(t, err)
-				require.Equal(t, []string{"sync", "seed"}, calls)
-			}
-		})
-	}
 }

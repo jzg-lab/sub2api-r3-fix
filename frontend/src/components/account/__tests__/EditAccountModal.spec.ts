@@ -338,7 +338,7 @@ describe('rescue group edit protection', () => {
     const wrapper = mountModal(account)
     await flushPromises()
     expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('admin.accounts.health.rescueGroupsLocked')
+    expect(wrapper.text()).toContain('admin.accounts.legacyGroupLock')
     await wrapper.setProps({ account: { ...account, extra: { openai_rescue_lane: null } } })
     expect(wrapper.get('fieldset').attributes('disabled')).toBeUndefined()
     wrapper.unmount()

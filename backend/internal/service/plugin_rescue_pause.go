@@ -46,6 +46,7 @@ func withPluginProbePauses(raw []byte, ids []int64) ([]byte, error) {
 	if fields == nil {
 		return nil, errors.New("plugin config must be an object")
 	}
+	fields["quality_probe_enabled"] = json.RawMessage("false")
 	delete(fields, "paused_account_ids")
 	if len(ids) > 0 {
 		encoded, err := json.Marshal(ids)
@@ -100,17 +101,4 @@ func (m *PluginManager) SyncRescueProbePauses(ctx context.Context) error {
 	}
 	defer m.operationMu.Unlock()
 	return m.syncRuntimeProbePauses(ctx, m.route.Load())
-}
-
-func (l *OpenAIRescueLane) SetPluginProbePauseSync(sync func(context.Context) error) {
-	l.pluginProbePauseSync = sync
-}
-
-func (l *OpenAIRescueLane) syncPluginProbePauses(ctx context.Context) error {
-	if l.pluginProbePauseSync == nil {
-		return nil
-	}
-	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	return l.pluginProbePauseSync(syncCtx)
 }

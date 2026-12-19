@@ -71,7 +71,6 @@ func openAIOAuthProxySnapshotURL(p *Proxy, proxyID *int64) (string, error) {
 	return p.URL(), nil
 }
 
-
 // Guard the final network boundary, including plugin and pooled WS paths.
 // Snapshot validity does not attest the proxy's physical public IP.
 func validateOpenAIAccountProxyRoute(account *Account, route string) error {
@@ -118,4 +117,8 @@ func validateOpenAIOAuthProxyURL(raw string) error {
 		}
 	}
 	return nil
+}
+
+func sameOpenAIProxyID(a, b *int64) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 
@@ -18,8 +17,7 @@ import (
 )
 
 const (
-	pluginHTTPGrantTTL     = 24 * time.Hour
-	pluginHTTPProbeTimeout = 120 * time.Second
+	pluginHTTPGrantTTL = 24 * time.Hour
 )
 
 var errPluginHTTPBinding = errors.New("host HTTP binding unavailable or stale")
@@ -34,26 +32,19 @@ type pluginHTTPGrant struct {
 	proxy       string
 	identity    string
 	profile     *tlsfingerprint.Profile
-	probeToken  string
 	expires     time.Time
 	used        bool // guarded by pluginHostHTTP.mu
 }
 
-// Grants are process-local, bounded and never persisted. Business grants are
-// single-use; background grants additionally recheck current account/control
-// state before every dispatch. The plugin cannot choose another route/profile.
+// Only single-use business grants are issued. No background probe can use the host transport.
 type pluginHostHTTP struct {
 	pluginv1.UnimplementedTransportPluginServer
-	mu           sync.Mutex
-	brokerID     uint32
-	business     map[string]*pluginHTTPGrant
-	probes       map[int64]*pluginHTTPGrant
-	probeRunning map[int64]bool
-	upstream     HTTPUpstream
-	resolve      func(*Account) *tlsfingerprint.Profile
-	account      func(context.Context, int64) (*Account, error)
-	controls     OpenAIProbeBatchControlStore
-	runtime      *pluginRuntime
+	mu       sync.Mutex
+	brokerID uint32
+	business map[string]*pluginHTTPGrant
+	upstream HTTPUpstream
+	resolve  func(*Account) *tlsfingerprint.Profile
+	runtime  *pluginRuntime
 }
 
 func (m *PluginManager) startHostHTTP(r *pluginRuntime) error {
@@ -70,9 +61,8 @@ func (m *PluginManager) startHostHTTP(r *pluginRuntime) error {
 	}
 	host := &pluginHostHTTP{
 		brokerID: r.broker.NextId(), business: make(map[string]*pluginHTTPGrant),
-		probes: make(map[int64]*pluginHTTPGrant), probeRunning: make(map[int64]bool),
 		upstream: m.httpUpstream, resolve: m.tlsProfiles.ResolveTLSProfile,
-		account: m.rateLimitService.accountRepo.GetByID, controls: m.probeControls, runtime: r,
+		runtime: r,
 	}
 	return host.start(r)
 }
@@ -106,13 +96,6 @@ func pluginHTTPToken() (string, error) {
 	return hex.EncodeToString(value[:]), nil
 }
 
-func pluginHTTPProfileKey(profile *tlsfingerprint.Profile) string {
-	if profile == nil {
-		return "disabled"
-	}
-	return "enabled:" + profile.TransportKey()
-}
-
 func (h *pluginHostHTTP) bind(ctx context.Context, req *http.Request, proxy string, account *Account) (pluginv1.HostHTTPBinding, error) {
 	if req == nil || req.URL == nil || account == nil || h.resolve == nil ||
 		account.ID <= 0 || account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth ||
@@ -123,6 +106,7 @@ func (h *pluginHostHTTP) bind(ctx context.Context, req *http.Request, proxy stri
 	if err != nil {
 		return pluginv1.HostHTTPBinding{}, err
 	}
+	// The v1 wire format requires a 64-character Probe field. Never register it as a grant.
 	probeToken, err := pluginHTTPToken()
 	if err != nil {
 		return pluginv1.HostHTTPBinding{}, err
@@ -132,7 +116,7 @@ func (h *pluginHostHTTP) bind(ctx context.Context, req *http.Request, proxy stri
 		ctx: ctx, accountID: account.ID, concurrency: account.Concurrency,
 		method: req.Method, target: req.URL.String(), host: req.Host, proxy: proxy,
 		identity: pluginv1.ProbeIdentity(req.Header.Get("Authorization"), req.Header.Get("Chatgpt-Account-Id"), proxy),
-		profile:  h.resolve(account).Clone(), probeToken: probeToken, expires: now.Add(pluginHTTPGrantTTL),
+		profile:  h.resolve(account).Clone(), expires: now.Add(pluginHTTPGrantTTL),
 	}
 	if grant.profile != nil {
 		if err := grant.profile.Validate(); err != nil {
@@ -144,140 +128,35 @@ func (h *pluginHostHTTP) bind(ctx context.Context, req *http.Request, proxy stri
 		h.mu.Unlock()
 		return pluginv1.HostHTTPBinding{}, errPluginHTTPBinding
 	}
-	if old := h.probes[account.ID]; old != nil && now.Before(old.expires) &&
-		old.identity == grant.identity && pluginHTTPSameProbeTarget(old.target, grant.target) && old.host == grant.host &&
-		old.concurrency == grant.concurrency && pluginHTTPProfileKey(old.profile) == pluginHTTPProfileKey(grant.profile) {
-		grant.probeToken = old.probeToken
-	}
-	if _, exists := h.probes[account.ID]; !exists && len(h.probes) >= pluginv1.MaxProbePolicyAccounts {
-		var oldestID int64
-		oldest := now.Add(2 * pluginHTTPGrantTTL)
-		for id, entry := range h.probes {
-			if entry.expires.Before(oldest) {
-				oldestID, oldest = id, entry.expires
-			}
-		}
-		delete(h.probes, oldestID)
-	}
-	probeGrant := *grant
-	// Background grants outlive the business call, but must not retain its
-	// context values (request bodies, tracing and other per-request state).
-	probeGrant.ctx = nil
-	h.business[requestToken], h.probes[account.ID] = grant, &probeGrant
+	h.business[requestToken] = grant
 	h.mu.Unlock()
 	context.AfterFunc(ctx, func() {
 		h.mu.Lock()
 		delete(h.business, requestToken)
 		h.mu.Unlock()
 	})
-	return pluginv1.HostHTTPBinding{BrokerID: h.brokerID, Request: requestToken, Probe: grant.probeToken}, nil
+	return pluginv1.HostHTTPBinding{BrokerID: h.brokerID, Request: requestToken, Probe: probeToken}, nil
 }
 
-func pluginHTTPProbeTarget(target string) string {
-	u, err := url.Parse(target)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
-		return ""
-	}
-	if u.Path == "/backend-api/codex/responses/compact" {
-		u.Path = "/backend-api/codex/responses"
-		u.RawPath = ""
-	}
-	if u.Path != "/backend-api/codex/responses" {
-		return ""
-	}
-	return u.String()
-}
-
-func pluginHTTPSameProbeTarget(a, b string) bool {
-	if a == b {
-		return true
-	}
-	target := pluginHTTPProbeTarget(a)
-	return target != "" && target == pluginHTTPProbeTarget(b)
-}
-
-func (h *pluginHostHTTP) authorize(ctx context.Context, binding pluginv1.HostHTTPBinding, start *pluginv1.ForwardRequestStart) (*pluginHTTPGrant, func(), error) {
-	if ctx.Err() != nil || start == nil || start.Platform != PlatformOpenAI || start.AccountType != AccountTypeOAuth {
-		return nil, nil, errPluginHTTPBinding
+func (h *pluginHostHTTP) authorize(ctx context.Context, binding pluginv1.HostHTTPBinding, start *pluginv1.ForwardRequestStart) (*pluginHTTPGrant, error) {
+	if binding.IsProbe || binding.BrokerID != h.brokerID || ctx.Err() != nil || start == nil || start.Platform != PlatformOpenAI || start.AccountType != AccountTypeOAuth {
+		return nil, errPluginHTTPBinding
 	}
 	h.mu.Lock()
-	var grant *pluginHTTPGrant
-	if binding.BrokerID == h.brokerID && start != nil {
-		if binding.IsProbe {
-			grant = h.probes[start.AccountId]
-			if grant != nil && (grant.probeToken != binding.Probe || h.probeRunning[start.AccountId] || len(h.probeRunning) >= 2) {
-				grant = nil
-			}
-		} else {
-			grant = h.business[binding.Request]
-			if grant != nil && (grant.used || grant.ctx.Err() != nil) {
-				grant = nil
-			}
-		}
-	}
-	if grant == nil {
-		h.mu.Unlock()
-		return nil, nil, errPluginHTTPBinding
-	}
-	target, method := grant.target, grant.method
-	if binding.IsProbe {
-		target, method = pluginHTTPProbeTarget(grant.target), http.MethodPost
+	defer h.mu.Unlock()
+	grant := h.business[binding.Request]
+	if grant == nil || grant.used || grant.ctx.Err() != nil {
+		return nil, errPluginHTTPBinding
 	}
 	headers := headersFromPlugin(start.Headers)
-	if target == "" || start.Url != target || start.Method != method || start.Host != grant.host ||
+	if grant.target == "" || start.Url != grant.target || start.Method != grant.method || start.Host != grant.host ||
 		start.AccountId != grant.accountID || int(start.AccountConcurrency) != grant.concurrency ||
 		start.ProxyUrl != grant.proxy || !time.Now().Before(grant.expires) ||
 		pluginv1.ProbeIdentity(headers.Get("Authorization"), headers.Get("Chatgpt-Account-Id"), start.ProxyUrl) != grant.identity {
-		h.mu.Unlock()
-		return nil, nil, errPluginHTTPBinding
+		return nil, errPluginHTTPBinding
 	}
-	if !binding.IsProbe {
-		grant.used = true
-		h.mu.Unlock()
-		return grant, func() {}, nil
-	}
-	h.probeRunning[start.AccountId] = true
-	h.mu.Unlock()
-	release := sync.OnceFunc(func() {
-		h.mu.Lock()
-		delete(h.probeRunning, start.AccountId)
-		h.mu.Unlock()
-	})
-	controlCtx, cancel := context.WithTimeout(ctx, pluginProbePolicyTimeout)
-	defer cancel()
-	if h.account == nil || h.controls == nil {
-		release()
-		return nil, nil, errPluginHTTPBinding
-	}
-	account, err := h.account(controlCtx, grant.accountID)
-	if err != nil || account == nil || account.Concurrency != grant.concurrency ||
-		!isOpenAIDowngradeProbeAccountEligible(account, time.Now()) ||
-		validateOpenAIAccountProxyRoute(account, grant.proxy) != nil ||
-		pluginv1.ProbeIdentity("Bearer "+account.GetOpenAIAccessToken(), account.GetChatGPTAccountID(), grant.proxy) != grant.identity ||
-		pluginHTTPProfileKey(h.resolve(account)) != pluginHTTPProfileKey(grant.profile) {
-		release()
-		return nil, nil, errPluginHTTPBinding
-	}
-	allowed, err := h.controls.AllowedOpenAIProbeAccounts(controlCtx, []int64{grant.accountID})
-	if err != nil || !allowed[grant.accountID] {
-		release()
-		return nil, nil, errPluginHTTPBinding
-	}
-	for _, deadline := range []*time.Time{account.RateLimitResetAt, account.OverloadUntil, account.TempUnschedulableUntil} {
-		if deadline != nil && deadline.After(time.Now()) {
-			release()
-			return nil, nil, errPluginHTTPBinding
-		}
-	}
-	h.mu.Lock()
-	current := h.probes[grant.accountID]
-	valid := current != nil && current.probeToken == grant.probeToken
-	h.mu.Unlock()
-	if !valid || ctx.Err() != nil {
-		release()
-		return nil, nil, errPluginHTTPBinding
-	}
-	return grant, release, nil
+	grant.used = true
+	return grant, nil
 }
 
 func (h *pluginHostHTTP) Forward(stream pluginv1.TransportPlugin_ForwardServer) error {
@@ -294,11 +173,10 @@ func (h *pluginHostHTTP) Forward(stream pluginv1.TransportPlugin_ForwardServer) 
 	if err != nil {
 		return err
 	}
-	grant, release, err := h.authorize(stream.Context(), binding, first.GetStart())
+	grant, err := h.authorize(stream.Context(), binding, first.GetStart())
 	if err != nil {
 		return reject("HOST_HTTP_BINDING", false)
 	}
-	defer release()
 	if h.runtime != nil {
 		if !h.runtime.beginRequest() {
 			return reject("HOST_HTTP_DRAINING", false)
@@ -307,22 +185,11 @@ func (h *pluginHostHTTP) Forward(stream pluginv1.TransportPlugin_ForwardServer) 
 	}
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	if binding.IsProbe {
-		var probeCancel context.CancelFunc
-		ctx, probeCancel = context.WithTimeout(ctx, pluginHTTPProbeTimeout)
-		defer probeCancel()
-	} else {
-		stop := context.AfterFunc(grant.ctx, cancel)
-		defer stop()
-	}
-	// Copy only bounded IDs from the authorized business grant. Background
-	// probes and RPC contexts must not inherit another request's identity.
+	stop := context.AfterFunc(grant.ctx, cancel)
+	defer stop()
+	// Copy only bounded IDs from the authorized business grant.
 	for _, key := range []ctxkey.Key{ctxkey.RequestID, ctxkey.ClientRequestID} {
-		id := ""
-		if !binding.IsProbe {
-			id = ctxkey.TraceID(grant.ctx, key)
-		}
-		ctx = context.WithValue(ctx, key, id)
+		ctx = context.WithValue(ctx, key, ctxkey.TraceID(grant.ctx, key))
 	}
 	ctx = WithHTTPUpstreamRedirectsDisabled(WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileOpenAIPlugin))
 	start := first.GetStart()

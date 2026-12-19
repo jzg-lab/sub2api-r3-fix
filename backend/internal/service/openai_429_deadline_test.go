@@ -106,12 +106,10 @@ func TestOpenAI429DeadlineConsumers(t *testing.T) {
 			repo := &openAI429SnapshotRepo{}
 			svc := NewRateLimitService(repo, nil, nil, nil, nil)
 			svc.handle429(t.Context(), &Account{ID: 42, Platform: PlatformOpenAI, Type: AccountTypeOAuth}, headers, body)
-			probe := probeOpenAI429ResetTime(headers, body)
-			require.NotNil(t, probe)
 			_, runtime := classifyOpenAIOAuth429(headers, body)
 			require.NotNil(t, runtime)
 			image := openAIImageRateLimitResetAt(headers, body)
-			for _, deadline := range []time.Time{repo.rateLimitedUntil, *probe, *runtime, image} {
+			for _, deadline := range []time.Time{repo.rateLimitedUntil, *runtime, image} {
 				require.WithinRange(t, deadline, before.Add(tc.wantDelay-time.Second), time.Now().Add(tc.wantDelay))
 			}
 		})
@@ -144,16 +142,16 @@ func TestOpenAI429ResetOverflowDoesNotBecomeExpired(t *testing.T) {
 	h.Set("x-codex-primary-used-percent", "100")
 	h.Set("x-codex-primary-window-minutes", "300")
 	h.Set("x-codex-primary-reset-after-seconds", "9223372036854775807")
-	until := probeOpenAI429ResetTime(h, nil)
+	until := openAI429ResetTimeAt(h, nil, time.Now())
 	require.NotNil(t, until)
 	require.True(t, until.After(time.Now().Add(24*time.Hour)))
 	for _, body := range []string{
 		`{"error":{"type":"usage_limit_reached","resets_in_seconds":9223372036854775807}}`,
 		`{"error":{"type":"usage_limit_reached","resets_at":1e100}}`,
 	} {
-		until := probeOpenAI429ResetTime(nil, []byte(body))
+		until := openAI429ResetTimeAt(nil, []byte(body), time.Now())
 		require.NotNil(t, until)
 		require.True(t, until.After(time.Now().Add(24*time.Hour)))
 	}
-	require.Nil(t, probeOpenAI429ResetTime(nil, []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":-3}}`)))
+	require.Nil(t, openAI429ResetTimeAt(nil, []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":-3}}`), time.Now()))
 }

@@ -1163,97 +1163,6 @@ export async function resetOpenAIQuota(id: number): Promise<OpenAIQuotaResetResu
   return data
 }
 
-// =============================================================================
-// OpenAI 账号健康标签 + 主动检测（相位A，2026-09-21）
-// =============================================================================
-
-/** 最近一针证据行（人可自验标签没撒谎）。 */
-export interface OpenAIProbeLastEvidence {
-  at: string
-  mode: string
-  reasoning_tokens?: number | null
-  transport_ok: boolean
-  answer_correct: boolean | null
-  turn_state_len: number
-  http_status?: number
-  degraded: boolean
-}
-
-/** 救治区在区注记（连过计数/退避/插件离线角标；转正即清）。 */
-export interface OpenAIAccountRescueHealth {
-  entered_at: string
-  trigger: string
-  consecutive_passes: number
-  consec_fails: number
-  in_backoff: boolean
-  suspect_account_level: boolean
-  backoff_until?: string | null
-  plugin_offline: boolean
-  graduation_threshold: number
-  /** 插件侧最近一针（宿主证据行冻结在判死针，救治区活跃证据在插件）。 */
-  plugin_last_probe_at?: string | null
-  plugin_last_verdict?: string
-}
-
-/** 永久复活徽标（救治区毕业血统，转正时打、永不清除）。 */
-export interface OpenAIAccountRescuedBadge {
-  at: string
-  count: number
-}
-
-/** 单账号健康快照：探针状态机真值 + 最近一针实测，绝不读滞后的启用状态。 */
-export interface OpenAIAccountHealth {
-  account_id: number
-  state: string
-  probe_mode: string
-  schedulable: boolean
-  manual_paused: boolean
-  rate_limited: boolean
-  qualification: boolean
-  label: string
-  label_color: string
-  clickable: boolean
-  reason?: string
-  last_probe?: OpenAIProbeLastEvidence | null
-  rescue?: OpenAIAccountRescueHealth | null
-  rescued?: OpenAIAccountRescuedBadge | null
-}
-
-/**
- * 救治区插件桥状态（当前启用的 OpenAI OAuth 出站插件）。救治中标签的
- * 离线角标以此为准；无启用插件时整个区块缺席。
- */
-export interface OpenAIPluginBridge {
-  plugin_id: number
-  name: string
-  version: string
-  running: boolean
-  healthy: boolean
-  offline: boolean
-  message?: string
-  /** 插件自定义状态 JSON 字符串（签寿命/探针区段），透传不解析。 */
-  status_json?: string
-  checked_at: string
-  last_healthy_at?: string
-}
-
-/** 批量健康快照响应信封：账号列表 + 全局插件桥区块。 */
-export interface OpenAIAccountHealthListResult {
-  accounts: OpenAIAccountHealth[]
-  plugin_bridge?: OpenAIPluginBridge
-}
-
-/** 批量健康快照（账号列表页一次查齐，附带救治区插件桥区块）。 */
-export async function listOpenAIAccountHealth(
-  ids: number[]
-): Promise<OpenAIAccountHealthListResult> {
-  const { data } = await apiClient.get<OpenAIAccountHealthListResult>(
-    '/admin/openai/accounts/health',
-    { params: { ids: ids.join(',') } }
-  )
-  return data
-}
-
 export interface AccountEnvironmentAuditEntry {
   account_id: number
   configured_mode: string
@@ -1283,81 +1192,6 @@ export async function getEnvironmentAudit(signal?: AbortSignal): Promise<Account
   const { data } = await apiClient.get<AccountEnvironmentAudit>(
     '/admin/accounts/environment-audit',
     { signal }
-  )
-  return data
-}
-
-export interface OpenAIProbeNowResult {
-  accepted: boolean
-  already_flying?: boolean
-  probed_now?: boolean
-  queued_at: string
-  retry_after_seconds?: number
-}
-
-/** 主动检测：手动针与调度针完全同构，连点去重（already_flying）。
- * 暂停/停用号走同步诊断针（当场打完最长 2 分钟），超时须容纳探针全程。
- * r17an：判死号（pending_replace 普通）同样走同步诊断针——只落证据行，
- * 不动状态机。 */
-export async function triggerOpenAIProbeNow(id: number): Promise<OpenAIProbeNowResult> {
-  const { data } = await apiClient.post<OpenAIProbeNowResult>(
-    `/admin/openai/accounts/${id}/probe-now`,
-    undefined,
-    { timeout: 150000 }
-  )
-  return data
-}
-
-export interface OpenAIReenableResult {
-  account_id: number
-  reenabled_at: string
-  next_probe_at: string
-  /** true = 认证针已排到近刻（下一拍扫描循环拾取）。 */
-  probe_queued: boolean
-  /** true = 本次请求实际解除了 manual_paused 刹车（r17an）。 */
-  unpaused?: boolean
-}
-
-/** 手动启用判死号（pending_replace 专属，r17am 面板入口）：清标签回认证态，
- * 认证针 1 针结业（答对即上岗）；结论针答错当场打回判死（一击退出，r17y），
- * 无结论针（401/传输故障）5 分钟重试不烧唯一一击。不重置配额/限流。
- * unpause=true（r17an）：随请求解除 manual_paused 静置刹车（专用解暂停，
- * 不动 schedulable），解除动作独立落 manual_unpause 审计事件；不带则暂停号
- * 仍被拒（OPENAI_REENABLE_PAUSED）。 */
-export async function reenableOpenAIAccount(id: number, unpause = false): Promise<OpenAIReenableResult> {
-  const { data } = await apiClient.post<OpenAIReenableResult>(
-    `/admin/openai/accounts/${id}/reenable`,
-    undefined,
-    { params: unpause ? { unpause: 'true' } : undefined }
-  )
-  return data
-}
-
-export interface OpenAIRescueResult {
-  account_id: number
-  /** true = 本次实际送入（绑救治组、停调、发送种子流量）。 */
-  entered: boolean
-  /** true = 已在救治区（幂等返回，未重复操作）。 */
-  already_in_lane: boolean
-  trigger: string
-}
-
-/** 手动送入救治区：判死号 → 绑救治组、停调、种子流量喂插件，
- * 插件自动救号（连过阈值 → 已复活 → 点击转正）。种子吃凭据级拒绝
- * （401/403）时号已回判死原位，后端以 409 OPENAI_RESCUE_SEED_AUTH_REJECTED
- * 拒绝——提示走删号重新授权。超时须容纳种子全程（上游一轮对话）。 */
-export async function rescueOpenAIAccount(id: number): Promise<OpenAIRescueResult> {
-  const { data } = await apiClient.post<OpenAIRescueResult>(
-    `/admin/openai/accounts/${id}/rescue`,
-    undefined,
-    { timeout: 180000 }
-  )
-  return data
-}
-
-export async function terminateOpenAIRescue(id: number): Promise<{ account_id: number; terminated: boolean }> {
-  const { data } = await apiClient.post<{ account_id: number; terminated: boolean }>(
-    `/admin/openai/accounts/${id}/rescue/terminate`
   )
   return data
 }
@@ -1535,12 +1369,7 @@ export const accountsAPI = {
   revertProxyFallback,
   refreshOpenAIQuota,
   resetOpenAIQuota,
-  listOpenAIAccountHealth,
   getEnvironmentAudit,
-  triggerOpenAIProbeNow,
-  reenableOpenAIAccount,
-  rescueOpenAIAccount,
-  terminateOpenAIRescue,
   createSparkShadow,
   getAccountRoutingRule,
   updateAccountRoutingRule,

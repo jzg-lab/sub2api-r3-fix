@@ -476,9 +476,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		ImageSizeBreakdown:       imageSizeBreakdown,
 		NativeCompactionV2:       input.NativeCompactionV2,
 	}
-	if account.Platform == PlatformOpenAI && usageLog.UpstreamModelMismatch != nil && *usageLog.UpstreamModelMismatch {
-		openAIAbuseRouteSignals.ObserveRealTrafficModelMismatch(account.ID, sentModel, strings.TrimSpace(result.UpstreamResponseModel), time.Now().UTC())
-	}
 	isVideoUsage := isGrokVideoUsageResult(result, billingModels)
 	if isVideoUsage {
 		usageLog.VideoCount = result.VideoCount

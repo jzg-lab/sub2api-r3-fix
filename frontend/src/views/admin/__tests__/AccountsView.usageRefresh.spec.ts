@@ -72,7 +72,7 @@ function mountView(platform = 'anthropic') {
         TablePageLayout: { template: '<div><slot name="table" /></div>' },
         DataTable: {
           props: ['data'],
-          template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-usage" :row="row" /><slot name="cell-health" :row="row" /></div></div>'
+          template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-usage" :row="row" /></div></div>'
         },
         UsageProgressBar: {
           props: ['utilization'], template: '<span data-test="quota">{{ utilization }}</span>'
@@ -122,21 +122,14 @@ describe('AccountsView usage refresh ownership', () => {
     vi.unstubAllGlobals()
   })
 
-  it('refreshes an expired health badge even when the account list returns 304', async () => {
+  it('does not request retired probe health on load or automatic refresh', async () => {
     localStorage.setItem('account-hidden-columns', '[]')
     localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 30 }))
-    const health = { account_id: current.id, label: 'rate_limited', label_color: 'gray',
-      rate_limited: true, state: 'on_duty', schedulable: true, clickable: false }
-    listHealth.mockResolvedValue({ accounts: [health] })
     mountView('openai')
     await settle()
-    expect(wrapper.text()).toContain('admin.accounts.health.labels.rate_limited')
-    listHealth.mockResolvedValue({ accounts: [{ ...health, label: 'normal', label_color: 'green', rate_limited: false }] })
     await vi.advanceTimersByTimeAsync(32_000)
     await flushPromises()
-    expect(listHealth.mock.calls.length).toBeGreaterThan(1)
-    expect(wrapper.text()).toContain('admin.accounts.health.labels.normal')
-    expect(wrapper.text()).not.toContain('admin.accounts.health.labels.rate_limited')
+    expect(listHealth).not.toHaveBeenCalled()
   })
 
   it('uses the single-account active API for the Anthropic button and updates the parent cache', async () => {

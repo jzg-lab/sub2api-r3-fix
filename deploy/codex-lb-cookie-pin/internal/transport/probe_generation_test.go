@@ -17,8 +17,8 @@ import (
 func stoppedProbeServer(t *testing.T, store *cookiestore.Store) *Server {
 	t.Helper()
 	srv := New(store)
-	srv.probeStop()
-	srv.probeWg.Wait()
+	srv.cleanupStop()
+	srv.cleanupWg.Wait()
 	return srv
 }
 

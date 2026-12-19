@@ -164,7 +164,7 @@ func TestComputeRuleMetricNewIndicators(t *testing.T) {
 			1: {IsRateLimited: true},
 			2: {IsRateLimited: true},
 			3: {HasError: true},
-			4: {HasError: true, TempUnschedulableUntil: timePtr(time.Now().UTC().Add(2 * time.Minute))},
+			4: {HasError: true, TempUnschedulableUntil: new(time.Now().UTC().Add(2 * time.Minute))},
 			5: {HasError: false, IsRateLimited: false},
 		},
 	}

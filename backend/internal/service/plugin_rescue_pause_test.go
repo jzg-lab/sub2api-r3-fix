@@ -40,6 +40,7 @@ func TestPluginRescuePauseSyncAndRestart(t *testing.T) {
 		client := runtime.api.(*rescuePausePluginClient)
 		var applied map[string]any
 		require.NoError(t, json.Unmarshal(client.applied[0], &applied))
+		require.Equal(t, false, applied["quality_probe_enabled"])
 		require.Equal(t, []any{float64(7), float64(42)}, applied["paused_account_ids"])
 		manager := &PluginManager{runtimes: map[int64]*pluginRuntime{1: runtime}}
 		manager.route.Store(&pluginRoute{pluginID: 1, runtime: runtime})

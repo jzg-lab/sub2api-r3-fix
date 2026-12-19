@@ -259,7 +259,7 @@
               <span
                 v-if="accountDisplayEmail(row)"
                 class="text-xs text-gray-500 dark:text-gray-400 truncate max-w-[200px]"
-                :title="accountDisplayEmail(row) + (row.parent_chatgpt_account_id ? ' · ' + row.parent_chatgpt_account_id : '')"
+                :title="accountDisplayEmail(row)"
               >
                 {{ accountDisplayEmail(row) }}
               </span>
@@ -297,110 +297,36 @@
               </div>
             </div>
           </template>
+          <template #cell-capacity="{ row }">
+            <AccountCapacityCell :account="row">
+              <template #concurrency="{ colorClass, current }">
+                <AccountSchedulingField :account="row" field="concurrency" @updated="handleSchedulingUpdated($event, 'concurrency')" @editing="setSchedulingEditing(row.id, 'concurrency', $event)">
+                  <CapacityBadge :color-class="colorClass" :current="current" :max="row.concurrency">
+                    <Icon name="grid" size="xs" />
+                  </CapacityBadge>
+                </AccountSchedulingField>
+              </template>
+            </AccountCapacityCell>
+          </template>
           <template #cell-status="{ row }">
-            <div class="flex min-w-[12rem] max-w-[18rem] flex-col gap-1.5 whitespace-normal">
-              <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <div v-if="workspaceIdOf(row)" class="flex shrink-0 items-center gap-1.5" :title="workspaceTitle(row)">
-                  <span :class="['h-2 w-2 flex-shrink-0 rounded-full', workspaceDotClass(row)]" />
-                  <span class="font-mono text-xs text-gray-600 dark:text-gray-300">{{ workspaceShortId(row) }}</span>
-                </div>
-                <span v-else class="text-xs text-gray-400 dark:text-dark-500">—</span>
-                <AccountStatusIndicator
-                  class="min-w-0 max-w-full"
-                  :account="row"
-                  :usage="usageBatchByAccountId[String(row.id)] ?? null"
-                  @show-temp-unsched="handleShowTempUnsched"
-                />
-                <button
-                  v-if="canReloginAccount(row)"
-                  type="button"
-                  class="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400 whitespace-nowrap"
-                  @click.stop="handleReAuth(row)"
-                ><Icon name="login" size="sm" />重新登录</button>
-              </div>
-              <AccountCapacityCell layout="inline" :account="row">
-                <template #concurrency="{ colorClass, current }">
-                  <AccountSchedulingField :account="row" field="concurrency" @updated="handleSchedulingUpdated($event, 'concurrency')" @editing="setSchedulingEditing(row.id, 'concurrency', $event)">
-                    <CapacityBadge :color-class="colorClass" :current="current" :max="row.concurrency">
-                      <Icon name="grid" size="xs" />
-                    </CapacityBadge>
-                  </AccountSchedulingField>
-                </template>
-              </AccountCapacityCell>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <AccountStatusIndicator
+                :account="row"
+                :usage="usageBatchByAccountId[String(row.id)] ?? null"
+                @show-temp-unsched="handleShowTempUnsched"
+              />
+              <button
+                v-if="canReloginAccount(row)"
+                type="button"
+                class="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400 whitespace-nowrap"
+                @click.stop="handleReAuth(row)"
+              ><Icon name="login" size="sm" />重新登录</button>
             </div>
           </template>
           <template #cell-schedulable="{ row }">
             <button @click="handleToggleSchedulable(row)" :disabled="togglingSchedulable === row.id" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
               <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
             </button>
-          </template>
-          <template #cell-health="{ row }">
-            <div v-if="isOpenAIOAuthHealthAccount(row)" class="flex flex-col items-start gap-1">
-              <template v-if="accountHealthById[row.id]">
-                <button
-                  :class="['inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', healthBadgeClass(accountHealthById[row.id])]"
-                  :title="healthBadgeTitle(accountHealthById[row.id])"
-                  @click="onHealthBadgeClick(accountHealthById[row.id])"
-                >
-                  <span :class="['h-1.5 w-1.5 rounded-full', healthDotClass(accountHealthById[row.id])]" />
-                  {{ t(`admin.accounts.health.labels.${accountHealthById[row.id].label}`) }}
-                </button>
-                <!-- task 4.4/4.5：永久复活徽标（转正后常驻血统）+ 签余量读秒
-                     芯片（救治中号独有；~ 前缀=插件 fallback 估计值）。 -->
-                <div
-                  v-if="accountHealthById[row.id].rescued || rescueSignChip(row.id)"
-                  class="flex flex-wrap items-center gap-1"
-                >
-                  <span
-                    v-if="accountHealthById[row.id].rescued"
-                    class="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300"
-                    :title="rescuedChipTitle(accountHealthById[row.id])"
-                  >
-                    ✿ {{ rescuedChipText(accountHealthById[row.id]) }}
-                  </span>
-                  <span
-                    v-if="rescueSignChip(row.id)"
-                    class="inline-flex items-center rounded-full border border-indigo-300 bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] leading-4 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/10 dark:text-indigo-300"
-                    :title="rescueSignTitle(row.id)"
-                  >
-                    {{ rescueSignText(row.id) }}
-                  </span>
-                </div>
-                <span
-                  v-if="accountHealthById[row.id].last_probe"
-                  class="max-w-[11rem] truncate font-mono text-[10px] leading-4 text-gray-500 dark:text-gray-400"
-                  :title="lastProbeTitle(accountHealthById[row.id])"
-                >
-                  {{ lastProbeEvidence(accountHealthById[row.id]) }}
-                </span>
-                <span v-else class="text-[10px] leading-4 text-gray-400 dark:text-dark-500">
-                  {{ t('admin.accounts.health.noProbe') }}
-                </span>
-              </template>
-              <span v-else-if="healthLoading" class="text-[10px] text-gray-400 dark:text-dark-500">…</span>
-              <!-- pending_replace 的重新启用和救治入口保留在健康列。主动检测入口位于路由状态列。 -->
-              <button
-                v-if="accountHealthById[row.id]?.state === 'pending_replace' && row.extra?.openai_rescue_terminated_at == null"
-                class="rounded border border-amber-400 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500 dark:text-amber-300 dark:hover:bg-amber-500/10"
-                :disabled="reenablingAccount === row.id"
-                :title="accountHealthById[row.id]?.manual_paused ? t('admin.accounts.health.reenablePausedHint') : t('admin.accounts.health.reenableHint')"
-                @click="handleReenable(row)"
-              >
-                {{ reenablingAccount === row.id ? t('admin.accounts.health.reenableRunning') : t('admin.accounts.health.reenable') }}
-              </button>
-              <!-- task 3.7：判死号第二救援入口——送入实验台（救治区）。与
-                   重新启用（认证针人工复活）互补：这条走插件自动救号。已在
-                   区（label=rescuing）不重复显示。 -->
-              <button
-                v-if="accountHealthById[row.id]?.state === 'pending_replace' && accountHealthById[row.id]?.label !== 'rescuing'"
-                class="rounded border border-indigo-400 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-indigo-700 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-500 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
-                :disabled="rescuingAccount === row.id"
-                :title="t('admin.accounts.health.rescueHint')"
-                @click="handleRescue(row)"
-              >
-                {{ rescuingAccount === row.id ? t('admin.accounts.health.rescueRunning') : t('admin.accounts.health.rescue') }}
-              </button>
-            </div>
           </template>
           <template #cell-today_stats="{ row }">
             <AccountTodayStatsCell
@@ -429,19 +355,10 @@
                 :rule="routingPreview.rule" :status="routingPreview.statuses?.[row.id]" :priority="row.priority"
               />
               <span v-else-if="routingError && Number(params.group) > 0" class="text-xs text-gray-500">{{ t('admin.accounts.routing.unknown') }}</span>
-              <span v-else class="text-xs text-gray-400">—</span>
-              <div class="space-y-1 border-t border-gray-100 pt-1.5 dark:border-dark-700">
+              <div class="space-y-1 border-t border-gray-100 pt-1.5 first:border-0 first:pt-0 dark:border-dark-700">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <button class="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700" @click="manualQualityAccount = row">
                     {{ t('admin.accounts.manualQuality.title') }}
-                  </button>
-                  <button
-                    v-if="isOpenAIOAuthHealthAccount(row)"
-                    class="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700"
-                    :disabled="probingAccounts.has(row.id)"
-                    @click="handleProbeNow(row)"
-                  >
-                    {{ probingAccounts.has(row.id) ? t('admin.accounts.health.probeNowRunning') : t('admin.accounts.health.probeNow') }}
                   </button>
                 </div>
                 <span v-if="manualQualityById[row.id]" class="block max-w-48 text-[10px] leading-4 text-gray-500" :title="formatDateTime(manualQualityById[row.id].started_at)">
@@ -608,7 +525,7 @@
     <ManualQualityTestModal v-if="manualQualityAccount" :key="manualQualityAccount.id" :account="manualQualityAccount" :initial-result="manualQualityById[manualQualityAccount.id]" @close="manualQualityAccount = null" @result="onManualQualityResult" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
-    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" @terminate-rescue="handleTerminateRescue" @rescue="handleRescue" />
+    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
     <SyncFromCrsModal :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
     <BulkEditAccountModal
@@ -624,7 +541,6 @@
     />
     <TempUnschedStatusModal :show="showTempUnsched" :account="tempUnschedAcc" @close="showTempUnsched = false" @reset="handleTempUnschedReset" />
     <ConfirmDialog :show="showDeleteDialog" :title="t('admin.accounts.deleteAccount')" :message="t('admin.accounts.deleteConfirm', { name: deletingAcc?.name })" :confirm-text="t('common.delete')" :cancel-text="t('common.cancel')" :danger="true" @confirm="confirmDelete" @cancel="showDeleteDialog = false" />
-    <ConfirmDialog :show="showProbeConfirm" :title="t('admin.accounts.health.probeNow')" :message="t('admin.accounts.health.rateLimitedConfirm', { name: probingAcc?.name })" @confirm="confirmProbeNow" @cancel="showProbeConfirm = false" />
     <ConfirmDialog :show="showCreateShadowDialog" :title="t('admin.accounts.createSparkShadow')" :message="t('admin.accounts.createSparkShadowConfirm', { name: creatingShadowAcc?.name })" @confirm="confirmCreateSparkShadow" @cancel="showCreateShadowDialog = false" />
     <ConfirmDialog :show="showExportDataDialog" :title="t('admin.accounts.dataExport')" :message="t('admin.accounts.dataExportConfirmMessage')" :confirm-text="t('admin.accounts.dataExportConfirm')" :cancel-text="t('common.cancel')" @confirm="handleExportData" @cancel="showExportDataDialog = false">
       <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
@@ -653,7 +569,6 @@ import { useTableLoader } from '@/composables/useTableLoader'
 import { useSwipeSelect, type SwipeSelectVirtualContext } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
-import { createOpenAIReenableLifecycle } from '@/composables/openAIReenableLifecycle'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -697,19 +612,12 @@ import AccountEnvironmentAuditModal from '@/components/admin/AccountEnvironmentA
 import { fetchAllAccountIds } from '@/utils/accountSelection'
 import { buildGrokUsageRefreshKey, buildOpenAIUsageRefreshKey } from '@/utils/accountUsageRefresh'
 import { formatDateTime, formatRelativeTime } from '@/utils/format'
-import { parseRescueSignInfo, signRemainingSeconds, type RescueSignInfo } from '@/utils/rescueSign'
 import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
-import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { formatMultiplier } from '@/utils/formatters'
 import type { Account, AccountListItem, AccountPlatform, AccountSchedulerGroupScore, AccountType, AccountUsageInfo, Proxy as AccountProxy, AdminGroup, WindowStats, ClaudeModel, UpstreamBillingProbeSnapshot } from '@/types'
-import type {
-  OpenAIAccountHealth,
-  OpenAIPluginBridge,
-  OpenAIProbeLastEvidence,
-} from '@/api/admin/accounts'
-
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -843,8 +751,6 @@ const accountToolsDropdownStyle = computed(() => ({
   width: `${accountToolsDropdownPosition.width}px`
 }))
 const hiddenColumns = reactive<Set<string>>(new Set())
-// health 列默认显示(相位A 核心交付);老用户若已保存过列布局则尊重其布局,
-// 需手动在列选择器里开启。
 const DEFAULT_HIDDEN_COLUMNS = ['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']
 const HIDDEN_COLUMNS_KEY = 'account-hidden-columns'
 // One-time migration: hide scheduler score for existing admins too, because showing it opt-ins to heavy backend scoring.
@@ -1186,113 +1092,6 @@ const refreshTodayStatsBatch = async () => {
   }
 }
 
-// =============================================================================
-// OpenAI 账号健康标签 + 主动检测（相位A，2026-09-21）
-// 数据哲学：标签=探针状态机真值+最近一针实测，绝不读滞后的启用状态
-// （9/20 批量 401 实战教训）。批量一次查齐；主动检测与调度针完全同构，
-// 连点去重（already_flying）；不重置任何配额状态。
-// =============================================================================
-const accountHealthById = ref<Record<number, OpenAIAccountHealth>>({})
-// 救治区插件桥状态（r17ax Phase 2）：随健康快照批量接口带回，救治中标签的
-// 离线角标以此为准；无启用插件时为 null。
-const pluginBridge = ref<OpenAIPluginBridge | null>(null)
-const healthLoading = ref(false)
-const healthReqSeq = ref(0)
-const probingAccounts = ref(new Set<number>())
-// 判死号手动启用中的账号（防重复点击，r17am）。
-const reenablingAccount = ref<number | null>(null)
-const rescuingAccount = ref<number | null>(null)
-const showProbeConfirm = ref(false)
-const probingAcc = ref<Account | null>(null)
-
-// task 4.5：签余量读秒——桥 status_json prober.accounts 的签捕获/余量估计
-// （原文透传，前端解析）。健康批量刷新时重建 = 桥校准节奏；芯片秒针走
-// nowTick。无签（插件尚未捕获）不在表 → 不显芯片。
-const rescueSignByAccount = ref<Record<number, RescueSignInfo>>({})
-// Run the clock whenever a visible account has a captured sign.
-const nowTick = ref(Date.now())
-let rescueClockTimer: ReturnType<typeof setInterval> | null = null
-
-// 只依赖健康表与签表（accounts 解构在本块之后，勿引用——TDZ）。
-const anyRescueSignChipVisible = computed(() => {
-  const signs = rescueSignByAccount.value
-  for (const health of Object.values(accountHealthById.value)) {
-    if (signs[health.account_id]) return true
-  }
-  return false
-})
-
-watch(
-  anyRescueSignChipVisible,
-  (visible) => {
-    if (visible && rescueClockTimer === null) {
-      nowTick.value = Date.now()
-      rescueClockTimer = setInterval(() => {
-        nowTick.value = Date.now()
-      }, 1000)
-    } else if (!visible && rescueClockTimer !== null) {
-      clearInterval(rescueClockTimer)
-      rescueClockTimer = null
-    }
-  },
-  { immediate: true }
-)
-
-const fmtSignClock = (seconds: number): string => {
-  const total = Math.max(0, Math.floor(seconds))
-  const minutes = Math.floor(total / 60)
-  if (minutes >= 60) {
-    const hours = Math.floor(minutes / 60)
-    return `${hours}h${String(minutes % 60).padStart(2, '0')}`
-  }
-  return `${minutes}:${String(total % 60).padStart(2, '0')}`
-}
-
-// 余量以桥 checked_at 为锚扣除流逝（估计值是 Health RPC 时刻算的）。
-const rescueSignChip = (accountId: number): { age: string; remain: string | null; approx: boolean } | null => {
-  const info = rescueSignByAccount.value[accountId]
-  if (!info) return null
-  const now = nowTick.value
-  const age = fmtSignClock((now - info.capturedAt) / 1000)
-  let remain: string | null = null
-  const remaining = signRemainingSeconds(info, pluginBridge.value?.checked_at, now)
-  if (remaining != null) remain = fmtSignClock(remaining)
-  return { age, remain, approx: true }
-}
-
-const rescueSignText = (accountId: number): string => {
-  const chip = rescueSignChip(accountId)
-  if (!chip) return ''
-  const approx = chip.approx ? '~' : ''
-  return chip.remain != null
-    ? t('admin.accounts.health.signChip', { age: chip.age, remain: approx + chip.remain })
-    : t('admin.accounts.health.signAgeChip', { age: chip.age })
-}
-
-const rescueSignTitle = (accountId: number): string => {
-  const info = rescueSignByAccount.value[accountId]
-  if (!info) return ''
-  return t('admin.accounts.health.signChipTitle', {
-    at: formatDateTime(new Date(info.capturedAt)),
-    basis: info.basis
-  })
-}
-
-// task 4.4：永久复活徽标文案（悬停=复活时间+累计次数）。
-const rescuedChipText = (health: OpenAIAccountHealth): string =>
-  health.rescued ? t('admin.accounts.health.rescuedBadge', { count: health.rescued.count }) : ''
-
-const rescuedChipTitle = (health: OpenAIAccountHealth): string =>
-  health.rescued
-    ? t('admin.accounts.health.rescuedTitle', {
-        time: formatDateTime(health.rescued.at),
-        count: health.rescued.count
-      })
-    : ''
-
-const isOpenAIOAuthHealthAccount = (row: Account): boolean =>
-  row.platform === 'openai' && row.type === 'oauth'
-
 const manualQualityAccount = ref<Account | null>(null)
 const manualQualityById = ref<Record<number, QualityResult>>({})
 const manualQualityLoadError = ref(false)
@@ -1322,320 +1121,6 @@ const refreshManualQuality = async () => {
     if (sequence === manualQualitySequence) manualQualityLoadError.value = true
   }
 }
-
-const refreshAccountHealthBatch = async () => {
-  if (!hiddenColumns.has('routing')) void refreshManualQuality()
-  if (hiddenColumns.has('health')) return
-  const openAIIDs = accounts.value
-    .filter(isOpenAIOAuthHealthAccount)
-    .map((account) => account.id)
-  const reqSeq = ++healthReqSeq.value
-  if (openAIIDs.length === 0) {
-    accountHealthById.value = {}
-    pluginBridge.value = null
-    rescueSignByAccount.value = {}
-    return
-  }
-  healthLoading.value = true
-  try {
-    const result = await adminAPI.accounts.listOpenAIAccountHealth(openAIIDs)
-    if (reqSeq !== healthReqSeq.value) return
-    const next: Record<number, OpenAIAccountHealth> = {}
-    for (const item of result.accounts) next[item.account_id] = item
-    accountHealthById.value = next
-    pluginBridge.value = result.plugin_bridge ?? null
-    rescueSignByAccount.value = parseRescueSignInfo(result.plugin_bridge)
-  } catch (error) {
-    if (reqSeq !== healthReqSeq.value) return
-    console.error('Failed to load account health:', error)
-  } finally {
-    if (reqSeq === healthReqSeq.value) healthLoading.value = false
-  }
-}
-
-const healthBadgeClass = (health: OpenAIAccountHealth): string => {
-  switch (health.label_color) {
-    case 'green':
-      return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-    case 'orange':
-      return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300'
-    case 'red':
-      return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
-    case 'blue':
-      return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-    case 'blue-purple':
-      // 救治中（r17ax Phase 3.4 标签表）：紫罗兰，与复检中的纯蓝区分。
-      return 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300'
-    case 'gray-red':
-      return 'bg-gray-100 text-red-700 dark:bg-dark-700 dark:text-red-400'
-    default:
-      return 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300'
-  }
-}
-
-const healthDotClass = (health: OpenAIAccountHealth): string => {
-  switch (health.label_color) {
-    case 'green':
-      return 'bg-emerald-500'
-    case 'orange':
-      return 'bg-orange-500'
-    case 'red':
-      return 'bg-red-500'
-    case 'blue':
-      return 'bg-blue-500'
-    case 'blue-purple':
-      return 'bg-violet-500'
-    case 'gray-red':
-      return 'bg-red-400'
-    default:
-      return 'bg-gray-400'
-  }
-}
-
-const healthBadgeTitle = (health: OpenAIAccountHealth): string => {
-  const label = t(`admin.accounts.health.labels.${health.label}`)
-  let title = label
-  // 救治区注记：连过进度 + 插件侧最近一针（宿主证据行冻结在判死针，
-  // 活跃证据在插件——悬停里两本账并排，回应「检测时间没跟上」的观感差）。
-  if (health.rescue) {
-    title += ` · ${t('admin.accounts.health.rescueProgress', {
-      passes: health.rescue.consecutive_passes,
-      threshold: health.rescue.graduation_threshold
-    })}`
-    if (health.rescue.plugin_last_probe_at) {
-      const verdict = health.rescue.plugin_last_verdict === 'fail'
-        ? t('admin.accounts.health.answerWrong')
-        : t('admin.accounts.health.answerCorrect')
-      title += ` · ${t('admin.accounts.health.pluginProbeTitle', {
-        time: formatDateTime(health.rescue.plugin_last_probe_at),
-        verdict
-      })}`
-    }
-  }
-  if (!health.clickable) return title
-  return `${title} · ${t('admin.accounts.health.clickHint')}`
-}
-
-const lastProbeTitle = (health: OpenAIAccountHealth): string => {
-  const lp = health.last_probe
-  if (!lp) return ''
-  const model = lp.mode === 'sol_fallback' || lp.mode === 'sol_fallback_astra' ? 'gpt-5.6-sol' : 'gpt-6-astra'
-  return t('admin.accounts.health.lastProbeTitle', {
-    time: formatDateTime(lp.at),
-    model,
-    mode: lp.mode
-  })
-}
-
-const lastProbeEvidence = (health: OpenAIAccountHealth): string => {
-  const lp = health.last_probe
-  if (!lp) return ''
-  const rt = lp.reasoning_tokens != null ? String(lp.reasoning_tokens) : '—'
-  const ts = lp.turn_state_len > 0 ? String(lp.turn_state_len) : '—'
-  let answer = t('admin.accounts.health.answerUnknown')
-  if (!lp.transport_ok) {
-    answer = t('admin.accounts.health.transportInterrupted')
-  } else if (lp.answer_correct === true) {
-    answer = t('admin.accounts.health.answerCorrect')
-  } else if (lp.answer_correct === false) {
-    answer = t('admin.accounts.health.answerWrong')
-  }
-  return t('admin.accounts.health.evidence', {
-    age: formatRelativeTime(lp.at),
-    rt,
-    answer,
-    ts
-  })
-}
-
-// r17am：判死号（pending_replace）标签点击 → 手动启用（认证针 1 针结业）。
-// 打票线已整体删除（2026-10-02 r17ax）：pending_replace 是唯一可点标签；
-// circuit_open 问题号由半开复检自动恢复，无手动救援动作。
-const onHealthBadgeClick = (health: OpenAIAccountHealth) => {
-  if (!health.clickable) return
-  const row = accounts.value.find((a) => a.id === health.account_id)
-  if (!row) return
-  if (health.state === 'pending_replace') {
-    handleReenable(row)
-  }
-}
-
-const handleProbeNow = async (row: Account) => {
-  if (probingAccounts.value.has(row.id)) return
-  const health = accountHealthById.value[row.id]
-  // 限流号二次确认（spec 3.4）：会烧一次上游请求额度，且可能吃 429 顺延。
-  if (health?.rate_limited) {
-    probingAcc.value = row
-    showProbeConfirm.value = true
-    return
-  }
-  // r17an：判死号诊断针二次确认——只落证据不复活，但反复测试可能使
-  // 惩罚窗升级（社区救援剧本），烧一次上游请求前先说清楚。
-  if (health?.state === 'pending_replace') {
-    if (!confirm(t('admin.accounts.health.probeDeadConfirm', { name: row.name }))) return
-  }
-  await runProbeNow(row)
-}
-
-const confirmProbeNow = async () => {
-  showProbeConfirm.value = false
-  if (probingAcc.value) await runProbeNow(probingAcc.value)
-}
-
-const runProbeNow = async (row: Account) => {
-  if (probingAccounts.value.has(row.id)) return
-  probingAccounts.value = new Set(probingAccounts.value).add(row.id)
-  try {
-    const result = await adminAPI.accounts.triggerOpenAIProbeNow(row.id)
-    if (result.retry_after_seconds) {
-      appStore.showInfo(t('admin.accounts.health.probeThrottled', { minutes: Math.ceil(result.retry_after_seconds / 60) }))
-    } else if (result.already_flying) {
-      appStore.showInfo(t('admin.accounts.health.probeAlreadyFlying'))
-    } else if (result.probed_now) {
-      appStore.showSuccess(t('admin.accounts.health.probeDone'))
-    } else {
-      appStore.showSuccess(t('admin.accounts.health.probeQueued'))
-    }
-    // 同步诊断针当场落证据行，立即刷新可见；排队针约 1 分钟后自动刷新可见。
-    refreshAccountHealthBatch().catch(() => {})
-  } catch (error) {
-    appStore.showError(`${t('admin.accounts.health.probeFailed')}: ${extractApiErrorMessage(error)}`)
-  } finally {
-    const next = new Set(probingAccounts.value)
-    next.delete(row.id)
-    probingAccounts.value = next
-  }
-}
-
-// r17am：判死号手动启用。r17an（2026-09-28 用户裁定）：静置暂停不再前置
-// 拦截——unpause=true 随请求显式解除刹车（专用解暂停不动 schedulable），
-// 确认文案对暂停号说明「将一并解除静置」；后端解除+启用各落审计事件。
-const handleReenable = (row: Account) => {
-  if (reenablingAccount.value !== null) return
-  const health = accountHealthById.value[row.id]
-  if (health && health.state !== 'pending_replace' && row.extra?.openai_rescue_terminated_at == null) return
-  const confirmKey = health?.manual_paused
-    ? 'admin.accounts.health.reenablePausedConfirm'
-    : 'admin.accounts.health.reenableConfirm'
-  if (!confirm(t(confirmKey, { name: row.name }))) return
-  reenablingAccount.value = row.id
-  const paused = !!health?.manual_paused
-  void reenableLifecycle.runRequest({
-    accountId: row.id,
-    execute: () => adminAPI.accounts.reenableOpenAIAccount(row.id, true),
-    getReenabledAt: (result) => new Date(result.reenabled_at).getTime(),
-    onSuccess: (result) => {
-      if (paused || result.unpaused) {
-        appStore.showSuccess(t('admin.accounts.health.reenableUnpaused'))
-      }
-      appStore.showSuccess(
-        t('admin.accounts.health.reenableStarted', { time: formatDateTime(result.next_probe_at) })
-      )
-      refreshAccountHealthBatch().catch(() => {})
-    },
-    onError: (error) => {
-      appStore.showError(`${t('admin.accounts.health.reenableFailed')}: ${extractApiErrorMessage(error)}`)
-    },
-    onFinally: () => {
-      reenablingAccount.value = null
-    },
-  })
-}
-
-// Rescue keeps scheduling disabled until qualification succeeds.
-const handleRescue = async (row: Account) => {
-  if (rescuingAccount.value !== null || terminatingRescueAccount.value !== null) return
-  const health = accountHealthById.value[row.id]
-  if (health && health.state !== 'pending_replace') return
-  if (!confirm(t('admin.accounts.health.rescueConfirm', { name: row.name }))) return
-  rescuingAccount.value = row.id
-  try {
-    const result = await adminAPI.accounts.rescueOpenAIAccount(row.id)
-    if (result.already_in_lane) {
-      appStore.showInfo(t('admin.accounts.health.rescueAlready'))
-    } else {
-      appStore.showSuccess(t('admin.accounts.health.rescueStarted'))
-    }
-    await refreshAccountsIncrementally()
-    refreshAccountHealthBatch().catch(() => {})
-  } catch (error) {
-    if (extractApiErrorCode(error) === 'OPENAI_RESCUE_SEED_AUTH_REJECTED') {
-      appStore.showError(t('admin.accounts.health.rescueAuthRejected'))
-    } else {
-      appStore.showError(`${t('admin.accounts.health.rescueFailed')}: ${extractApiErrorMessage(error)}`)
-    }
-  } finally {
-    rescuingAccount.value = null
-  }
-}
-
-const terminatingRescueAccount = ref<number | null>(null)
-const handleTerminateRescue = async (row: Account) => {
-  if (terminatingRescueAccount.value !== null || rescuingAccount.value !== null) return
-  if (!confirm(t('admin.accounts.health.terminateRescueConfirm', { name: row.name }))) return
-  terminatingRescueAccount.value = row.id
-  try {
-    const result = await adminAPI.accounts.terminateOpenAIRescue(row.id)
-    appStore.showSuccess(t(result.terminated ? 'admin.accounts.health.rescueTerminated' : 'admin.accounts.health.rescueAlreadyEnded'))
-    await refreshAccountsIncrementally()
-    refreshAccountHealthBatch().catch(() => {})
-  } catch (error) {
-    appStore.showError(`${t('admin.accounts.health.terminateRescueFailed')}: ${extractApiErrorMessage(error)}`)
-  } finally {
-    terminatingRescueAccount.value = null
-  }
-}
-
-// r17an：重新启用结果监视——reenable API 只报「针已排」，认证针异步落地
-// （jitter ≤10min + 扫描拍 ≤1min + 针程 ≤2min）。旧体验里答错回死完全
-// 静默（9/28 06:13 三号回死毫无感知 → 13:29 删号的直接原因）。这里盯到
-// 出结果为止：上岗弹通过，答错弹失败+证据（rt/票长），20s 一拍、15min
-// 封顶自动撤岗；无结论针（401/传输）继续盯 5min 重试。
-const REENABLE_WATCH_INTERVAL_MS = 20000
-const REENABLE_WATCH_DEADLINE_MS = 15 * 60 * 1000
-
-const reenableEvidenceText = (probe: OpenAIProbeLastEvidence | null | undefined): string => {
-  if (!probe) return ''
-  if (!probe.transport_ok) return t('admin.accounts.health.reenableEvidenceTransport')
-  if (probe.answer_correct === false) {
-    return t('admin.accounts.health.reenableEvidenceWrong', {
-      rt: probe.reasoning_tokens ?? '?',
-      ts: probe.turn_state_len || '?',
-    })
-  }
-  return t('admin.accounts.health.reenableEvidenceOther', { status: probe.http_status ?? '?' })
-}
-
-const reenableLifecycle = createOpenAIReenableLifecycle<OpenAIAccountHealth>({
-  intervalMs: REENABLE_WATCH_INTERVAL_MS,
-  deadlineMs: REENABLE_WATCH_DEADLINE_MS,
-  fetchHealth: async (accountId) => {
-    const [health] = (await adminAPI.accounts.listOpenAIAccountHealth([accountId])).accounts
-    return health
-  },
-  getProbeAt: (health) => health.last_probe ? new Date(health.last_probe.at).getTime() : 0,
-  classify: (health) => {
-    if (health.state === 'pending_replace') return 'failed'
-    if (health.state === 'on_duty' && health.probe_mode === 'normal') return 'passed'
-    return null
-  },
-  onOutcome: (accountId, outcome, health) => {
-    const name = accounts.value.find((a) => a.id === accountId)?.name ?? String(accountId)
-    if (outcome === 'failed') {
-      // 认证针结论=失败：一击退出回判死（r17y），把证据说给人听。
-      appStore.showError(t('admin.accounts.health.reenableProbeFailed', {
-        name,
-        evidence: reenableEvidenceText(health.last_probe),
-      }))
-      refreshAccountHealthBatch().catch(() => {})
-    } else {
-      // 认证针通过：上岗+复调度，行数据也该刷新。
-      appStore.showSuccess(t('admin.accounts.health.reenableProbePassed', { name }))
-      refreshAccountHealthBatch().catch(() => {})
-      refreshAccountsIncrementally().catch(() => {})
-    }
-  },
-})
 
 const autoRefreshIntervalLabel = (sec: number) => {
   if (sec === 5) return t('admin.accounts.refreshInterval5s')
@@ -1783,11 +1268,6 @@ const toggleColumn = (key: string) => {
     void refreshRoutingStatus()
     void refreshManualQuality()
   }
-  if (key === 'health' && wasHidden) {
-    refreshAccountHealthBatch().catch((error) => {
-      console.error('Failed to load account health after showing column:', error)
-    })
-  }
   if (key === 'scheduler_score') {
     // The server only returns scheduler scores when this column is visible, so reload the current page immediately.
     syncAccountListDerivedParams()
@@ -1908,9 +1388,6 @@ const load = async (options: AccountLoadOptions = {}) => {
     isFirstLoad.value = false
   }
   if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
-  refreshAccountHealthBatch().catch((error) => {
-    console.error('Failed to refresh account health:', error)
-  })
 }
 
 const reload = async () => {
@@ -1920,9 +1397,6 @@ const reload = async () => {
   pendingTodayStatsRefresh.value = false
   await baseReload()
   await refreshTodayStatsBatch()
-  refreshAccountHealthBatch().catch((error) => {
-    console.error('Failed to refresh account health:', error)
-  })
 }
 
 const buildUpstreamBillingRateFilters = () => {
@@ -2252,7 +1726,7 @@ const refreshAccountsIncrementally = async () => {
     }
     upstreamBillingNow.value = Date.now()
 
-    await Promise.all([refreshTodayStatsBatch(), refreshAccountHealthBatch()])
+    await refreshTodayStatsBatch()
   } catch (error) {
     console.error('Auto refresh failed:', error)
   } finally {
@@ -2478,53 +1952,6 @@ function canReloginAccount(row: Account): boolean {
 }
 
 // =============================================================================
-// workspace 列辅助（r17am）：chatgpt_account_id 非敏感凭据（不在脱敏清单，
-// row.credentials 直达），短码+8 色哈希点做肉眼分组。影子号回退母号空间。
-// =============================================================================
-const WORKSPACE_DOT_CLASSES = [
-  'bg-rose-500',
-  'bg-orange-500',
-  'bg-amber-500',
-  'bg-emerald-500',
-  'bg-teal-500',
-  'bg-blue-500',
-  'bg-violet-500',
-  'bg-pink-500'
-] as const
-
-function workspaceIdOf(row: any): string {
-  if (!row || row.platform !== 'openai') return ''
-  const own = row.credentials?.chatgpt_account_id
-  if (typeof own === 'string' && own.trim()) return own.trim()
-  const parent = row.parent_chatgpt_account_id
-  return typeof parent === 'string' && parent.trim() ? parent.trim() : ''
-}
-
-function workspaceShortId(row: any): string {
-  const id = workspaceIdOf(row)
-  return id ? id.slice(-8) : ''
-}
-
-function workspaceDotClass(row: any): string {
-  const id = workspaceIdOf(row)
-  if (!id) return 'bg-gray-400'
-  let hash = 0
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0
-  }
-  return WORKSPACE_DOT_CLASSES[hash % WORKSPACE_DOT_CLASSES.length]
-}
-
-function workspaceTitle(row: any): string {
-  const id = workspaceIdOf(row)
-  if (!id) return ''
-  const seats = Number(row.extra?.seat_count)
-  const seatText = Number.isFinite(seats) && seats > 0
-    ? t('admin.accounts.workspaceTitle', { count: seats })
-    : ''
-  return seatText ? `${id} · ${seatText}` : id
-}
-
 // Antigravity 订阅等级辅助函数
 function getAntigravityTierFromRow(row: any): string | null {
   if (row.platform !== 'antigravity') return null
@@ -2625,13 +2052,14 @@ const allColumns = computed(() => {
     { key: 'name', label: t('admin.accounts.columns.name'), sortable: true },
     { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
     { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
+    { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
     { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
     { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: true },
-    { key: 'health', label: t('admin.accounts.columns.health'), sortable: false },
     { key: 'recent_stats', label: t('admin.accounts.recentStats.title'), sortable: false },
-    { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false }
+    { key: 'routing', label: t('admin.accounts.routing.status'), sortable: false },
+    { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false },
+    { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true }
   ]
-  c.splice(c.length - 1, 0, { key: 'routing', label: t('admin.accounts.routing.status'), sortable: false })
   if (!authStore.isSimpleMode) {
     c.push({ key: 'groups', label: t('admin.accounts.columns.groups'), sortable: false })
   }
@@ -2641,7 +2069,6 @@ const allColumns = computed(() => {
     { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true },
     { key: 'scheduler_score', label: t('admin.accounts.columns.schedulerScore'), sortable: false },
     { key: 'rate_multiplier', label: t('admin.accounts.columns.billingRateMultiplier'), sortable: true },
-    { key: 'upstream_billing_rate', label: t('admin.accounts.columns.upstreamBillingRate'), sortable: true },
     { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true },
     { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true },
     { key: 'expires_at', label: t('admin.accounts.columns.expiresAt'), sortable: true },
@@ -3413,11 +2840,6 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  if (rescueClockTimer !== null) {
-    clearInterval(rescueClockTimer)
-    rescueClockTimer = null
-  }
-  reenableLifecycle.dispose()
   upstreamBillingRateAbortController?.abort()
   invalidateBatchedUsageRequests()
   window.removeEventListener('scroll', handleScroll, true)

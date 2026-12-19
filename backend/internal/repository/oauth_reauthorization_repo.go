@@ -135,9 +135,9 @@ func (r *accountRepository) ApplyOAuthCredentials(
 	if service.IsOpenAIBrowserOAuthAccount(&next) && !openAIQualified {
 		schedulable = false
 	}
-	// Replacing credentials is not the rescue lane's qualification verdict.
+	// Reauthorization must preserve legacy isolation, even for malformed group markers.
 	if current.IsOpenAIOAuth() &&
-		(service.GetOpenAIRescueLaneMarker(current) != nil || service.GetOpenAIRescueSuspected(current)) {
+		(current.Extra["openai_rescue_lane"] != nil || service.GetOpenAIRescueSuspected(current)) {
 		schedulable = false
 	}
 

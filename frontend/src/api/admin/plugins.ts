@@ -156,7 +156,7 @@ export async function test(id: number): Promise<PluginTestResult> {
   return data
 }
 
-// 插件运行时状态快照（只读观测；救治区标签与插件 UI 状态面板共用）。
+// 插件运行时状态快照（供插件 UI 状态面板只读展示）。
 export async function getStatus(id: number): Promise<PluginStatus> {
   const { data } = await apiClient.get<PluginStatus>(`/admin/plugins/${id}/status`)
   return data

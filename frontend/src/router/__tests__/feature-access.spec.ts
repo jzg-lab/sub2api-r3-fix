@@ -154,13 +154,8 @@ describe('feature route guard', () => {
     })
   })
 
-  it('registers the OpenAI downgrade page as an authenticated admin route', async () => {
-    const route = routerHarness.routes.find((item) => item.path === '/admin/openai-downgrade')
-    expect(route).toMatchObject({
-      name: 'AdminOpenAIDowngrade',
-      meta: { requiresAuth: true, requiresAdmin: true },
-    })
-    expect(await route.component()).toHaveProperty('default')
+  it('does not expose the retired OpenAI probe dashboard', () => {
+    expect(routerHarness.routes.some(item => item.path === '/admin/openai-downgrade')).toBe(false)
   })
 
   it.each([

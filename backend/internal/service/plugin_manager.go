@@ -52,12 +52,11 @@ type PluginManager struct {
 	installer              *PluginPackageInstaller
 	pausedAccountIDsSource func(context.Context) ([]int64, error)
 	rateLimitService       *RateLimitService
-	probeControls          OpenAIProbeBatchControlStore
 	httpUpstream           HTTPUpstream
 	tlsProfiles            *TLSFingerprintProfileService
 	kvStore                PluginKVStore
 	accountDirectory       PluginAccountDirectory
-	accountHealth          OpenAIProbeHealthLister
+	accountPauses          PluginAccountPauseReader
 
 	operationMu        sync.Mutex
 	mu                 sync.Mutex
@@ -1413,21 +1412,10 @@ func (m *PluginManager) buildHostServices(installation *PluginInstallation) plug
 			route.rolloutPercent > 0 && int(stablePluginBucket(accountID)) < route.rolloutPercent
 	}
 	scope.pausedAccounts = func(ctx context.Context, ids []int64) (map[int64]bool, error) {
-		if m.accountHealth == nil {
-			return nil, errors.New("plugin account health unavailable")
+		if m.accountPauses == nil {
+			return nil, errors.New("plugin account pause state unavailable")
 		}
-		snapshots, err := m.accountHealth.ListOpenAIProbeHealthSnapshots(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		paused := make(map[int64]bool, len(ids))
-		for _, id := range ids {
-			paused[id] = true
-		}
-		for _, snapshot := range snapshots {
-			paused[snapshot.AccountID] = snapshot.ManualPaused || snapshot.RescueTerminated || !snapshot.Schedulable
-		}
-		return paused, nil
+		return m.accountPauses.PausedPluginAccounts(ctx, ids)
 	}
 	var directory PluginAccountDirectory
 	if !scope.Empty() {
@@ -1532,4 +1520,9 @@ func stablePluginBucket(accountID int64) uint64 {
 	value *= 0xff51afd7ed558ccd
 	value ^= value >> 33
 	return value % 100
+}
+
+// Only read scheduling and historical pause flags, never scores or probe results.
+type PluginAccountPauseReader interface {
+	PausedPluginAccounts(context.Context, []int64) (map[int64]bool, error)
 }

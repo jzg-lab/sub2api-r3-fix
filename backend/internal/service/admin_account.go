@@ -554,7 +554,7 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Schedulable: true,
 	}
 	if input.Platform == PlatformOpenAI && input.Type == AccountTypeOAuth {
-		delete(account.Extra, openAIDowngradeQualificationExtraKey)
+		delete(account.Extra, OpenAIDowngradeQualificationExtraKey)
 		delete(account.Extra, OpenAIOAuthQualifiedProxyExtraKey)
 	}
 	NormalizeOpenAICodexFingerprintExtraForCreate(account)
@@ -762,9 +762,6 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		return nil, err
 	}
 	AfterAccountCommit(ctx, func(_ context.Context) {
-		if IsOpenAIBrowserOAuthAccount(account) && s.openAIProbeWakeup != nil {
-			s.openAIProbeWakeup()
-		}
 		s.invalidateOpenAIVideoOptInCache()
 		// OAuth 账号：创建后异步设置隐私。
 		// 使用 Ensure（幂等）而非 Force：新建账号 Extra 为空时效果相同，但更安全。

@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -13,27 +12,16 @@ import (
 	"github.com/liyunlong/sub2api-cookie-plugin/internal/prober"
 )
 
-func TestRescuePauseCancelsProbeAndPreservesOtherAccounts(t *testing.T) {
-	started, cancelled, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	release := make(chan struct{})
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		close(started)
-		select {
-		case <-r.Context().Done():
-			close(cancelled)
-		case <-release:
-		}
-	}))
-	defer up.Close()
-	defer close(release)
+func TestLegacyPausePreservesOtherAccounts(t *testing.T) {
+	const target = "https://fixture.invalid/backend-api/codex/responses"
 	cfg := probeTestConfig()
+	cfg.QualityProbeEnabled = false
 	cfg.InjectScope = "all"
 	store := cookiestore.New()
 	store.SetConfig(cfg)
 	srv := stoppedProbeServer(t, store)
-	stashFrom(srv, 42, up.URL, time.Now())
-	stashFrom(srv, 7, up.URL, time.Now())
+	stashFrom(srv, 42, target, time.Now())
+	stashFrom(srv, 7, target, time.Now())
 	otherTemplate := srv.templates[7]
 	otherState := prober.NewState(7)
 	otherState.ConsecPasses = 4
@@ -41,28 +29,12 @@ func TestRescuePauseCancelsProbeAndPreservesOtherAccounts(t *testing.T) {
 	oldTemplate := *srv.templates[42]
 	state := prober.NewState(42)
 	srv.states[42] = state
-	go func() {
-		defer close(done)
-		srv.runProbeCycle(t.Context(), 42, &oldTemplate, state, cfg)
-	}()
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("probe did not start")
-	}
 	cfg.PausedAccountIDs = []int64{42}
 	applyTestConfig(t, srv, cfg)
-	for _, signal := range []chan struct{}{cancelled, done} {
-		select {
-		case <-signal:
-		case <-time.After(5 * time.Second):
-			t.Fatal("paused probe was not cancelled")
-		}
-	}
 	if srv.templates[42] != nil || srv.states[42] != nil || state.Probes != 0 {
 		t.Fatal("paused account retained a template or committed an old result")
 	}
-	stashFrom(srv, 42, up.URL, time.Now())
+	stashFrom(srv, 42, target, time.Now())
 	if srv.templates[42] != nil {
 		t.Fatal("late business request recreated a paused template")
 	}
@@ -74,9 +46,9 @@ func TestRescuePauseCancelsProbeAndPreservesOtherAccounts(t *testing.T) {
 	if srv.templates[42] != nil {
 		t.Fatal("unpause resurrected an old template")
 	}
-	stashFrom(srv, 42, up.URL, time.Now())
+	stashFrom(srv, 42, target, time.Now())
 	if srv.templates[42] == nil || srv.templates[42].Generation == oldTemplate.Generation {
-		t.Fatal("manual restart did not create a fresh probe generation")
+		t.Fatal("new business request reused a paused template")
 	}
 }
 

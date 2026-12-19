@@ -184,7 +184,7 @@ func snapshotOpenAIRequestAccount(ctx context.Context, account *Account, authori
 		var err error
 		owner, err = resolveCredentialAccount(ctx, repo, account)
 		if err != nil || !IsOpenAIBrowserOAuthAccount(owner) ||
-			!sameOpenAIProbeProxy(owner.ProxyID, account.ProxyID) {
+			!sameOpenAIProxyID(owner.ProxyID, account.ProxyID) {
 			return snapshot
 		}
 	}

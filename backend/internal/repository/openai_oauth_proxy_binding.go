@@ -267,7 +267,7 @@ func validateOpenAIRescueScheduling(ctx context.Context, exec sqlExecutor, accou
 			if account.Extra["openai_rescue_lane"] != nil {
 				client, ok := exec.(*dbent.Client)
 				if !ok {
-					return service.ErrOpenAIProbeAtomicStore
+					return errors.New("legacy group restoration requires a transaction")
 				}
 				return terminateOpenAIRescueInTx(ctx, client, account.ID, account.Extra, time.Now().UTC(), "manual_scheduling_outside_quality_scope")
 			}
@@ -281,66 +281,6 @@ func validateOpenAIRescueScheduling(ctx context.Context, exec sqlExecutor, accou
 		return service.ErrOpenAIReenableBlocked
 	}
 	return nil
-}
-
-// accountBoundOnlyToGroup 账号当前是否仅绑定指定组。救治区放行的安全依据：
-// 仅绑救治组 = 账号全部流量都从无客户订阅的救治组走，资格闸保护的客户面
-// 不可能被触达；还绑着任何别的组（客户池）就不放行。
-func accountBoundOnlyToGroup(ctx context.Context, exec sqlExecutor, accountID int64, groupID int64) (bool, error) {
-	rows, err := exec.QueryContext(ctx, `
-		SELECT group_id FROM account_groups WHERE account_id = $1
-	`, accountID)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = rows.Close() }()
-	only := false
-	for rows.Next() {
-		var bound int64
-		if err := rows.Scan(&bound); err != nil {
-			return false, err
-		}
-		if bound != groupID {
-			return false, nil
-		}
-		only = true
-	}
-	return only, rows.Err()
-}
-
-// The legacy group-bound control must obey the same rescue and termination
-// gates as ordinary scheduling; direct routes and proxy validation are retained.
-func validateOpenAIOAuthSchedulableInRescueLane(
-	ctx context.Context,
-	exec sqlExecutor,
-	accountID int64,
-	rescueGroupID int64,
-	schedulable bool,
-) error {
-	if !schedulable {
-		return nil
-	}
-	account, err := lockOpenAIOAuthAccount(ctx, exec, accountID)
-	if err != nil {
-		return err
-	}
-	if !service.IsOpenAIBrowserOAuthAccount(account) {
-		return nil
-	}
-	if err := validateOpenAIRescueScheduling(ctx, exec, account); err != nil {
-		return err
-	}
-	if rescueGroupID <= 0 {
-		return service.ErrOpenAIOAuthRescueBindingRequired
-	}
-	only, err := accountBoundOnlyToGroup(ctx, exec, accountID, rescueGroupID)
-	if err != nil {
-		return err
-	}
-	if !only {
-		return service.ErrOpenAIOAuthRescueBindingRequired
-	}
-	return validateOpenAIOAuthQualification(ctx, exec, account)
 }
 
 func validateOpenAIOAuthQualification(ctx context.Context, exec sqlExecutor, account *service.Account) error {

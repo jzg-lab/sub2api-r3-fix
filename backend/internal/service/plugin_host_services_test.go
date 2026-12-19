@@ -400,14 +400,17 @@ func TestHostAccountScopeFailsClosedWithoutHealth(t *testing.T) {
 	require.True(t, ok)
 	_, err := server.scope.pausedAccounts(context.Background(), []int64{1})
 	require.Error(t, err)
-	m.accountHealth = &healthListerStore{snapshots: []OpenAIProbeHealthSnapshot{
-		{AccountID: 1, Schedulable: true}, {AccountID: 2, Schedulable: true, ManualPaused: true},
-		{AccountID: 3, Schedulable: true, RescueTerminated: true},
-	}}
+	m.accountPauses = pluginPauseFixture{}
 	paused, err := server.scope.pausedAccounts(context.Background(), []int64{1, 2, 3, 4})
 	require.NoError(t, err)
 	require.False(t, paused[1])
 	for _, id := range []int64{2, 3, 4} {
 		require.True(t, paused[id])
 	}
+}
+
+type pluginPauseFixture struct{}
+
+func (pluginPauseFixture) PausedPluginAccounts(context.Context, []int64) (map[int64]bool, error) {
+	return map[int64]bool{1: false, 2: true, 3: true, 4: true}, nil
 }

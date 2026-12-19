@@ -76,8 +76,10 @@ const DataTableStub = {
           <slot :name="'header-' + column.key" :column="column" />
         </div>
       </template>
-      <div v-for="row in data" :key="row.id" data-test="account-rate">
-        <slot name="cell-rate_multiplier" :row="row" />
+      <div v-for="row in data" :key="row.id">
+        <div data-test="capacity"><slot name="cell-capacity" :row="row" /></div>
+        <div data-test="status"><slot name="cell-status" :row="row" /></div>
+        <div data-test="account-rate"><slot name="cell-rate_multiplier" :row="row" /></div>
       </div>
     </div>
   `
@@ -121,7 +123,6 @@ function mountView() {
         EditAccountModal: true,
         BulkEditAccountModal: true,
         PlatformTypeBadge: true,
-        AccountCapacityCell: true,
         AccountStatusIndicator: true,
         AccountTodayStatsCell: true,
         AccountGroupsCell: true,
@@ -178,7 +179,7 @@ describe('admin AccountsView usage windows hint', () => {
     // Column label is still shown alongside the help icon.
     expect(header.text()).toContain('admin.accounts.columns.usageWindows')
 
-    const hint = wrapper.find('[data-test="usage-windows-hint"]')
+    const hint = header.find('[data-test="usage-windows-hint"]')
     expect(hint.exists()).toBe(true)
     expect(hint.text()).toBe('admin.accounts.usageWindowsHint')
   })
@@ -193,6 +194,31 @@ describe('admin AccountsView usage windows hint', () => {
     expect(columns.some(column => column.key === 'ollama_cloud_usage')).toBe(false)
   })
 
+  it('separates editable capacity and status and omits workspace and probe health', async () => {
+    listAccounts.mockResolvedValueOnce({
+      items: [
+        { id: 1, name: 'empty', platform: 'openai', type: 'apikey', concurrency: 50, current_concurrency: 2 },
+        { id: 2, name: 'parent', platform: 'openai', type: 'oauth', credentials: { chatgpt_account_id: 'workspace-12345678' }, concurrency: 10 }
+      ],
+      total: 2, page: 1, page_size: 20, pages: 1
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    const keys = (wrapper.getComponent(DataTableStub).props('columns') as Array<{key: string}>).map(c => c.key)
+    expect(keys.slice(keys.indexOf('platform_type'), keys.indexOf('schedulable') + 1)).toEqual([
+      'platform_type', 'capacity', 'status', 'schedulable'
+    ])
+    expect(keys).not.toContain('health')
+    expect(keys).not.toContain('workspace')
+    expect(wrapper.text()).not.toContain('12345678')
+    const capacity = wrapper.get('[data-test="capacity"]')
+    expect(capacity.text()).toMatch(/2\s*\/\s*50/)
+    expect(wrapper.get('[data-test="status"]').text()).not.toContain('—')
+    await capacity.get('button').trigger('click')
+    expect(capacity.get('input').element.value).toBe('50')
+    wrapper.unmount()
+  })
+
   it('renders the upstream billing trust warning next to the declared-rate column', async () => {
     const wrapper = mountView()
     await flushPromises()
@@ -204,7 +230,9 @@ describe('admin AccountsView usage windows hint', () => {
       node.text() === 'admin.accounts.upstreamBilling.trustWarning'
     )).toBe(true)
     const columns = wrapper.getComponent(DataTableStub).props('columns') as Array<{ key: string; sortable: boolean }>
-    expect(columns.find(column => column.key === 'upstream_billing_rate')?.sortable).toBe(true)
+    const rateIndex = columns.findIndex(column => column.key === 'upstream_billing_rate')
+    expect(columns[rateIndex].sortable).toBe(true)
+    expect(columns[rateIndex + 1].key).toBe('groups')
   })
 
   it('shows account multipliers with enough precision to match declared rates', async () => {

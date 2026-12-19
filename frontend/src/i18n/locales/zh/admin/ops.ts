@@ -844,42 +844,6 @@ export default {
         downloadChart: '下载',
         downloadChartHint: '下载图表图片'
       },
-openaiDowngrade: {
-        description: '查看现有探针的近 24 小时统计；自动刷新间隔 60 秒。',
-        overview: '近 24 小时概览',
-        limits: '最多展示 200 个账号及最近 100 条事件。查看和刷新不会发起探针。',
-        disabled: '运维监控已关闭，暂无可查询的探针统计。',
-        title: 'OpenAI 降智探针',
-        summary: '近24小时探针 {probes} 次，成功 {success} 次',
-        degraded: '异常账号：{count}',
-        fullBuckets: '满载桶：{count}',
-        buckets: '出口桶',
-        accounts: '账号探针统计',
-        timeline: '事件时间线',
-        healthy: '在岗',
-        circuit: '熔断',
-        reprobe: '复探',
-        replace: '待换号',
-        account: '账号',
-        state: '状态',
-        successRate: '成功率',
-        reasoning: '平均 reasoning',
-        probes: '探针数',
-        loadFailed: '加载 OpenAI 降智探针数据失败',
-        states: {
-          onDuty: '在岗',
-          circuitOpen: '熔断',
-          reprobe: '换桶复探',
-          pendingReplace: '待换号'
-        },
-        events: {
-          circuitOpen: '触发熔断',
-          bucketReprobe: '开始换桶复探',
-          bucketRescue: '换桶救回',
-          replaceRequired: '标记待换号',
-          recovered: '恢复上岗'
-        }
-      },
 
     },
 

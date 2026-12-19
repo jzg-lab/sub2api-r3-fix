@@ -123,7 +123,7 @@ Ollama Cloud API Key 账号可先保存，不要求模型存在全局价格。�
 
 本次源码和验收进度见[版本清单](upstream-sync-state.md#2026-11-18-新基线验收与依赖修复)，
 与后文历史部署记录分开。恢复的保护包括：受限管理员创建/组编辑参与调用方事务，提交失败回滚、
-外层提交后才唤醒探针；代理切换在锁内重读并原子更新 revision/outbox；智能路由前端表单与
+创建账号不再唤醒探针；代理切换在锁内重读并原子更新 revision/outbox；智能路由前端表单与
 HTTP `group_ids` 全链路；插件绑定/灰度/暂停及刷新后的权限重检；更新源仍是本项目。
 用量及运维 TPS 均保留首字后口径，前端沿用本地视觉与模型广场实际供给规则。v0.2.20 冲突裁决后，
 账号短期本机冷却在其本地期限结束前不受空数据库快照清除；代理自动回退遇到人工停用的备用节点时停止并保留原绑定。
@@ -305,7 +305,7 @@ TCP 和计费续作结束后才关闭旧槽、解冻管理配置。API/页面展
 推送前复查追加修正 `ChannelMonitorRunner.runOne`：先登记 `inFlight` 释放，再判断待命门禁，
 防止首次检测在待命期跳过后永久占用运行标记。回归直接通过 `fire` 验证两轮待命/恢复，
 不发真实上游请求、不改变检测频率。
-内容审核与邮件的已接收队列任务、探针父任务返回后的有限后台子协程也纳入共同排空；
+内容审核与邮件的已接收队列任务也纳入共同排空；
 拒绝入队、配置跳过及任务退出均释放登记，不计入常驻 worker，不改审核、封禁或邮件规则。
 两个手动消费队列的旧测试同步释放任务登记，并发停止测试补齐消费者依赖，避免污染后续排空测试。
 私有锁拆为平台文件，保留 Unix 原保护；Windows 明确不支持交接，不阻断普通服务编译。
@@ -363,10 +363,8 @@ UTC 到期时间，明示没有核查实时现场，不改变正式预检或切�
 
 - OAuth 与下游窗口/租户身份隔离、重登录同账号校验、WS continuation 归属、备用池权限检查配套接入。
   Linux 和无代理直连保留，不依赖历史登录 IP、地理信息或出口时区。
-- Cookie Pin 源码更新至 0.3.20，宿主提供受账号/路由/灰度限制的 HTTP 通道与短期探针许可。
-  新批量准入保留手动终止保护；保留旧暂停同步及 HostService broker 兼容。流结束与持久结算配套，
-  已有用量不重放。判分按用户后续选择完整对齐老板：全文数字匹配，宿主正确低 token 先快速复检，
-  再次失败按两次证据处理；插件低 token 判失败，保留新版截断指纹中性例外。
+- 当时的 Cookie Pin 0.3.20 与宿主配合进行质量检测。2026-12-20 用户取消该功能，
+  当前实现见[账号列表](#前端主题渠道概览与账号列表)。保留原灰度、暂停、业务转发和结算保护。
 - Codex 模型清单 OAuth 直接向上游请求（包括条件请求），API Key 保留账号级缓存；
   两类账号保留权限、白名单与固定排序、500k context 和实时元数据，
   新增 simple mode 目录范围对齐、null service_tiers 规范化及规范化后 ETag。
@@ -377,8 +375,7 @@ UTC 到期时间，明示没有核查实时现场，不改变正式预检或切�
 
 新增回归主要在 `openai_codex_models_service_tiers_test.go`、`openai_oauth_relogin_test.go`、
 `plugin_host_http_test.go`、`plugin_probe_policy_test.go`、`plugin_bridge_settlement_test.go`、
-`openai_ws_turn_billing_test.go`、Cookie Pin transport 测试及环境审计前端测试。追加对齐回归包含 `openai_downgrade_answer_veto_test.go`、
-`openai_probe_grading_test.go`、`openai_probe_verdict_postgres_test.go`、OAuth 直接请求/ETag 与 API Key 缓存测试。
+`openai_ws_turn_billing_test.go`、Cookie Pin transport 测试及环境审计前端测试。追加对齐回归包含OAuth 直接请求/ETag 与 API Key 缓存测试。
 
 ## 官方 v0.2.17 本地适配
 
@@ -435,16 +432,16 @@ v0.2.17 新增迁移 261–264。提交与验证状态见[版本记录](upstream
 | 编号 | 当前行为 | 依据与边界 |
 | --- | --- | --- |
 | LOCAL-001 | 无代理 OpenAI OAuth 保留直连；显式代理无效时拒绝，不静默直连 | [授权、代理和导入](upstream-integration-policy.md#授权代理和导入)；保留身份绑定及令牌并发保护 |
-| LOCAL-002 | 救治期间保护分组，保留人工暂停、手动终止、原子毕业与旧轮次隔离 | [救治规则](upstream-integration-policy.md#救治)；普通设置不能重新启用停调账号 |
-| LOCAL-003 | 质量判分采用老板 e3cad515 全文匹配；宿主正确低 token 先复检，插件低 token 判失败 | [Cookie Pin](../deploy/codex-lb-cookie-pin/README.md)；中性结果不算恢复通过 |
+| LOCAL-002 | 保留旧版分组隔离和人工暂停 | [旧标记处理](upstream-integration-policy.md#救治)，普通编辑不得恢复调度 |
+| LOCAL-003 | 取消自动质量判分及探测 | 管理员手动质量测试独立保留 |
 | LOCAL-004 | Cookie Pin 按账号隔离，合并白名单 Cookie，隔离身份变化及迟到响应 | [Cookie Pin](../deploy/codex-lb-cookie-pin/README.md)；保留暂停及代理保护，不保证模型质量改善 |
-| LOCAL-005 | 健康列消费宿主健康信封及插件桥状态 | `backend/internal/service/openai_account_health.go`、`frontend/src/views/admin/AccountsView.vue`；前后端资源须配套 |
-| LOCAL-006 | Workspace 显示短 ID、颜色分组及完整 ID 提示 | `frontend/src/views/admin/AccountsView.vue`；颜色来自 ID 哈希，同色不保证同 Workspace，也不是健康等级 |
+| LOCAL-005 | 容量与状态分列，保留模型限流信息 | 取消独立健康列和轮询 |
+| LOCAL-006 | 移除 Workspace，上游声明倍率在分组前 | `frontend/src/views/admin/AccountsView.vue` |
 | LOCAL-007 | 并发数/优先级可编辑，默认 5/2，明确合法值真实保存 | [并发与优先级](upstream-integration-policy.md#账号并发数与优先级)；不重写已有值 |
 | LOCAL-008 | 插件配置页遵循 UI Bridge v1，显示具体保存错误，保留未展示参数 | `deploy/codex-lb-cookie-pin/ui/index.html`；保存配置不自动开启质量探针 |
-| LOCAL-009 | 救治前置条件失败返回具体原因 | `backend/internal/service/openai_rescue_lane.go`；未启用、未配置和不适用均返回可识别错误 |
-| LOCAL-010 | 独立救治区保留客户隔离与原组快照 | 新环境默认关闭；生产显式配置见 [部署状态](deployment-state.md)，不能用生产设置覆盖产品默认值 |
-| LOCAL-011 | 质量调度限制按所选分组判断，混合组采用最宽松规则 | 详见下节；不提供按请求隔离混合账号的保证 |
+| LOCAL-009 | 取消手动救治与专用重新启用接口 | 保留调度开关和重新登录 |
+| LOCAL-010 | 宿主和配套插件均不再自动探测 | 旧标记与审计记录保留 |
+| LOCAL-011 | 历史账号调度保护按原组判定 | [适用范围](#质量调度限制分组) |
 
 ## 模型广场
 
@@ -570,7 +567,7 @@ v0.2.23 的模型广场和网关使用官方目录门槛和渠道区间。有解
 
 回归入口：`frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts`。
 
-## 前端主题、渠道概览与探针独立页
+## 前端主题、渠道概览与账号列表
 
 2026-10-08 已实现并部署统一蓝色主题、浅深色网格背景及共享控件样式；保持各业务页面原有
 功能，用量表缓存率/TPS 徽标与口径不变。生产 V2 沿用原配置，来源与验证见
@@ -582,17 +579,19 @@ V2 渠道状态默认展示平台/分组卡片、所选区间指标及状态时�
 `monitor_view=cards` 显式进入概览，往返保留查询。V1 仍使用原页面和开关，详见
 [渠道监控](CHANNEL_MONITOR.md)。详细分析错误列表隐藏管理员配置为忽略的类别；管理员仍可在运维错误日志中查看原始记录。
 
-管理员 OpenAI 降智探针为账号管理下一行同级菜单，路径 `/admin/openai-downgrade`，Vue Router
-显式注册该管理员页并要求认证和管理员权限。
-复用原运维统计接口，展示 24 小时、最多 200 个账号及 100 条事件，60 秒自动刷新并支持手动
-刷新；沿用管理员认证和监控开关，不改变探针或救治业务。原运维页仅保留跳转入口。
+2026-12-20 本地变更取消 OpenAI 降智探针页、统计接口、OAuth 账号健康轮询、主动检测、
+重新启用和救治接口。后台不再创建探针或救治任务，导入不唤醒检测，模型偏差仍按业务用量记录。
+宿主对旧 Cookie Pin 配置强制关闭探测，仅发暂停策略，拒绝探测请求并保留单次业务绑定。
+配套 0.3.21 源码移除主动派发和探针面板，定时任务仅清理过期模板。旧插件界面由已安装包提供，
+需另行更新签名包才能同步界面。插件业务只读取调度、人工暂停与历史终止标志。
+保留普通请求的代理校验、限流、独立降额事件和原有历史保护。没有新增迁移或自动释放账号。
 
 实现入口：`frontend/tailwind.config.js`、`frontend/src/style.css`、
 `frontend/src/views/user/ChannelStatusOverview.vue`、
 `frontend/src/components/user/monitor/ChannelStatusCard.vue`、
-`frontend/src/views/admin/OpenAIDowngradeView.vue`。
+`frontend/src/views/admin/AccountsView.vue`。
 回归入口：`ChannelStatusView.mode.spec.ts`、`ChannelStatusOverview.spec.ts`、
-`monitorTimeline.spec.ts`、`OpsOpenAIDowngradeCard.spec.ts`、`feature-access.spec.ts`；
+`monitorTimeline.spec.ts`、`AccountsView.usageWindowsHint.spec.ts`、`feature-access.spec.ts`；
 内嵌资源与直达路由使用 `backend/internal/web/embed_test.go`（`embed` 标签）。
 
 ### 用户页面第二轮对齐
@@ -642,8 +641,8 @@ V2 模式下，密钥创建、编辑和切换分组的选择器复用用户端�
 
 ## 手动质量测试
 
-账号列表将 Workspace、容量和状态合并显示在“状态”列；“路由状态”列提供手动质量测试和
-OpenAI OAuth 主动检测入口，不依赖当前分组筛选或路由规则开关。手测复用管理员权限和账号的模型/代理/协议配置。
+账号列表移除 Workspace，容量（含点按编辑并发）与状态分列。上游声明倍率位于分组前。
+路由状态列保留手测，未开启规则时不显示空横杠。手测复用管理员权限和账号的模型/代理/协议配置。
 `ManualQualityTestModal.vue` 支持糖果与鹈鹕 SVG 模板、编辑/全局保存/恢复默认、指定模型测试、
 读取最近结果。模板保存在 settings，迁移 `265_account_manual_quality_tests.sql` 单独保存
 账号＋请求模型＋题型的最近结果；不把完整回答塞进账号 extra 或调度缓存。
@@ -658,7 +657,7 @@ HTML 内以 SVG 绘制鹈鹕骑自行车的 2D 动画题，包含不测试、不
 - 沿用文本协议请求构造，覆盖 Responses、Chat Completions、Anthropic、Gemini、Grok 和
   Antigravity，Bedrock 使用非流式响应；自适应账号单次选择 Chat Completions，不同时跑多协议。
   TypeSafe 的结构化分类接口及合成 UI 测试账号拒绝执行，图片/视频模型需改选文本模型。
-- 手测独立于连接测试的恢复、认证错误停用和冷却写入；不调用自动糖果探针的状态机。
+- 手测独立于连接测试的恢复、认证错误停用和冷却写入；不会触发自动停调。
   OAuth 仍使用现有凭据与插件传输保护，必要的凭据获取/刷新不是手测判分。
 - 同一账号＋模型＋题型用数据库 11 分钟租约去重，执行上限 10 分钟；过期在途结果显示 unknown，
   仅新的人工点击可再次执行，旧 run ID 不能覆盖新结果。断线后用独立短上下文保存已收集结果。
@@ -780,7 +779,7 @@ Redis 按密钥/端点/模型/显式会话/组记录失败 60 秒，只调整候
   超时最多一次切换；同账号重试不冒充 429 账号切换。WS 在安全首轮共享总预算，
   已建立会话、已输出内容及响应归属仍由既有边界限制。
 - 智能备用可用时，API Key 不参与内层最长 5 分钟的临时不可用等待；OAuth 继续按作者等待。
-  单套餐、固定响应归属与既有冷却/质量/救治准入保持。管理员内部账号池不自动改变客户套餐。
+  单套餐、固定响应归属与既有冷却与历史隔离保持。管理员内部账号池不自动改变客户套餐。
 - 显式 session headers、OpenAI `prompt_cache_key`（包括 WS envelope）或 Claude metadata
   session 按密钥/端点/模型保存成功套餐 1 小时，成功刷新。故障偏好仍按会话隔离、保留 60 秒。
   套餐内恢复成功不惩罚整个套餐；健康备用保持亲和，新会话按配置顺序进入原账号调度。
@@ -979,12 +978,7 @@ PostgreSQL 回归见 `repository/account_cache_filter_integration_test.go`。
 - 管理员单个/批量、OpenAI 专用及 CRS 存量刷新共用租约，覆盖上游交换至落库；新鲜 CRS
   凭据复用。按凭据/路由快照 CAS 隔离迟到结果，落库失败不发布缓存、不重复消耗旧 refresh token。
   保留无代理直连、显式无效代理拒绝、TOTP 与 Linux 授权工具；Wire 从本地 provider 重建。
-- 新探针模板等待完整业务 2xx 转发后才准入，旧模板/同代失败隔离迟到成功。完整传输、
-  Responses 语义成功、救治毕业仍是不同条件；人工暂停、终止、质量范围及毕业联合证据有效。
-- 插件在稳定 `state/<sha256(pluginKey)>` 目录同步记录退避与操作状态，每账号两个约 8 MiB
-  日志段轮转、不预分配。已派发而结果不明的探针保存为 `unknown`，跨重启阻挡后续探针；
-  按精确 operation ID 人工对账后只解除此栅栏，不重放、不变成成功、不清冷却或人工暂停。
-  普通业务不单因 `unknown` 被禁。具体管理命令与磁盘成本见[插件说明](../deploy/codex-lb-cookie-pin/README.md)。
+- 旧探针和救治功能已移除。插件仍保留业务凭据隔离、真实请求冷却与历史记录。
 - 宿主轻量健康检查异常时拒绝新插件请求，在途流最多两分钟恢复/排空。HTTP 智能路由仅对
   **明确在插件派发前拒绝**的内部错误尝试同套餐独立路径，再无候选才下一套餐；按实际插件绑定
   排除同依赖，不能按 OAuth 类型猜测。此类故障不记坏账号/坏套餐，模糊派发、已输出和取消均不重放。
@@ -993,7 +987,7 @@ PostgreSQL 回归见 `repository/account_cache_filter_integration_test.go`。
 - SSE 增加有限失败元数据；明确的前输出服务端错误可重试，未知裸错误仍按原安全边界处理。
   待定裸错误可由后续权威完成澄清，明确失败不被覆盖；HTTP 200 不等于成功。
 - WS HTTP 桥补齐有序消息、工具调用与可用加密推理历史，去重保留后续完整数据，
-  不扩大首轮之外的跨组迁移或响应归属范围。插件页面分别显示探测通过、业务派发及业务完整成功。
+  不扩大首轮之外的跨组迁移或响应归属范围。插件页面显示业务派发及业务完整成功。
 
 回归入口：`openai_stored_refresh_test.go`（service/admin）、`openai_stream_failure_observation_test.go`、
 `openai_ws_replay_output_test.go`、`plugin_health_runtime_integration_test.go`、`plugin_evidence_test.go`、
@@ -1001,7 +995,7 @@ PostgreSQL 回归见 `repository/account_cache_filter_integration_test.go`。
 
 ## 质量调度限制分组
 
-入口：后台 → 插件管理 → Codex LB Cookie Pin → 配置 → 质量调度限制。
+入口：后台 → 插件管理 → Codex LB Cookie Pin → 配置 → 旧版账号调度保护。此范围只处理仍有历史标记的账号。
 选择器由宿主渲染，使用现有 OpenAI 运维设置接口，不扩展插件 iframe 权限。
 
 存储字段为 `openai_operations.quality_protected_group_ids`：
@@ -1015,9 +1009,7 @@ PostgreSQL 回归见 `repository/account_cache_filter_integration_test.go`。
 - 救治账号按严格校验的原组快照判断，不能把救治组当作普通组。
 - 范围外救治账号明确手动开启时，在同一事务内恢复原组、终止救治并开启调度；
   保留终止标记及失败证据，不计质量恢复。原组损坏、目标组被删或显式代理无效时回滚。
-- 范围外账号不因纯质量结果停调或自动入区；认证首振暂停、认证错误、限流、人工暂停
-  和正常恢复继续适用。
-- 保存分组选择不批量开启或释放账号。已在救治区的账号需要明确点击开启。
+- 保存分组选择不批量开启或释放账号。普通业务的认证、限流和人工暂停保护保留。
 - 混合账号整体开启后，所选组也可能使用它；没有“所选组只用质量合格账号”的保证。
 
 实现入口：
@@ -1025,8 +1017,7 @@ PostgreSQL 回归见 `repository/account_cache_filter_integration_test.go`。
 - `frontend/src/components/plugins/OpenAIQualityScope.vue`
 - `backend/internal/repository/openai_quality_scope.go`（共享判定）
 - `backend/internal/repository/openai_rescue_termination.go`（手动开启）
-- `backend/internal/repository/openai_downgrade_commit.go`（检测提交）
-- `backend/internal/repository/openai_oauth_proxy_binding.go`（入区资格）
+- `backend/internal/repository/openai_oauth_proxy_binding.go`（调度校验）
 
 对应回归位于 `backend/internal/repository/openai_quality_scope_test.go`；
 运行方法及通用检查见 [开发指南](../DEV_GUIDE.md)。
@@ -1034,10 +1025,9 @@ PostgreSQL 回归见 `repository/account_cache_filter_integration_test.go`。
 ## r17bj 适配与 Linux TOTP
 
 本轮使用老板 `a84149c1fcb22b9ce120c84240164185a455fbd3` 的严格冷却/到期恢复，
-取消旧每日提前复查和 8 天排期上限；人工暂停、救治终止、质量范围及联合毕业证据继续保留。
+取消旧每日提前复查和 8 天排期上限；人工暂停与历史隔离继续保留。
 账号并发仍默认 5、优先级默认 2，优先级 0 有效；省略并发的后台写入不覆盖显式更新。
-插件采用老板 Cookie 续期、过期模板处理和配置加载保护；判分已按用户后续要求对齐 e3cad515，
-不再保留本地最终答案解析及低 token 中性规则。
+插件保留 Cookie 续期、过期模板处理和配置加载保护。旧版质量判分已移除。
 
 账号绑定的重新授权使用凭据身份版本；普通健康状态变化不使其失效，身份/代理变化会拒绝旧结果。
 手动 OAuth 和令牌导入继续支持无代理；不要求历史 IP、固定出口或浏览器启动证明。
@@ -1051,7 +1041,7 @@ TOTP 密钥通过管理员 `GET/PUT /api/v1/admin/openai/accounts/:id/totp` 管�
 回归入口：`account_totp_service_test.go`、`account_totp_integration_test.go`、
 `openai_reauthorization_local_test.go`、`openai_auth_browser_automation_test.go`、
 `audit_log_oauth_test.go`、`useAutomaticReauth.spec.ts` 和 `deploy/auth-browser/tests`。
-Wire 的探针/救治/浏览器依赖已回归正式 provider，重新生成不会丢失启动/停止连接。
+Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救治任务。
 
 ## 每日签到（本地实现）
 

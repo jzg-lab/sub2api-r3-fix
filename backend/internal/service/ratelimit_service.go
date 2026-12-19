@@ -1424,9 +1424,10 @@ func (s *RateLimitService) apply429FallbackRateLimit(ctx context.Context, accoun
 
 func (s *RateLimitService) persist429RateLimit(ctx context.Context, account *Account, resetAt time.Time) error {
 	if account.Platform == PlatformOpenAI {
-		// Business requests and qualification probes share one not-before bound.
-		// The production repository extends it atomically across instances.
-		if store, ok := s.accountRepo.(OpenAIDowngradeRateLimitStore); ok {
+		// Concurrent business requests may extend the deadline, never shorten it.
+		if store, ok := s.accountRepo.(interface {
+			SetRateLimitedIfLater(context.Context, int64, time.Time) error
+		}); ok {
 			return store.SetRateLimitedIfLater(ctx, account.ID, resetAt)
 		}
 	}

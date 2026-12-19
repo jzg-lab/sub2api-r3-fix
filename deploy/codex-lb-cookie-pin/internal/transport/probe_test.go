@@ -504,26 +504,13 @@ func TestStatusJSONMissingAndExpiredSign(t *testing.T) {
 	}
 }
 
-// TestNewStartsProbeLoop（v0.3.1 回归）：官方宿主的 TransportPlugin 方法集
-// 没有 InitHostServices（只有 GetInfo/Health/ValidateConfig/ApplyConfig/
-// TestConfig/Forward），0.3.0 把探针回路挂在该 RPC 里，生产上从未启动——
-// 模板照常入账但 states 恒空、探针区恒 accounts:[]/probes:0，救治链连过
-// 证据断供。回路必须构造即启动，本测试锁死该行为。
-func TestNewStartsProbeLoop(t *testing.T) {
-	s := New(cookiestore.New())
-	s.probeMu.Lock()
-	started := s.probeStop != nil
-	s.probeMu.Unlock()
-	if !started {
-		t.Fatal("probe loop must start at construction: official host never calls InitHostServices")
-	}
-	// 幂等兜底：InitHostServices 到来时不得重复起协程。
-	s.InitHostServices(context.Background(), &pluginv1.InitHostServicesRequest{})
-	s.probeMu.Lock()
-	stillOne := s.probeStop != nil
-	s.probeMu.Unlock()
-	if !stillOne {
-		t.Fatal("InitHostServices must not stop the construction-started probe loop")
+func TestLegacyConfigCannotStartProbing(t *testing.T) {
+	srv := New(cookiestore.New())
+	defer srv.cleanupStop()
+	srv.InitHostServices(context.Background(), &pluginv1.InitHostServicesRequest{})
+	applyTestConfig(t, srv, probeTestConfig())
+	if srv.Store.Config().QualityProbeEnabled {
+		t.Fatal("legacy configuration enabled background probes")
 	}
 }
 

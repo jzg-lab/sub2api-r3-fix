@@ -176,19 +176,6 @@ func openAICodexTelemetryEnabled() bool {
 	}
 }
 
-// openAIProbeTelemetryEnabled 探针 turn 专用遥测闸，默认关闭，需双开关显式开启
-// （全局 OPENAI_CODEX_TELEMETRY_ENABLED 开 + OPENAI_PROBE_TELEMETRY=1）。
-// 2026-09-18 生产实证：探针遥测经主请求同款 HTTPUpstream 发送，analytics 事件
-// （chatgpt.com，服务端 400）与随后的探针请求复用同一条 h2 连接，服务端按连接
-// 降级对待探针（200 全长流但缺 response.completed usage，生产 0/N，遥测关闭后
-// 恢复）；同 body/同代理/同 TLS 传输的进程外复现全部通过，仅"同连接先 400 再
-// 探针"这一生产行为失败。真实客户端网络故障时同样会丢遥测，缺遥测不构成异常
-// 特征（见 send 的出口硬闸注释），探针默认不发。
-func openAIProbeTelemetryEnabled() bool {
-	return openAICodexTelemetryEnabled() &&
-		strings.EqualFold(strings.TrimSpace(os.Getenv("OPENAI_PROBE_TELEMETRY")), "1")
-}
-
 // beginOpenAICodexTelemetry 为符合条件的透传请求创建遥测观测并发送初始化数据。
 // upstreamHeaders 必须是 buildUpstreamRequestOpenAIPassthrough 收口后的终态头，
 // 遥测身份与推理请求因此逐字节一致。不符合条件时返回 nil（所有方法 nil 安全）。
@@ -556,4 +543,28 @@ func openAICodexMaxFloat64(a, b float64) float64 {
 		return a
 	}
 	return b
+}
+
+type openAITelemetryRoute struct {
+	accountRepo AccountRepository
+	proxyRepo   ProxyRepository
+}
+
+func (r openAITelemetryRoute) resolveTelemetryProxyURL(ctx context.Context, queued *Account) (string, error) {
+	if queued == nil || r.accountRepo == nil || ctx.Err() != nil {
+		return "", errOpenAIOAuthProxyUnavailable
+	}
+	current, err := r.accountRepo.GetByID(ctx, queued.ID)
+	if err != nil || current == nil || current.ID != queued.ID ||
+		current.Status != StatusActive || !sameOpenAIProxyID(current.ProxyID, queued.ProxyID) {
+		return "", errOpenAIOAuthProxyUnavailable
+	}
+	route, err := resolveOpenAIOAuthProxyURL(ctx, r.proxyRepo, current.ProxyID)
+	if err != nil {
+		return "", err
+	}
+	if queued.ProxyID != nil && queued.Proxy != nil && queued.Proxy.URL() != route {
+		return "", errOpenAIOAuthProxyInvalid
+	}
+	return route, nil
 }

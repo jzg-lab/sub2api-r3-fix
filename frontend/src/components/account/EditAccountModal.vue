@@ -3568,7 +3568,7 @@
         />
       </fieldset>
       <p v-if="!authStore.isSimpleMode && account?.extra?.openai_rescue_lane != null" class="mt-2 text-sm text-gray-500">
-        {{ t('admin.accounts.health.rescueGroupsLocked') }}
+        {{ t('admin.accounts.legacyGroupLock') }}
       </p>
 
     </form>

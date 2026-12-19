@@ -6,7 +6,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
-var ErrOpenAIRescueGroupLocked = infraerrors.Conflict("OPENAI_RESCUE_GROUP_LOCKED", "account groups cannot be changed during rescue; finish or terminate rescue first")
+var ErrOpenAIRescueGroupLocked = infraerrors.Conflict("OPENAI_RESCUE_GROUP_LOCKED", "account groups are locked by a legacy rescue marker")
 
 // AccountGroupEditRepository checks rescue ownership and commits the whole edit
 // with its group bindings, so a concurrent rescue cannot cause a partial save.

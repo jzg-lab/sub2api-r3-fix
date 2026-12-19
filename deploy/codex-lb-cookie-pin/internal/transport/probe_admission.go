@@ -61,7 +61,6 @@ func (s *Server) applyHostProbePolicy(ctx context.Context, now time.Time) {
 			s.extendProbeCooldownLocked(id, time.UnixMilli(entry.NotBefore))
 		}
 	}
-	s.wakeProbeLoop()
 }
 
 // Caller holds probeMu. A policy mismatch never falls back to today's route or
@@ -100,7 +99,6 @@ func (s *Server) releaseProbeBudget(id int64) {
 	s.probeMu.Lock()
 	delete(s.probeBudget, id)
 	s.probeMu.Unlock()
-	s.wakeProbeLoop()
 }
 
 func (s *Server) finishBusinessBucket(bucket string) {
@@ -110,5 +108,4 @@ func (s *Server) finishBusinessBucket(bucket string) {
 		delete(s.businessByBucket, bucket)
 	}
 	s.probeMu.Unlock()
-	s.wakeProbeLoop()
 }

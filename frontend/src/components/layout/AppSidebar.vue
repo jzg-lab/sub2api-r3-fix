@@ -715,7 +715,6 @@ const adminNavItems = computed((): NavItem[] => {
       ],
     },
     { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
-    { path: '/admin/openai-downgrade', label: t('admin.ops.openaiDowngrade.title'), icon: SignalIcon, featureFlag: flagOpsMonitoring },
     { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement },
     { path: '/admin/announcements', label: t('nav.announcements'), icon: BellIcon },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },

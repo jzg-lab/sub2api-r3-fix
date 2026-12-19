@@ -250,7 +250,7 @@ func TestPluginStatusRPCFailurePreservesPreviousHealthyAnchor(t *testing.T) {
 func enabledBridgeInstallation() *PluginInstallation {
 	return &PluginInstallation{
 		ID: 7, Name: "lb-cookie-pin", Version: "0.3.0",
-		State:    PluginStateEnabled,
+		State: PluginStateEnabled,
 		Bindings: []PluginBinding{{
 			ID: 1, PluginID: 7, Capability: PluginCapabilityOpenAIOAuthOutbound,
 			Platform: PlatformOpenAI, AccountType: AccountTypeOAuth,
@@ -308,87 +308,5 @@ func TestPluginManagerBridgeStatusMapsEnabledPlugin(t *testing.T) {
 	}
 	if got.StatusJSON != `{"adaptive_scheduling":true}` {
 		t.Fatalf("StatusJSON=%q, want passthrough", got.StatusJSON)
-	}
-}
-
-// ---------- 健康快照信封（ListOpenAIAccountHealth + plugin_bridge） ----------
-
-// healthListerStore 只覆盖批量快照聚合：嵌入探针 Store 接口（nil 内嵌）。
-type healthListerStore struct {
-	OpenAIDowngradeProbeStore
-	snapshots []OpenAIProbeHealthSnapshot
-}
-
-func (s *healthListerStore) ListOpenAIProbeHealthSnapshots(
-	ctx context.Context, accountIDs []int64,
-) ([]OpenAIProbeHealthSnapshot, error) {
-	return s.snapshots, nil
-}
-
-func TestListOpenAIAccountHealthCarriesPluginBridge(t *testing.T) {
-	runner := NewOpenAIDowngradeProbeRunner(&healthListerStore{
-		snapshots: []OpenAIProbeHealthSnapshot{{
-			AccountID: 42, State: OpenAIDowngradeStateOnDuty, ProbeMode: "normal",
-			Schedulable: true,
-		}},
-	}, nil, nil, nil, nil, nil)
-	runner.SetPluginBridgeSource(func(ctx context.Context) *PluginBridgeStatus {
-		return &PluginBridgeStatus{PluginID: 7, Name: "lb-cookie-pin", Offline: true}
-	})
-
-	result, err := runner.ListOpenAIAccountHealth(context.Background(), []int64{42})
-	if err != nil {
-		t.Fatalf("ListOpenAIAccountHealth: %v", err)
-	}
-	if len(result.Accounts) != 1 || result.Accounts[0].AccountID != 42 {
-		t.Fatalf("accounts = %+v, want one account 42", result.Accounts)
-	}
-	if result.PluginBridge == nil || !result.PluginBridge.Offline {
-		t.Fatalf("plugin_bridge = %+v, want offline bridge block", result.PluginBridge)
-	}
-}
-
-func TestListOpenAIAccountHealthWithoutBridgeSource(t *testing.T) {
-	// 桥源未注入（旧装配/测试桩）：信封不带 plugin_bridge，账号列表照常。
-	runner := NewOpenAIDowngradeProbeRunner(&healthListerStore{
-		snapshots: []OpenAIProbeHealthSnapshot{{
-			AccountID: 42, State: OpenAIDowngradeStateOnDuty, ProbeMode: "normal",
-			Schedulable: true,
-		}},
-	}, nil, nil, nil, nil, nil)
-
-	result, err := runner.ListOpenAIAccountHealth(context.Background(), []int64{42})
-	if err != nil {
-		t.Fatalf("ListOpenAIAccountHealth: %v", err)
-	}
-	if len(result.Accounts) != 1 {
-		t.Fatalf("accounts = %+v, want one account", result.Accounts)
-	}
-	if result.PluginBridge != nil {
-		t.Fatalf("plugin_bridge = %+v, want nil without injected source", result.PluginBridge)
-	}
-}
-
-func TestListOpenAIAccountHealthBridgeFailureDoesNotBreakList(t *testing.T) {
-	// 桥源返回 nil（PluginManager 桥读失败的吞错语义）：账号列表不受影响。
-	runner := NewOpenAIDowngradeProbeRunner(&healthListerStore{
-		snapshots: []OpenAIProbeHealthSnapshot{{
-			AccountID: 42, State: OpenAIDowngradeStateOnDuty, ProbeMode: "normal",
-			Schedulable: true,
-		}},
-	}, nil, nil, nil, nil, nil)
-	runner.SetPluginBridgeSource(func(ctx context.Context) *PluginBridgeStatus {
-		return nil
-	})
-
-	result, err := runner.ListOpenAIAccountHealth(context.Background(), []int64{42})
-	if err != nil {
-		t.Fatalf("ListOpenAIAccountHealth: %v", err)
-	}
-	if len(result.Accounts) != 1 {
-		t.Fatalf("accounts = %+v, want one account despite bridge failure", result.Accounts)
-	}
-	if result.PluginBridge != nil {
-		t.Fatalf("plugin_bridge = %+v, want nil on bridge failure", result.PluginBridge)
 	}
 }

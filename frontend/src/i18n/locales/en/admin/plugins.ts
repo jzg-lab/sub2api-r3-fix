@@ -46,7 +46,7 @@ export default {
     bridgeRejected: 'Plugin UI message validation failed',
     onlyOpenAI: 'Supports OpenAI OAuth outbound transport and Claude/OpenAI HTTP data capture',
     noAccountCoupling: 'The two plugin types run independently. Select capture groups and client-requested models in the plugin settings without changing account records.',
-qualityScope: 'Quality scheduling restrictions',
+qualityScope: 'Legacy account scheduling protection',
 qualityScopeAll: 'All groups (existing rules)',
 qualityScopeSelected: 'Selected groups only',
 

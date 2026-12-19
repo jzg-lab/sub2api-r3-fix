@@ -68,5 +68,5 @@ func TestAccountServiceCreateOpenAIOAuthIsImmediatelySchedulable(t *testing.T) {
 	require.Same(t, repo.created, account)
 	require.True(t, account.Schedulable)
 	require.Equal(t, 17, account.Priority)
-	require.NotContains(t, account.Extra, openAIDowngradeQualificationExtraKey)
+	require.NotContains(t, account.Extra, OpenAIDowngradeQualificationExtraKey)
 }

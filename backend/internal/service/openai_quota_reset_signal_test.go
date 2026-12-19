@@ -117,9 +117,6 @@ func TestQuotaResetSignal_ExplicitResetNotRoundedToCycle(t *testing.T) {
 			account := &Account{ID: 1043, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
 			svc.handle429(context.Background(), account, headers, body)
 			require.Equal(t, reset, repo.rateLimitedUntil.Unix(), "non-exhausted headers cannot override the explicit body")
-			probeReset := probeOpenAI429ResetTime(headers, body)
-			require.NotNil(t, probeReset)
-			require.Equal(t, reset, probeReset.Unix(), "probe consumer must use the same evidence")
 		})
 	}
 }

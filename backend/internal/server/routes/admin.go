@@ -209,7 +209,6 @@ func registerOpsRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		ops.GET("/user-concurrency", h.Admin.Ops.GetUserConcurrencyStats)
 		ops.GET("/account-availability", h.Admin.Ops.GetAccountAvailability)
 		ops.GET("/realtime-traffic", h.Admin.Ops.GetRealtimeTrafficSummary)
-		ops.GET("/openai/downgrade-probe", h.Admin.Ops.GetOpenAIDowngradeDashboard)
 
 		// Alerts (rules + events)
 		ops.GET("/alert-rules", h.Admin.Ops.ListAlertRules)
@@ -494,16 +493,6 @@ func registerOpenAIOAuthRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		openai.GET("/accounts/:id/quota", h.Admin.OpenAIOAuth.QueryQuota)
 		openai.POST("/accounts/:id/quota/refresh", h.Admin.OpenAIOAuth.RefreshQuota)
 		openai.POST("/accounts/:id/reset-quota", h.Admin.OpenAIOAuth.ResetQuota)
-		// 相位A（2026-09-21）：账号健康标签 + 主动检测。
-		openai.GET("/accounts/health", h.Admin.OpenAIProbeHealth.ListAccountHealth)
-		openai.GET("/accounts/:id/health", h.Admin.OpenAIProbeHealth.GetAccountHealth)
-		openai.POST("/accounts/:id/probe-now", h.Admin.OpenAIProbeHealth.TriggerProbeNow)
-		// 判死即终态（r17x 选项A 2026-09-21）：手动启用=唯一救援入口
-		//（打票线已于 2026-10-02 整体删除，救治区为唯一自动救援线）。
-		openai.POST("/accounts/:id/reenable", h.Admin.OpenAIProbeHealth.ReenableAccount)
-		// 救治区手动入口（task 3.7）：判死号 → 插件实验台自动救号。
-		openai.POST("/accounts/:id/rescue", h.Admin.OpenAIProbeHealth.RescueAccount)
-		openai.POST("/accounts/:id/rescue/terminate", h.Admin.OpenAIProbeHealth.TerminateRescueAccount)
 		openai.POST("/accounts/:id/referrals/refresh", h.Admin.OpenAIOAuth.RefreshReferrals)
 		openai.POST("/accounts/:id/referrals/invite", h.Admin.OpenAIOAuth.SendReferralInvite)
 	}

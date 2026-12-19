@@ -190,7 +190,6 @@ func TestRescuePluginRuntimeReauthorizationIsolation(t *testing.T) {
 	fingerprint := &tlsfingerprint.Profile{CipherSuites: []uint16{0x1301}}
 	boundHost := &pluginHostHTTP{
 		brokerID: runtime.broker.NextId(), business: make(map[string]*pluginHTTPGrant),
-		probes: make(map[int64]*pluginHTTPGrant), probeRunning: make(map[int64]bool),
 		resolve: func(*Account) *tlsfingerprint.Profile { return fingerprint },
 		runtime: runtime,
 		upstream: hostHTTPUpstreamFixture{call: func(req *http.Request, route string, id int64, concurrency int, profile *tlsfingerprint.Profile) (*http.Response, error) {
