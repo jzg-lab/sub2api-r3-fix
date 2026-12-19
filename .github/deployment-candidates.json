@@ -461,5 +461,19 @@
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50533525378",
     "reason": "固定标签和完整 CI 通过后，仅在独立目录使用逐文件核验本次 Cookie Pin 源码摘要的专项工具。复用原运行层与原签名 Cookie Pin 0.3.20、Data Save 0.5.17，不更新插件包或数据库。隔离验证插件、分组规则、故障保护与新旧版本交接，核验新备份、账本、入口、路由参数后再切换。",
     "rollback_plan": "保留 r17.33 镜像、两套原签名包和配置。旧版可读现有数据库，但回退会恢复旧版首字判断并可能重启探测和救治。回退前核对旧探针配置、暂停标志和在途任务，确认可接受后按受控交接回退，保留所有历史数据。"
+  },
+  {
+    "id": "r17-36",
+    "source": "7b48759af079f7888a22b16b88b011a9d0df8f5e",
+    "previous_source": "30214e08c8f2970de9ec6e2e86c0b6a1e22be2a6",
+    "version": "v0.2.30+r17.36",
+    "channel": "ordinary",
+    "summary": "账号列表状态列改为左对齐竖排。主状态下方每行显示一个限流模型及倒计时，长模型名悬停查看。",
+    "review": "核对生产蓝槽 r17.35、373 条迁移账本、原签名插件和服务状态。从生产到目标仅有 Vue 展示、测试、内嵌资源、文档及发布元数据差异。无数据写入、迁移、配置、依赖、插件、协议或运行层变更。回退至 r17.35 恢复旧排版。前端 33 项相关测试、ESLint、类型和构建、Go embed 测试通过。暗色模拟验证单个模型、五个模型及长名称的排版。",
+    "reviewed_by": "Codex 按用户授权核对生产到目标的差异、迁移和回退。",
+    "input_source": "5693a90815fe5cb5c007909bb1bf79106e9061b4",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50538093653"
   }
 ]
