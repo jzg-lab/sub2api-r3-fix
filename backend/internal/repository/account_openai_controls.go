@@ -8,8 +8,8 @@ import (
 )
 
 // Missing accounts remain paused. Historical probe results play no role in this decision.
-func (r *accountRepository) PausedPluginAccounts(ctx context.Context, ids []int64) (map[int64]bool, error) {
-	paused := make(map[int64]bool, len(ids))
+func (r *accountRepository) PausedPluginAccounts(ctx context.Context, ids []int64) (paused map[int64]bool, err error) {
+	paused = make(map[int64]bool, len(ids))
 	if len(ids) == 0 {
 		return paused, nil
 	}
@@ -27,7 +27,11 @@ func (r *accountRepository) PausedPluginAccounts(ctx context.Context, ids []int6
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() {
+		if closeErr := rows.Close(); err == nil && closeErr != nil {
+			paused, err = nil, closeErr
+		}
+	}()
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
