@@ -127,14 +127,15 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 	createdAt := time.Date(2025, 1, 2, 12, 0, 0, 0, time.UTC)
 	serviceTier := "priority"
 	log := &service.UsageLog{
-		UserID:         1,
-		APIKeyID:       2,
-		AccountID:      3,
-		RequestID:      "req-service-tier",
-		Model:          "gpt-5.4",
-		RequestedModel: "gpt-5.4",
-		ServiceTier:    &serviceTier,
-		CreatedAt:      createdAt,
+		UserID:            1,
+		APIKeyID:          2,
+		AccountID:         3,
+		RequestID:         "req-service-tier",
+		Model:             "gpt-5.4",
+		RequestedModel:    "gpt-5.4",
+		ServiceTier:       &serviceTier,
+		ForceCacheBilling: true,
+		CreatedAt:         createdAt,
 	}
 
 	mock.ExpectQuery("INSERT INTO usage_logs").
@@ -197,6 +198,7 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			sqlmock.AnyArg(), // billing_tier
 			sqlmock.AnyArg(), // billing_mode
 			sqlmock.AnyArg(), // account_stats_cost
+			log.ForceCacheBilling,
 			sqlmock.AnyArg(), // upstream_request_id
 			sqlmock.AnyArg(), // session_id
 			log.NativeCompactionV2,

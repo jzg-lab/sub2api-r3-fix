@@ -1518,6 +1518,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		ImageSizeSource:          optionalTrimmedStringPtr(result.ImageSizeSource),
 		ImageSizeBreakdown:       result.ImageSizeBreakdown,
 		CacheTTLOverridden:       cacheTTLOverridden,
+		ForceCacheBilling:        input.ForceCacheBilling,
 		ChannelID:                optionalInt64Ptr(input.ChannelID),
 		ModelMappingChain:        optionalTrimmedStringPtr(input.ModelMappingChain),
 		UserAgent:                optionalTrimmedStringPtr(input.UserAgent),

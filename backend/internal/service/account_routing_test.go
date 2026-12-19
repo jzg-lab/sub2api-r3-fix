@@ -40,7 +40,7 @@ func TestAccountRoutingRuleGatesAndIsolation(t *testing.T) {
 	id := int64(20)
 	rule := settings.accountRoutingRule(ctx, &id)
 	require.True(t, rule.Enabled)
-	require.False(t, rule.TrialEnabled)
+	require.True(t, rule.TrialEnabled)
 	require.Equal(t, "qualified", rule.evaluate(cache.stats[3]).State)
 	for _, name := range []string{"success", "ttft", "cache"} {
 		stats := cache.stats[3]
@@ -64,7 +64,7 @@ func TestAccountRoutingRuleGatesAndIsolation(t *testing.T) {
 	rule.TrialEnabled = true
 	rule.MinAttempts = 0
 	require.Error(t, settings.SetAccountRoutingRule(ctx, other, rule))
-	require.False(t, settings.accountRoutingRule(ctx, &other).TrialEnabled)
+	require.True(t, settings.accountRoutingRule(ctx, &other).TrialEnabled)
 
 	accounts[1].RateMultiplier = accounts[2].RateMultiplier
 	until := time.Now().Add(time.Minute)
@@ -77,6 +77,57 @@ func TestAccountRoutingRuleGatesAndIsolation(t *testing.T) {
 	require.Equal(t, "limited", preview[4].UnavailableReason)
 	require.Equal(t, "backup", preview[1].State)
 	require.Equal(t, "observing", preview[5].State)
+}
+
+func TestAccountRoutingTrialAppliesImmediateGatesBeforeCacheSampleMinimum(t *testing.T) {
+	settings, accounts, cache := routingFixture(t, PlatformOpenAI)
+	rule, err := settings.GetAccountRoutingRule(context.Background(), 20)
+	require.NoError(t, err)
+	rule.TrialEnabled = true
+	pool, _ := routingPool(accounts)
+
+	underSampled := AccountRecentStats{
+		Successes: 9, TTFTSumMs: 9000, TTFTCount: 9,
+		InputTokens: 1000, CacheReadTokens: 0,
+	}
+	status := rule.evaluate(underSampled)
+	require.Equal(t, "observing", status.State)
+	require.Empty(t, status.Reasons, "cache quality is deferred until the sample minimum")
+	require.True(t, rule.trialQualityPasses(underSampled))
+	cache.stats[5] = underSampled
+	require.Contains(t, rule.order(pool, cache.stats, true), int64(5), "a cheaper line with passing live gates should receive trial traffic")
+
+	failedSuccess := underSampled
+	failedSuccess.Successes, failedSuccess.Failures = 8, 1
+	status = rule.evaluate(failedSuccess)
+	require.Equal(t, "backup", status.State)
+	require.Equal(t, []string{"success"}, status.Reasons)
+	require.False(t, rule.trialQualityPasses(failedSuccess))
+	cache.stats[5] = failedSuccess
+	require.NotContains(t, rule.order(pool, cache.stats, true), int64(5), "a failed live gate must stop trial traffic before the minimum")
+
+	failedTTFT := underSampled
+	failedTTFT.TTFTSumMs = 54000
+	status = rule.evaluate(failedTTFT)
+	require.Equal(t, "backup", status.State)
+	require.Equal(t, []string{"ttft"}, status.Reasons)
+	require.False(t, rule.trialQualityPasses(failedTTFT))
+	cache.stats[5] = failedTTFT
+	require.NotContains(t, rule.order(pool, cache.stats, true), int64(5), "a slow first token must stop trial traffic before the minimum")
+
+	cacheBelowMinimum := AccountRecentStats{
+		Successes: 10, TTFTSumMs: 10000, TTFTCount: 10,
+		InputTokens: 1000, CacheReadTokens: 0,
+	}
+	status = rule.evaluate(cacheBelowMinimum)
+	require.Equal(t, "backup", status.State)
+	require.Equal(t, []string{"cache"}, status.Reasons)
+	cache.stats[5] = cacheBelowMinimum
+	require.NotContains(t, rule.order(pool, cache.stats, true), int64(5), "cache is evaluated once the minimum is reached")
+
+	noObservations := AccountRecentStats{}
+	require.Equal(t, "observing", rule.evaluate(noObservations).State)
+	require.True(t, rule.trialQualityPasses(noObservations), "one small initial sample is needed to establish live metrics")
 }
 
 func TestAccountRoutingPreferenceAndFallback(t *testing.T) {
@@ -106,6 +157,10 @@ func TestAccountRoutingOpenAISelection(t *testing.T) {
 			t.Run(fmt.Sprintf("advanced=%s/batch=%v", advanced, batch), func(t *testing.T) {
 				defer resetOpenAIAdvancedSchedulerSettingCacheForTest()
 				settings, accounts, cache := routingFixture(t, PlatformOpenAI)
+				rule, err := settings.GetAccountRoutingRule(context.Background(), 20)
+				require.NoError(t, err)
+				rule.TrialEnabled = false
+				require.NoError(t, settings.SetAccountRoutingRule(context.Background(), 20, rule))
 				cfg := &config.Config{RunMode: config.RunModeStandard}
 				cfg.Gateway.Scheduling.LoadBatchEnabled = batch
 				cfg.Gateway.OpenAIWS.LBTopK = 1
@@ -130,7 +185,7 @@ func TestAccountRoutingOpenAISelection(t *testing.T) {
 				slots.acquireResults[3] = false
 				require.EqualValues(t, 2, choose(nil))
 				delete(slots.acquireResults, 3)
-				rule, err := settings.GetAccountRoutingRule(ctx, id)
+				rule, err = settings.GetAccountRoutingRule(ctx, id)
 				require.NoError(t, err)
 				rule.TrialEnabled = true
 				rule.TrialPct = 100
@@ -154,6 +209,10 @@ func TestAccountRoutingGateway(t *testing.T) {
 		t.Run(fmt.Sprint(batch), func(t *testing.T) {
 			settings, accounts, cache := routingFixture(t, PlatformAnthropic)
 			groupID := int64(20)
+			rule, err := settings.GetAccountRoutingRule(context.Background(), groupID)
+			require.NoError(t, err)
+			rule.TrialEnabled = false
+			require.NoError(t, settings.SetAccountRoutingRule(context.Background(), groupID, rule))
 			repo := &mockAccountRepoForPlatform{accounts: accounts, accountsByID: map[int64]*Account{}}
 			for i := range accounts {
 				repo.accountsByID[accounts[i].ID] = &accounts[i]
@@ -185,6 +244,10 @@ func TestAccountRoutingPreservesSubscriptionPool(t *testing.T) {
 	defer resetOpenAIAdvancedSchedulerSettingCacheForTest()
 	settings, accounts, cache := routingFixture(t, PlatformOpenAI)
 	id := int64(20)
+	rule, err := settings.GetAccountRoutingRule(context.Background(), id)
+	require.NoError(t, err)
+	rule.TrialEnabled = false
+	require.NoError(t, settings.SetAccountRoutingRule(context.Background(), id, rule))
 	accounts = append(accounts, Account{
 		ID: 6, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Priority: 30,
 		Status: StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{id},

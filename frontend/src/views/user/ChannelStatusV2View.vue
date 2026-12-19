@@ -227,7 +227,8 @@
         <MetricCell
           :label="t('channelMonitorV2.metrics.cacheRate')"
           :value="formatPercent(snapshot.metrics.cache_rate)"
-          :detail="t('channelMonitorV2.metrics.cacheDetail')"
+          :detail="snapshot.metrics.cache_filtered ? t('channelMonitorV2.metrics.cacheFilteredDetail') : t('channelMonitorV2.metrics.cacheDetail')"
+          :title="isAdmin && snapshot.metrics.raw_cache_rate != null ? t('channelMonitorV2.metrics.cacheRateRawValue', { value: formatPercent(snapshot.metrics.raw_cache_rate) }) : undefined"
           :state="snapshot.health.cache || snapshot.health.overall"
         />
         <MetricCell
@@ -330,7 +331,11 @@
                     <small class="text-xs text-gray-400">{{ latencyDetail(row.metrics.ttft) }}</small>
                   </td>
                   <td v-if="showThroughput" :title="exactTps(row.metrics.tpm)">{{ formatTps(row.metrics.tpm) }}</td>
-                  <td>{{ formatPercent(row.metrics.cache_rate) }}</td>
+                  <td :title="isAdmin && row.metrics.raw_cache_rate != null
+                    ? t('channelMonitorV2.metrics.cacheRateRawValue', { value: formatPercent(row.metrics.raw_cache_rate) })
+                    : row.metrics.cache_filtered ? t('channelMonitorV2.metrics.cacheFilteredDetail') : undefined">
+                    {{ formatPercent(row.metrics.cache_rate) }}<span v-if="row.metrics.cache_filtered" class="ml-1 text-[10px] text-amber-600 dark:text-amber-300">*</span>
+                  </td>
                   <td v-if="showThroughput">{{ formatRate(row.metrics.rpm) }}</td>
                 </tr>
               </tbody>
@@ -431,7 +436,11 @@
                     <small class="text-xs text-gray-400">{{ latencyDetail(row.metrics.ttft) }}</small>
                   </td>
                   <td v-if="showThroughput" :title="exactTps(row.metrics.tpm)">{{ formatTps(row.metrics.tpm) }}</td>
-                  <td>{{ formatPercent(row.metrics.cache_rate) }}</td>
+                  <td :title="isAdmin && row.metrics.raw_cache_rate != null
+                    ? t('channelMonitorV2.metrics.cacheRateRawValue', { value: formatPercent(row.metrics.raw_cache_rate) })
+                    : row.metrics.cache_filtered ? t('channelMonitorV2.metrics.cacheFilteredDetail') : undefined">
+                    {{ formatPercent(row.metrics.cache_rate) }}<span v-if="row.metrics.cache_filtered" class="ml-1 text-[10px] text-amber-600 dark:text-amber-300">*</span>
+                  </td>
                   <td v-if="showThroughput">{{ formatRate(row.metrics.rpm) }}</td>
                 </tr>
               </tbody>

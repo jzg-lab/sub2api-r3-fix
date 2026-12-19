@@ -17,6 +17,9 @@ type AccountRecentStats struct {
 	Failures            int64 `json:"failures"`
 	CacheReadTokens     int64 `json:"-"`
 	InputTokens         int64 `json:"-"`
+	RawCacheReadTokens  int64 `json:"-"`
+	RawInputTokens      int64 `json:"-"`
+	CacheFilterApplied  bool  `json:"-"`
 	TTFTSumMs           int64 `json:"-"`
 	TTFTCount           int64 `json:"latency_samples"`
 	LastObservedAt      int64 `json:"last_observed_at"`
@@ -47,10 +50,12 @@ func (s AccountRecentStats) Reliability(now time.Time) float64 {
 
 type AccountRecentStatsView struct {
 	AccountRecentStats
-	Attempts     int64    `json:"attempts"`
-	SuccessRate  *float64 `json:"success_rate"`
-	CacheHitRate *float64 `json:"cache_hit_rate"`
-	TTFTAvgMs    *float64 `json:"ttft_avg_ms"`
+	Attempts        int64    `json:"attempts"`
+	SuccessRate     *float64 `json:"success_rate"`
+	CacheHitRate    *float64 `json:"cache_hit_rate"`
+	RawCacheHitRate *float64 `json:"raw_cache_hit_rate,omitempty"`
+	CacheFiltered   bool     `json:"cache_filtered,omitempty"`
+	TTFTAvgMs       *float64 `json:"ttft_avg_ms"`
 }
 
 func (s AccountRecentStats) View() AccountRecentStatsView {
@@ -62,6 +67,13 @@ func (s AccountRecentStats) View() AccountRecentStatsView {
 	if s.InputTokens > 0 {
 		rate := math.Min(1, float64(s.CacheReadTokens)/float64(s.InputTokens))
 		v.CacheHitRate = &rate
+	}
+	if s.CacheFilterApplied {
+		v.CacheFiltered = true
+		if s.RawInputTokens > 0 {
+			rate := math.Min(1, float64(s.RawCacheReadTokens)/float64(s.RawInputTokens))
+			v.RawCacheHitRate = &rate
+		}
 	}
 	if s.TTFTCount > 0 {
 		ms := float64(s.TTFTSumMs) / float64(s.TTFTCount)

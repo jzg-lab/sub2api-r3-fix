@@ -48,6 +48,8 @@ REVIEWED_MIGRATIONS = {
     "294_checkin_makeup.sql": "e6390c9470aca76fc2898616ded114e31973531f9f3f9de3e4806f87c8672272",
     "295_daily_mystery_box_cap.sql": "80d55f3c2c2dacc33b20e8e29cd77e185301434c2125833103c702dffe012ebf",
     "296_membership_paid_bonus.sql": "6032492138f87af342d94428a117c8c7fb812be944853c4a9787258070693a89",
+    "297_account_cache_filter.sql": "e8d1d5b41e06bd0fb5a2b83632a8c2bb17ded8f1a2d41758092d1196fcaca578",
+    "298_usage_log_force_cache_billing_marker.sql": "e6e517a6652ca5d8031bc7f3bc345eb41c05c9b4fe502cf10a0ccbdc3dc59b29",
 }
 REVIEWED_RUNNER_FILES = {
     "backend/internal/repository/migrations_runner.go": "3d9dcfc98b5feecc6d78ba9f6f07162250f0cd37dd2f30280709bed5d8e90754",

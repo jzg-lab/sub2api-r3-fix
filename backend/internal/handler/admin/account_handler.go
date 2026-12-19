@@ -69,8 +69,13 @@ type AccountHandler struct {
 	upstreamBillingProbe    *service.UpstreamBillingProbeService
 	ollamaCloudUsage        *service.OllamaCloudUsageService
 	recentStatsCache        service.GatewayCache
+	cacheFilterRepository   service.AccountCacheFilterRepository
 	cfg                     *config.Config
 	opencodeGoUsage         *service.OpenCodeGoUsageService
+}
+
+func (h *AccountHandler) SetAccountCacheFilterRepository(repo service.AccountCacheFilterRepository) {
+	h.cacheFilterRepository = repo
 }
 
 // SetUpstreamBillingProbeService attaches the optional remote billing probe service.

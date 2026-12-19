@@ -44,7 +44,9 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	request(http.MethodPut, "20", rule, 200)
 	data := request(http.MethodGet, "20?preview=1", nil, 200)
 	require.True(t, data.Get("rule.trial_enabled").Bool())
-	require.Equal(t, "observing", data.Get("statuses.7.state").String())
+	require.Equal(t, "backup", data.Get("statuses.7.state").String())
+	require.Equal(t, "ttft", data.Get("statuses.7.reasons.0").String())
+	require.Equal(t, "success", data.Get("statuses.7.reasons.1").String())
 	require.Equal(t, 1, stub.schedulerScoreFilterCalls)
 	rule.TrialEnabled = false
 	request(http.MethodPut, "20", rule, 200)

@@ -196,6 +196,9 @@ type UsageLog struct {
 
 	// Cache TTL Override 标记（管理员强制替换了缓存 TTL 计费）
 	CacheTTLOverridden bool
+	// ForceCacheBilling records synthetic cache billing used for sticky-session failover.
+	// These tokens are excluded from user cache outlier detection and route adjustments.
+	ForceCacheBilling bool
 
 	// 图片生成字段
 	ImageCount         int

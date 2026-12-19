@@ -72,6 +72,8 @@ export default {
       durationP50: 'Duration P50',
       cacheRate: 'Cache rate',
       cacheDetail: 'Read cache share',
+      cacheFilteredDetail: 'Cache outlier samples are excluded from this rate. Usage, billing, and other metrics still use full data.',
+      cacheRateRawValue: 'Cache rate before filtering {value}',
       successRate: 'Success rate',
       successRateValue: 'Success rate {value}',
       errorRateValue: 'Error rate {value}',

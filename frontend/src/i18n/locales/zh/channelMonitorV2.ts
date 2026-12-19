@@ -46,6 +46,8 @@ export default {
       durationP50: '请求时长 P50',
       cacheRate: '缓存率',
       cacheDetail: '读缓存占比',
+      cacheFilteredDetail: '缓存率已排除异常样本。用量、账单和其他指标仍按完整数据统计。',
+      cacheRateRawValue: '过滤前缓存率 {value}',
       successRate: '成功率',
       successRateValue: '成功率 {value}',
       errorRateValue: '错误率 {value}',

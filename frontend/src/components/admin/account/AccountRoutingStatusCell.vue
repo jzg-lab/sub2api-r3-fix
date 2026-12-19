@@ -10,6 +10,9 @@
       <template v-else-if="status.state === 'qualified'">{{ label('priority') }} {{ priority }} · {{ status.rate }}×</template>
       <template v-else>{{ label(status.unavailable_reason || 'paused') }}</template>
     </div>
+    <div v-if="status.stats.cache_filtered" class="text-amber-700 dark:text-amber-300">
+      {{ label('filteredCacheRouting', { raw: formatPct(status.stats.raw_cache_hit_rate), filtered: formatPct(status.stats.cache_hit_rate) }) }}
+    </div>
   </div>
 </template>
 
@@ -20,7 +23,8 @@ import type { AccountRoutingRule, AccountRoutingStatus } from '@/api/admin/accou
 
 const props = defineProps<{ rule: AccountRoutingRule; status?: AccountRoutingStatus; priority: number }>()
 const { t } = useI18n()
-const label = (key: string, values: Record<string, number> = {}) => t(`admin.accounts.routing.${key}`, values)
+const label = (key: string, values: Record<string, number | string> = {}) => t(`admin.accounts.routing.${key}`, values)
+const formatPct = (value: number | null | undefined) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
 const colors = {
   qualified: 'text-emerald-700 dark:text-emerald-400',
   observing: 'text-gray-600 dark:text-dark-300',

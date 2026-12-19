@@ -378,6 +378,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("/environment-audit", h.Admin.Account.EnvironmentAudit)
 		accounts.GET("/routing-rules/:group_id", h.Admin.Account.GetAccountRoutingRule)
 		accounts.PUT("/routing-rules/:group_id", h.Admin.Account.UpdateAccountRoutingRule)
+		accounts.GET("/routing-rules/:group_id/cache-filters", h.Admin.Account.GetAccountCacheFilters)
+		accounts.POST("/routing-rules/:group_id/cache-filters/release", h.Admin.Account.ReleaseAccountCacheFilter)
 		accounts.GET("/upstream-billing-rates", h.Admin.Account.GetUpstreamBillingRates)
 		accounts.GET("/upstream-billing-probe/settings", h.Admin.Account.GetUpstreamBillingProbeSettings)
 		accounts.PUT("/upstream-billing-probe/settings", h.Admin.Account.UpdateUpstreamBillingProbeSettings)

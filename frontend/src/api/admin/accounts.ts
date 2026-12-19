@@ -643,6 +643,38 @@ export interface AccountRoutingRule {
   min_attempts: number
   trial_enabled: boolean
   trial_pct: number
+  cache_filter?: AccountCacheFilterRule
+}
+
+export interface AccountCacheFilterRule {
+  enabled: boolean
+  window_minutes: number
+  min_requests: number
+  min_input_tokens: number
+  max_user_cache_pct: number
+  min_peer_median_cache_pct: number
+  min_peer_users: number
+  min_peer_gap_pct: number
+  consecutive_minutes: number
+  exclusion_minutes: number
+}
+
+export interface AccountCacheFilterStatus {
+  group_id: number
+  account_id: number
+  account_name: string
+  user_id: number
+  user_email?: string
+  user_name?: string
+  model: string
+  user_cache_pct: number
+  peer_median_cache_pct: number
+  peer_lower_quartile_cache_pct: number
+  peer_users: number
+  input_tokens: number
+  requests: number
+  detected_at: string
+  excluded_until: string
 }
 
 export interface AccountRoutingStatus {
@@ -659,6 +691,10 @@ export interface AccountRoutingResponse {
   statuses?: Record<string, AccountRoutingStatus>
 }
 
+export interface AccountCacheFilterListResponse {
+  items: AccountCacheFilterStatus[]
+}
+
 export async function getAccountRoutingRule(groupID: number, preview = false): Promise<AccountRoutingResponse> {
   const { data } = await apiClient.get<AccountRoutingResponse>(`/admin/accounts/routing-rules/${groupID}`, {
     params: preview ? { preview: 1 } : undefined
@@ -671,12 +707,24 @@ export async function updateAccountRoutingRule(groupID: number, rule: AccountRou
   return data
 }
 
+export async function getAccountCacheFilters(groupID: number): Promise<AccountCacheFilterListResponse> {
+  const { data } = await apiClient.get<AccountCacheFilterListResponse>(`/admin/accounts/routing-rules/${groupID}/cache-filters`)
+  return data
+}
+
+export async function releaseAccountCacheFilter(groupID: number, entry: Pick<AccountCacheFilterStatus, 'account_id' | 'user_id' | 'model'>): Promise<{ released: boolean; manual_exempt_minutes: number }> {
+  const { data } = await apiClient.post<{ released: boolean; manual_exempt_minutes: number }>(`/admin/accounts/routing-rules/${groupID}/cache-filters/release`, entry)
+  return data
+}
+
 export interface AccountRecentStats {
   successes: number
   failures: number
   attempts: number
   success_rate: number | null
   cache_hit_rate: number | null
+  raw_cache_hit_rate?: number | null
+  cache_filtered?: boolean
   ttft_avg_ms: number | null
   latency_samples: number
   last_observed_at: number
@@ -1505,6 +1553,8 @@ export const accountsAPI = {
   createSparkShadow,
   getAccountRoutingRule,
   updateAccountRoutingRule,
+  getAccountCacheFilters,
+  releaseAccountCacheFilter,
   getUpstreamBillingProbeSettings,
   updateUpstreamBillingProbeSettings,
   setUpstreamBillingProbeEnabled,

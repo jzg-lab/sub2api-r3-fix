@@ -45,6 +45,7 @@ type channelMonitorRuntimeSubscriber interface {
 type ChannelMonitorV2Aggregator struct {
 	probeGateway http.Handler
 	repo         ChannelMonitorV2Repository
+	cache        GatewayCache
 	db           *sql.DB
 	settings     channelMonitorRuntimeReader
 	instanceID   string
@@ -70,8 +71,8 @@ type ChannelMonitorV2Aggregator struct {
 	cancel        context.CancelFunc
 }
 
-func NewChannelMonitorV2Aggregator(repo ChannelMonitorV2Repository, db *sql.DB, settings channelMonitorRuntimeReader) *ChannelMonitorV2Aggregator {
-	return &ChannelMonitorV2Aggregator{
+func NewChannelMonitorV2Aggregator(repo ChannelMonitorV2Repository, db *sql.DB, settings channelMonitorRuntimeReader, caches ...GatewayCache) *ChannelMonitorV2Aggregator {
+	aggregator := &ChannelMonitorV2Aggregator{
 		repo:          repo,
 		db:            db,
 		settings:      settings,
@@ -80,6 +81,10 @@ func NewChannelMonitorV2Aggregator(repo ChannelMonitorV2Repository, db *sql.DB, 
 		kickCh:        make(chan struct{}, 1),
 		backfillChunk: channelMonitorV2BackfillChunkInit,
 	}
+	if len(caches) > 0 {
+		aggregator.cache = caches[0]
+	}
+	return aggregator
 }
 
 func (s *ChannelMonitorV2Aggregator) Start() {
@@ -115,8 +120,59 @@ func (s *ChannelMonitorV2Aggregator) Start() {
 		if store, ok := s.repo.(channelIdleProbeStore); ok && s.probeGateway != nil {
 			go s.idleProbeLoop(workerCtx, store)
 		}
+		if store, ok := s.repo.(AccountCacheFilterRepository); ok {
+			go s.accountCacheFilterLoop(workerCtx, store)
+		}
 		go s.loop()
 	})
+}
+
+func (s *ChannelMonitorV2Aggregator) accountCacheFilterLoop(ctx context.Context, store AccountCacheFilterRepository) {
+	for {
+		now := time.Now().UTC()
+		next := now.Truncate(time.Minute).Add(time.Minute + time.Second)
+		timer := time.NewTimer(time.Until(next))
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-s.stopCh:
+			timer.Stop()
+			return
+		}
+
+		done, ok := beginDeploymentBackground()
+		if !ok {
+			continue
+		}
+		func() {
+			defer done()
+			jobCtx, cancel := context.WithTimeout(ctx, 55*time.Second)
+			defer cancel()
+			release, acquired := tryAcquireSingletonLeaderLock(jobCtx, nil, s.db, "account-cache-filter-worker", s.instanceID, 2*time.Minute)
+			if !acquired {
+				return
+			}
+			if release != nil {
+				defer release()
+			}
+			adjustments, err := store.RecomputeAccountCacheFilters(jobCtx, time.Now().UTC())
+			if err != nil {
+				logger.LegacyPrintf("service.account_cache_filter", "recompute failed: %v", err)
+				return
+			}
+			cache, ok := s.cache.(AccountCacheFilterAdjustmentCache)
+			if !ok {
+				return
+			}
+			for groupID, snapshot := range adjustments {
+				if err := cache.SetAccountCacheFilterAdjustments(jobCtx, groupID, snapshot.WindowMinutes, snapshot.ByAccount, AccountCacheFilterSnapshotTTL); err != nil {
+					logger.LegacyPrintf("service.account_cache_filter", "cache adjustment update failed for group %d: %v", groupID, err)
+				}
+			}
+		}()
+	}
 }
 
 func (s *ChannelMonitorV2Aggregator) Stop() {

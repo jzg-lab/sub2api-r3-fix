@@ -12,7 +12,12 @@ const { get, save } = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }))
 vi.mock('@/api/admin', () => ({ adminAPI: { accounts: { getAccountRoutingRule: get, updateAccountRoutingRule: save } } }))
 const rule: AccountRoutingRule = {
   enabled: true, window_minutes: 10, max_ttft_seconds: 5, min_success_pct: 90, min_cache_pct: 80,
-  min_attempts: 10, trial_enabled: false, trial_pct: 2
+  min_attempts: 10, trial_enabled: false, trial_pct: 2,
+  cache_filter: {
+    enabled: false, window_minutes: 10, min_requests: 20, min_input_tokens: 50000,
+    max_user_cache_pct: 20, min_peer_median_cache_pct: 75, min_peer_users: 3,
+    min_peer_gap_pct: 30, consecutive_minutes: 3, exclusion_minutes: 30
+  }
 }
 const groups = [{ id: 2, name: 'Group 2' }, { id: 4, name: 'Group 4' }] as AdminGroup[]
 function open() {
@@ -49,7 +54,7 @@ describe('Account routing', () => {
   it('saves an explicit trial share, disables it independently and when samples are off', async () => {
     const wrapper = open()
     await flushPromises()
-    const trial = wrapper.get('button[aria-label="新线路试运行"]')
+    const trial = wrapper.get('button[aria-label="低倍率线路试运行"]')
     expect(trial.attributes('aria-checked')).toBe('false')
     await trial.trigger('click')
     await wrapper.get('input[aria-label="试运行比例"]').setValue('3.5')

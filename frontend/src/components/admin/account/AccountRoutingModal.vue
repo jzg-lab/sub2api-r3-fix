@@ -55,6 +55,50 @@
             <p class="!mt-1.5 text-xs leading-5 text-gray-500 dark:text-dark-300">
               {{ label(!active.min_attempts ? 'needsSamples' : rule.trial_enabled ? 'trialOn' : 'trialOff', { pct: rule.trial_pct }) }}
             </p>
+            <section class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 class="font-semibold">{{ label('cacheFilterTitle') }}</h4>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-dark-300">{{ label('cacheFilterSummary') }}</p>
+                </div>
+                <Toggle v-model="cacheFilter.enabled" :aria-label="label('cacheFilterEnable')" />
+              </div>
+              <div class="grid gap-3 sm:grid-cols-3" :class="{ 'opacity-60': !cacheFilter.enabled }">
+                <label v-for="item in cacheFilterFields" :key="item.key" class="space-y-1 text-xs">
+                  <span class="block text-gray-600 dark:text-dark-300">{{ label(item.label) }}</span>
+                  <span class="flex items-center gap-2">
+                    <input v-model.number="cacheFilter[item.key]" type="number" class="input min-w-0 !py-1.5 text-right tabular-nums"
+                      :aria-label="label(item.label)" :disabled="!cacheFilter.enabled" :min="item.min" :max="item.max" :step="item.step" required />
+                    <span class="shrink-0 text-gray-500">{{ label(item.unit) }}</span>
+                  </span>
+                </label>
+              </div>
+              <p class="text-xs leading-5 text-gray-500 dark:text-dark-300">{{ label('cacheFilterFormula') }}</p>
+              <div class="space-y-2 border-t border-gray-100 pt-3 dark:border-dark-700">
+                <div class="flex items-center justify-between gap-2">
+                  <h5 class="text-xs font-semibold">{{ label('cacheFilterActiveTitle') }}</h5>
+                  <button v-if="cacheFilters.length" type="button" class="text-xs text-primary-600 hover:underline" @click="loadCacheFilters">
+                    {{ label('refreshCacheFilters') }}
+                  </button>
+                </div>
+                <p v-if="cacheFilterError" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ cacheFilterError }}</p>
+                <p v-else-if="!cacheFilters.length" class="text-xs text-gray-500 dark:text-dark-300">{{ label('noCacheFilters') }}</p>
+                <div v-else class="max-h-48 space-y-2 overflow-auto">
+                  <div v-for="entry in cacheFilters" :key="`${entry.account_id}:${entry.model}:${entry.user_id}`" class="flex flex-wrap items-center justify-between gap-2 rounded bg-gray-50 p-2 text-xs dark:bg-dark-800">
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate font-medium">{{ entry.user_name || entry.user_email || label('userNumber', { id: entry.user_id }) }} · {{ entry.account_name }} · {{ entry.model }}</div>
+                      <div class="mt-1 text-gray-500 dark:text-dark-300">
+                        {{ label('cacheFilterComparison', { user: entry.user_cache_pct.toFixed(1), peer: entry.peer_median_cache_pct.toFixed(1), peers: entry.peer_users }) }}
+                        · {{ label('cacheFilterUntil', { time: formatRemaining(entry.excluded_until) }) }}
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-secondary !px-2 !py-1 text-xs" :disabled="releasing === entry.user_id" @click="releaseCacheFilter(entry)">
+                      {{ releasing === entry.user_id ? label('releasing') : label('releaseCacheFilter') }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
             <div class="space-y-1.5 rounded-lg bg-gray-50 p-3 text-xs leading-5 dark:bg-dark-800">
               <div class="font-semibold">{{ label(rule.enabled ? 'formula' : 'disabled') }}</div>
               <p class="tabular-nums">{{ formula }}</p>
@@ -93,7 +137,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import type { AccountRoutingRule } from '@/api/admin/accounts'
+import type { AccountCacheFilterRule, AccountCacheFilterStatus, AccountRoutingRule } from '@/api/admin/accounts'
 import type { AdminGroup } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
@@ -113,6 +157,9 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const targets = ref<number[]>([])
+const cacheFilters = ref<AccountCacheFilterStatus[]>([])
+const cacheFilterError = ref('')
+const releasing = ref<number | null>(null)
 const gates = [
   { key: 'max_ttft_seconds', op: '≤', unit: 'seconds', max: 600, step: 0.01, initial: 5 },
   { key: 'min_success_pct', op: '≥', unit: 'percent', max: 100, step: 0.01, initial: 90 },
@@ -121,6 +168,23 @@ const gates = [
 ] as const
 type Gate = typeof gates[number]['key']
 const active = reactive({ max_ttft_seconds: true, min_success_pct: true, min_cache_pct: true, min_attempts: true })
+const defaultCacheFilter = (): AccountCacheFilterRule => ({
+  enabled: false, window_minutes: 10, min_requests: 20, min_input_tokens: 50000,
+  max_user_cache_pct: 20, min_peer_median_cache_pct: 75, min_peer_users: 3,
+  min_peer_gap_pct: 30, consecutive_minutes: 3, exclusion_minutes: 30
+})
+const cacheFilter = computed(() => rule.value?.cache_filter ?? defaultCacheFilter())
+const cacheFilterFields = [
+  { key: 'window_minutes', label: 'cacheWindow', unit: 'minutesUnit', min: 2, max: 30, step: 1 },
+  { key: 'min_requests', label: 'cacheMinRequests', unit: 'attempts', min: 1, max: 100000, step: 1 },
+  { key: 'min_input_tokens', label: 'cacheMinInput', unit: 'tokens', min: 1, max: 1000000000, step: 1000 },
+  { key: 'max_user_cache_pct', label: 'cacheUserMax', unit: 'percent', min: 0, max: 100, step: 1 },
+  { key: 'min_peer_median_cache_pct', label: 'cachePeerMedian', unit: 'percent', min: 0, max: 100, step: 1 },
+  { key: 'min_peer_users', label: 'cacheMinPeers', unit: 'users', min: 1, max: 1000, step: 1 },
+  { key: 'min_peer_gap_pct', label: 'cachePeerGap', unit: 'percent', min: 0, max: 100, step: 1 },
+  { key: 'consecutive_minutes', label: 'cacheStreak', unit: 'minutesUnit', min: 1, max: 30, step: 1 },
+  { key: 'exclusion_minutes', label: 'cacheExclusion', unit: 'minutesUnit', min: 1, max: 1440, step: 1 }
+] as const
 function toggleGate(key: Gate) {
   active[key] = !active[key]
   if (key === 'min_attempts' && !active[key] && rule.value) rule.value.trial_enabled = false
@@ -137,18 +201,22 @@ async function load() {
   const seq = ++request
   rule.value = undefined
   targets.value = []
+  cacheFilters.value = []
+  cacheFilterError.value = ''
   error.value = ''
   if (!groupID.value) return
   loading.value = true
   try {
-    const { rule: saved } = await adminAPI.accounts.getAccountRoutingRule(groupID.value)
+    const selectedGroup = groupID.value
+    const { rule: saved } = await adminAPI.accounts.getAccountRoutingRule(selectedGroup)
     if (seq !== request) return
-    const draft = { ...saved, trial_pct: saved.trial_pct || 2 }
+    const draft = { ...saved, cache_filter: { ...defaultCacheFilter(), ...saved.cache_filter }, trial_pct: saved.trial_pct || 2 }
     for (const g of gates) {
       active[g.key] = saved[g.key] > 0
       if (!active[g.key]) draft[g.key] = g.initial
     }
     rule.value = draft
+    void loadCacheFilters()
   } catch (err) {
     if (seq === request) error.value = extractApiErrorMessage(err, label('loadError'))
   } finally {
@@ -160,7 +228,7 @@ watch(options, list => { if (!groupID.value && list.length) groupID.value = list
 
 async function save() {
   if (!rule.value || !groupID.value || saving.value) return
-  const payload = { ...rule.value }
+  const payload = { ...rule.value, cache_filter: { ...cacheFilter.value } }
   for (const g of gates) if (!active[g.key]) payload[g.key] = 0
   // A disabled trial must be saveable even after an invalid draft percentage.
   if (!payload.trial_enabled && !(payload.trial_pct >= 0.01 && payload.trial_pct <= 100)) payload.trial_pct = 2
@@ -182,5 +250,37 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+
+async function loadCacheFilters() {
+  const group = groupID.value
+  if (!group || !adminAPI.accounts.getAccountCacheFilters) return
+  cacheFilterError.value = ''
+  try {
+    const { items } = await adminAPI.accounts.getAccountCacheFilters(group)
+    if (group === groupID.value) cacheFilters.value = items
+  } catch (err) {
+    if (group === groupID.value) cacheFilterError.value = extractApiErrorMessage(err, label('cacheFilterLoadError'))
+  }
+}
+
+async function releaseCacheFilter(entry: AccountCacheFilterStatus) {
+  const group = groupID.value
+  if (!group || releasing.value !== null || !adminAPI.accounts.releaseAccountCacheFilter) return
+  releasing.value = entry.user_id
+  cacheFilterError.value = ''
+  try {
+    await adminAPI.accounts.releaseAccountCacheFilter(group, entry)
+    await loadCacheFilters()
+  } catch (err) {
+    cacheFilterError.value = extractApiErrorMessage(err, label('cacheFilterReleaseError'))
+  } finally {
+    releasing.value = null
+  }
+}
+
+function formatRemaining(value: string) {
+  const minutes = Math.max(0, Math.ceil((new Date(value).getTime() - Date.now()) / 60000))
+  return label('minutes', { n: minutes })
 }
 </script>

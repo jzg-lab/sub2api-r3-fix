@@ -13,6 +13,9 @@
         <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
           {{ t('channelMonitorV2.matrix.description') }}
         </p>
+        <p v-if="hasFilteredCache" class="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+          {{ t('channelMonitorV2.metrics.cacheFilteredDetail') }}
+        </p>
       </div>
       <div class="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 text-xs text-gray-500 dark:text-gray-400 sm:w-auto">
         <span class="badge badge-gray shrink-0">{{ bucketLabel }}</span>
@@ -78,8 +81,9 @@
             </strong>
             <strong
               class="summary-value bg-white text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-800 dark:text-gray-300"
+              :title="cacheRateTooltip(entry.row.metrics)"
             >
-              {{ formatPercent(entry.row.metrics.cache_rate) }}
+              {{ formatPercent(entry.row.metrics.cache_rate) }}<span v-if="entry.row.metrics.cache_filtered" class="ml-1 text-[10px] text-amber-600 dark:text-amber-300">*</span>
             </strong>
             <div class="pulse-track grid items-stretch" :style="pulseStyle">
               <span
@@ -108,6 +112,7 @@
                     <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.ttftValue', { value: latencyPrivacy(slot.bucket.metrics.ttft) }) }}</span>
                     <span v-if="showThroughput" class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.tpsValue', { value: formatTps(slot.bucket.metrics.tpm) }) }}</span>
                     <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.cacheRateValue', { value: formatPercent(slot.bucket.metrics.cache_rate) }) }}</span>
+                    <span v-if="slot.bucket.metrics.cache_filtered" class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.cacheFilteredDetail') }}</span>
                     <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(slot.bucket.metrics.error_rate) }) }}</span>
                     <span v-if="showThroughput" class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.rpmValue', { value: formatRate(slot.bucket.metrics.rpm) }) }}</span>
                     <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.durationValue', { value: latencyPrivacy(slot.bucket.metrics.duration) }) }}</span>
@@ -210,6 +215,7 @@ const props = withDefaults(
   }>(),
   { showThroughput: true },
 )
+const hasFilteredCache = computed(() => props.rows.some((row) => row.metrics.cache_filtered))
 
 type AlignedSlot = { start: string; bucket?: MonitorMatrixBucket }
 
@@ -392,11 +398,16 @@ function bucketTooltipLines(bucket: MonitorMatrixBucket): string[] {
     t('channelMonitorV2.metrics.cacheRateValue', { value: formatPercent(metrics.cache_rate) }),
     t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(metrics.error_rate) }),
   )
+  if (metrics.cache_filtered) lines.push(t('channelMonitorV2.metrics.cacheFilteredDetail'))
   if (props.showThroughput) {
     lines.push(t('channelMonitorV2.metrics.rpmValue', { value: formatRate(metrics.rpm) }))
   }
   lines.push(t('channelMonitorV2.metrics.durationValue', { value: latencyPrivacy(metrics.duration) }))
   return lines
+}
+function cacheRateTooltip(metrics: MonitorMetric): string {
+  const value = t('channelMonitorV2.metrics.cacheRateValue', { value: formatPercent(metrics.cache_rate) })
+  return metrics.cache_filtered ? `${value}\n${t('channelMonitorV2.metrics.cacheFilteredDetail')}` : value
 }
 function emptyTooltipLines(start: string): string[] {
   return [formatBucketRange(start), t('channelMonitorV2.matrix.noTraffic')]
