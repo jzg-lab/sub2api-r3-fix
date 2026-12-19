@@ -40,6 +40,16 @@ type accountCacheFilterStateRow struct {
 	active      bool
 }
 
+func nextAccountCacheFilterStreak(assessment service.AccountCacheFilterAssessment, previous accountCacheFilterStateRow, targetStart, now time.Time) int {
+	if !assessment.Outlier || previous.active || (previous.manualUntil.Valid && previous.manualUntil.Time.After(now)) {
+		return 0
+	}
+	if previous.lastMinute.Valid && previous.lastMinute.Time.Equal(targetStart.Add(-time.Minute)) {
+		return previous.lowStreak + 1
+	}
+	return 1
+}
+
 type accountCacheFilterStateUpsert struct {
 	AccountID            int64      `json:"account_id"`
 	Model                string     `json:"model"`
@@ -165,14 +175,7 @@ func (r *channelMonitorV2Repository) RecomputeAccountCacheFilters(ctx context.Co
 				if previous.lastMinute.Valid && !previous.lastMinute.Time.Before(targetStart) {
 					continue // The same completed minute must never count twice.
 				}
-				streak := 0
-				if assessment.Outlier && !previous.active && !(previous.manualUntil.Valid && previous.manualUntil.Time.After(now)) {
-					if previous.lastMinute.Valid && previous.lastMinute.Time.Equal(targetStart.Add(-time.Minute)) {
-						streak = previous.lowStreak + 1
-					} else {
-						streak = 1
-					}
-				}
+				streak := nextAccountCacheFilterStreak(assessment, previous, targetStart, now)
 				manualUntil := (*time.Time)(nil)
 				if previous.manualUntil.Valid {
 					manualUntil = &previous.manualUntil.Time
