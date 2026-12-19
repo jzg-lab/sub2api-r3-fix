@@ -27,15 +27,42 @@ type AccountRoutingRule struct {
 // rate is an outlier compared with other users on the same upstream account,
 // group, and model. It only affects cache quality metrics.
 type AccountCacheFilterRule struct {
-	Enabled bool `json:"enabled"`
+	Enabled    bool   `json:"enabled"`
+	WindowMode string `json:"window_mode"`
+	WindowSize int    `json:"window_size"`
+}
+
+const (
+	CacheFilterMinutes  = "minutes"
+	CacheFilterRequests = "requests"
+)
+
+// Rules saved before rolling windows had only an enable flag.
+func (r AccountRoutingRule) Normalize() AccountRoutingRule {
+	if r.CacheFilter.WindowMode == "" && r.CacheFilter.WindowSize == 0 {
+		r.CacheFilter.WindowMode = CacheFilterMinutes
+		r.CacheFilter.WindowSize = 30
+	}
+	return r
+}
+
+func (r AccountCacheFilterRule) valid() bool {
+	switch r.WindowMode {
+	case CacheFilterMinutes:
+		return r.WindowSize >= 1 && r.WindowSize <= 1440
+	case CacheFilterRequests:
+		// All users, including the three peers, need a full sample.
+		return r.WindowSize >= (cacheFilterMinPeers+1)*cacheFilterMinRequests && r.WindowSize <= 100000
+	}
+	return false
 }
 
 func DefaultAccountRoutingRule() AccountRoutingRule {
-	return AccountRoutingRule{WindowMinutes: 10, MaxTTFTSeconds: 5, MinSuccessPct: 90, MinCachePct: 80, MinAttempts: 10, TrialEnabled: true, TrialPct: 2}
+	return AccountRoutingRule{WindowMinutes: 10, MaxTTFTSeconds: 5, MinSuccessPct: 90, MinCachePct: 80, MinAttempts: 10, TrialEnabled: true, TrialPct: 2}.Normalize()
 }
 
 func (r AccountRoutingRule) Valid() bool {
-	return r.WindowMinutes >= 1 && r.WindowMinutes <= 10 &&
+	return r.Normalize().CacheFilter.valid() && r.WindowMinutes >= 1 && r.WindowMinutes <= 10 &&
 		r.MaxTTFTSeconds >= 0 && r.MaxTTFTSeconds <= 600 &&
 		r.MinSuccessPct >= 0 && r.MinSuccessPct <= 100 && r.MinCachePct >= 0 && r.MinCachePct <= 100 &&
 		r.MinAttempts >= 0 && r.MinAttempts <= 1000000 && r.TrialPct >= 0 && r.TrialPct <= 100 &&
@@ -84,6 +111,7 @@ func (s *SettingService) GetAccountRoutingRule(ctx context.Context, id int64) (A
 }
 
 func (s *SettingService) SetAccountRoutingRule(ctx context.Context, id int64, rule AccountRoutingRule) error {
+	rule = rule.Normalize()
 	if id <= 0 || !rule.Valid() {
 		return errors.New("invalid account routing rule")
 	}

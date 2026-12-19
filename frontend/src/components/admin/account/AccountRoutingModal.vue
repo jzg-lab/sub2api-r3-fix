@@ -63,6 +63,17 @@
                 </div>
                 <Toggle v-model="rule.cache_filter.enabled" :aria-label="label('cacheFilterEnable')" />
               </div>
+              <div v-if="rule.cache_filter.enabled" class="flex flex-wrap items-center gap-2">
+                <span>{{ label('cacheRecent') }}</span>
+                <input v-model.number="rule.cache_filter.window_size" type="number" required step="1"
+                  :min="cacheRange.min" :max="cacheRange.max" :aria-label="label('cacheSize')"
+                  class="input !w-24 !py-1.5 text-right tabular-nums" />
+                <select v-model="rule.cache_filter.window_mode" class="input !w-auto !py-1.5"
+                  :aria-label="label('cacheUnit')" @change="resetCacheSize">
+                  <option value="minutes">{{ label('cacheMinutes') }}</option>
+                  <option value="requests">{{ label('cacheRequests') }}</option>
+                </select>
+              </div>
               <div v-if="rule.cache_filter.enabled || cacheFilters.length || cacheFilterError" class="space-y-2 border-t border-gray-100 pt-3 dark:border-dark-700">
                 <div class="flex items-center justify-between gap-2">
                   <h5 class="text-xs font-semibold">{{ label('cacheFilterActiveTitle') }}</h5>
@@ -77,8 +88,7 @@
                     <div class="min-w-0 flex-1">
                       <div class="truncate font-medium">{{ entry.user_name || entry.user_email || label('userNumber', { id: entry.user_id }) }} · {{ entry.account_name }} · {{ entry.model }}</div>
                       <div class="mt-1 text-gray-500 dark:text-dark-300">
-                        {{ label('cacheFilterComparison', { user: entry.user_cache_pct.toFixed(1), peer: entry.peer_median_cache_pct.toFixed(1), peers: entry.peer_users }) }}
-                        · {{ label('cacheFilterUntil', { time: formatRemaining(entry.excluded_until) }) }}
+                        {{ label('cacheFilterComparison', { user: entry.user_cache_pct.toFixed(1), peer: entry.peer_mean_cache_pct?.toFixed(1) ?? '—', peers: entry.peer_users }) }}
                       </div>
                     </div>
                     <button type="button" class="btn btn-secondary !px-2 !py-1 text-xs" :disabled="releasing === entry.user_id" @click="releaseCacheFilter(entry)">
@@ -157,6 +167,14 @@ const gates = [
 ] as const
 type Gate = typeof gates[number]['key']
 const active = reactive({ max_ttft_seconds: true, min_success_pct: true, min_cache_pct: true, min_attempts: true })
+const cacheWindows = {
+  minutes: { min: 1, max: 1440, initial: 30 },
+  requests: { min: 80, max: 100000, initial: 1000 }
+}
+const cacheRange = computed(() => cacheWindows[rule.value?.cache_filter.window_mode ?? 'minutes'])
+function resetCacheSize() {
+  if (rule.value) rule.value.cache_filter.window_size = cacheRange.value.initial
+}
 function toggleGate(key: Gate) {
   active[key] = !active[key]
   if (key === 'min_attempts' && !active[key] && rule.value) rule.value.trial_enabled = false
@@ -182,7 +200,13 @@ async function load() {
     const selectedGroup = groupID.value
     const { rule: saved } = await adminAPI.accounts.getAccountRoutingRule(selectedGroup)
     if (seq !== request) return
-    const draft = { ...saved, cache_filter: { enabled: saved.cache_filter?.enabled ?? false }, trial_pct: saved.trial_pct || 2 }
+    const mode = saved.cache_filter?.window_mode ?? 'minutes'
+    const cache_filter: AccountCacheFilterRule = {
+      enabled: saved.cache_filter?.enabled ?? false,
+      window_mode: mode,
+      window_size: saved.cache_filter?.window_size ?? cacheWindows[mode].initial
+    }
+    const draft = { ...saved, cache_filter, trial_pct: saved.trial_pct || 2 }
     for (const g of gates) {
       active[g.key] = saved[g.key] > 0
       if (!active[g.key]) draft[g.key] = g.initial
@@ -201,6 +225,11 @@ watch(options, list => { if (!groupID.value && list.length) groupID.value = list
 async function save() {
   if (!rule.value || !groupID.value || saving.value) return
   const payload = { ...rule.value, cache_filter: { ...rule.value.cache_filter } }
+  const { min, max, initial } = cacheRange.value
+  const filter = payload.cache_filter
+  if (!filter.enabled && (!Number.isInteger(filter.window_size) || filter.window_size < min || filter.window_size > max)) {
+    filter.window_size = initial
+  }
   for (const g of gates) if (!active[g.key]) payload[g.key] = 0
   // A disabled trial must be saveable even after an invalid draft percentage.
   if (!payload.trial_enabled && !(payload.trial_pct >= 0.01 && payload.trial_pct <= 100)) payload.trial_pct = 2
@@ -249,10 +278,5 @@ async function releaseCacheFilter(entry: AccountCacheFilterStatus) {
   } finally {
     releasing.value = null
   }
-}
-
-function formatRemaining(value: string) {
-  const minutes = Math.max(0, Math.ceil((new Date(value).getTime() - Date.now()) / 60000))
-  return label('minutes', { n: minutes })
 }
 </script>

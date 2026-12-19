@@ -58,12 +58,24 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	request(http.MethodPut, "20", rule, 200)
 	data := request(http.MethodGet, "20?preview=1", nil, 200)
 	require.True(t, data.Get("rule.trial_enabled").Bool())
-	require.JSONEq(t, `{"enabled":true}`, data.Get("rule.cache_filter").Raw)
+	require.JSONEq(t, `{"enabled":true,"window_mode":"minutes","window_size":30}`, data.Get("rule.cache_filter").Raw)
 	require.False(t, request(http.MethodGet, "21", nil, 200).Get("rule.cache_filter.enabled").Bool())
 	require.Equal(t, "backup", data.Get("statuses.7.state").String())
 	require.Equal(t, "ttft", data.Get("statuses.7.reasons.0").String())
 	require.Equal(t, "success", data.Get("statuses.7.reasons.1").String())
 	require.Equal(t, 1, stub.schedulerScoreFilterCalls)
+	rule.CacheFilter.WindowMode = "requests"
+	rule.CacheFilter.WindowSize = 79
+	request(http.MethodPut, "20", rule, 400)
+	rule.CacheFilter.WindowSize = 1000
+	request(http.MethodPut, "20", rule, 200)
+	require.JSONEq(t, `{"enabled":true,"window_mode":"requests","window_size":1000}`, request(http.MethodGet, "20", nil, 200).Get("rule.cache_filter").Raw)
+	rule.CacheFilter.WindowMode = "unknown"
+	request(http.MethodPut, "20", rule, 400)
+	rule.CacheFilter.WindowMode = "minutes"
+	rule.CacheFilter.WindowSize = 0
+	request(http.MethodPut, "20", rule, 400)
+	rule.CacheFilter.WindowSize = 15
 	rule.TrialEnabled = false
 	request(http.MethodPut, "20", rule, 200)
 	require.False(t, request(http.MethodGet, "20", nil, 200).Get("rule.trial_enabled").Bool())

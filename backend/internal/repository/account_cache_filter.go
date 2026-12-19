@@ -14,62 +14,9 @@ import (
 
 const accountRoutingRuleSettingPrefix = "account_routing_rule_"
 
-const (
-	cacheFilterWindow             = 10 * time.Minute
-	cacheFilterConsecutiveMinutes = 3
-	cacheFilterDuration           = 30 * time.Minute
-)
-
 type accountCacheFilterGroupRule struct {
-	groupID       int64
 	routingWindow int
 	rule          service.AccountCacheFilterRule
-}
-
-type accountCacheFilterSampleRow struct {
-	accountID int64
-	model     string
-	sample    service.AccountCacheFilterSample
-}
-
-type accountCacheFilterIdentity struct {
-	accountID int64
-	model     string
-	userID    int64
-}
-
-type accountCacheFilterStateRow struct {
-	identity    accountCacheFilterIdentity
-	lowStreak   int
-	lastMinute  sql.NullTime
-	manualUntil sql.NullTime
-	active      bool
-}
-
-func nextAccountCacheFilterStreak(assessment service.AccountCacheFilterAssessment, previous accountCacheFilterStateRow, targetStart, now time.Time) int {
-	if !assessment.Outlier || previous.active || (previous.manualUntil.Valid && previous.manualUntil.Time.After(now)) {
-		return 0
-	}
-	if previous.lastMinute.Valid && previous.lastMinute.Time.Equal(targetStart.Add(-time.Minute)) {
-		return previous.lowStreak + 1
-	}
-	return 1
-}
-
-type accountCacheFilterStateUpsert struct {
-	AccountID            int64      `json:"account_id"`
-	Model                string     `json:"model"`
-	UserID               int64      `json:"user_id"`
-	LowStreak            int        `json:"low_streak"`
-	LastMinute           time.Time  `json:"last_minute"`
-	ManualExemptUntil    *time.Time `json:"manual_exempt_until"`
-	UserCachePct         float64    `json:"user_cache_pct"`
-	PeerMedianCachePct   float64    `json:"peer_median_cache_pct"`
-	PeerLowerQuartilePct float64    `json:"peer_lower_quartile_cache_pct"`
-	PeerUsers            int        `json:"peer_users"`
-	Requests             int64      `json:"requests"`
-	InputTokens          int64      `json:"input_tokens"`
-	UpdatedAt            time.Time  `json:"updated_at"`
 }
 
 func NewAccountCacheFilterRepository(db *sql.DB) service.AccountCacheFilterRepository {
@@ -98,7 +45,7 @@ func readAccountCacheFilterRules(ctx context.Context, db interface {
 		if err := json.Unmarshal([]byte(raw), &rule); err != nil || !rule.Valid() {
 			continue
 		}
-		rules[id] = accountCacheFilterGroupRule{groupID: id, routingWindow: rule.WindowMinutes, rule: rule.CacheFilter}
+		rules[id] = accountCacheFilterGroupRule{routingWindow: rule.WindowMinutes, rule: rule.CacheFilter}
 	}
 	return rules, rows.Err()
 }
@@ -115,258 +62,156 @@ func (r *channelMonitorV2Repository) RecomputeAccountCacheFilters(ctx context.Co
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	activeGroups := make(map[int64]struct{})
-	for id, config := range rules {
-		if config.rule.Enabled {
-			activeGroups[id] = struct{}{}
-		}
-	}
-	activeRows, err := tx.QueryContext(ctx, `SELECT DISTINCT group_id FROM account_cache_filter_periods WHERE excluded_until > $1`, now)
-	if err != nil {
+	// Never extend a pre-upgrade exclusion into the future.
+	if _, err = tx.ExecContext(ctx, `UPDATE account_cache_filter_periods SET excluded_until=GREATEST(excluded_from,$1) WHERE excluded_until>$1`, now); err != nil {
 		return nil, err
 	}
-	var groupsToClose []int64
-	for activeRows.Next() {
-		var groupID int64
-		if err := activeRows.Scan(&groupID); err != nil {
-			_ = activeRows.Close()
-			return nil, err
-		}
-		if _, enabled := activeGroups[groupID]; !enabled {
-			groupsToClose = append(groupsToClose, groupID)
-		}
-	}
-	if err := activeRows.Err(); err != nil {
-		_ = activeRows.Close()
+	// Readers see either the entire previous snapshot or the new one. Recovery,
+	// insufficient samples and disabled groups all remove their own deductions.
+	if _, err = tx.ExecContext(ctx, `DELETE FROM account_cache_filter_buckets`); err != nil {
 		return nil, err
 	}
-	_ = activeRows.Close()
-	for _, groupID := range groupsToClose {
-		if _, err := tx.ExecContext(ctx, `UPDATE account_cache_filter_periods SET excluded_until=$2 WHERE group_id=$1 AND excluded_until>$2`, groupID, now); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE account_cache_filter_states SET low_streak=0,updated_at=$2 WHERE group_id=$1`, groupID, now); err != nil {
-			return nil, err
-		}
-	}
-
-	targetStart := now.Truncate(time.Minute).Add(-time.Minute)
+	windows := make(map[int64]int)
 	for groupID, config := range rules {
 		if !config.rule.Enabled {
 			continue
 		}
-		windowEnd := targetStart.Add(time.Minute)
-		windowStart := windowEnd.Add(-cacheFilterWindow)
-		samples, err := loadAccountCacheFilterSamples(ctx, tx, groupID, windowStart, targetStart, windowEnd)
+		windows[groupID] = config.routingWindow
+		buckets, err := loadAccountCacheFilterSamples(ctx, tx, groupID, config.rule, now)
 		if err != nil {
-			return nil, fmt.Errorf("load account cache filter samples for group %d: %w", groupID, err)
+			return nil, fmt.Errorf("read cache window for group %d: %w", groupID, err)
 		}
-		byCohort := make(map[accountCacheFilterCohort][]service.AccountCacheFilterSample)
-		for _, row := range samples {
-			key := accountCacheFilterCohort{accountID: row.accountID, model: row.model}
-			byCohort[key] = append(byCohort[key], row.sample)
-		}
-		states, err := loadAccountCacheFilterStates(ctx, tx, groupID, now)
-		if err != nil {
-			return nil, fmt.Errorf("load account cache filter state for group %d: %w", groupID, err)
-		}
-		upserts := make([]accountCacheFilterStateUpsert, 0)
-		periods := make([]accountCacheFilterPeriodInsert, 0)
-		for cohort, cohortSamples := range byCohort {
-			assessments := service.AssessAccountCacheFilter(cohortSamples)
-			for _, assessment := range assessments {
-				identity := accountCacheFilterIdentity{accountID: cohort.accountID, model: cohort.model, userID: assessment.UserID}
-				previous := states[identity]
-				if previous.lastMinute.Valid && !previous.lastMinute.Time.Before(targetStart) {
-					continue // The same completed minute must never count twice.
-				}
-				streak := nextAccountCacheFilterStreak(assessment, previous, targetStart, now)
-				manualUntil := (*time.Time)(nil)
-				if previous.manualUntil.Valid {
-					manualUntil = &previous.manualUntil.Time
-				}
-				upserts = append(upserts, accountCacheFilterStateUpsert{
-					AccountID: cohort.accountID, Model: cohort.model, UserID: assessment.UserID,
-					LowStreak: streak, LastMinute: targetStart, ManualExemptUntil: manualUntil,
-					UserCachePct: assessment.UserCachePct, PeerMedianCachePct: assessment.PeerMedianCachePct,
-					PeerLowerQuartilePct: assessment.PeerLowerQuartilePct, PeerUsers: assessment.PeerUsers,
-					Requests: assessment.Requests, InputTokens: assessment.InputTokens, UpdatedAt: now,
-				})
-				if streak >= cacheFilterConsecutiveMinutes {
-					periods = append(periods, accountCacheFilterPeriodInsert{
-						GroupID: groupID, AccountID: cohort.accountID, Model: cohort.model, UserID: assessment.UserID,
-						ExcludedFrom: now, ExcludedUntil: now.Add(cacheFilterDuration),
-						DetectedAt: now, UserCachePct: assessment.UserCachePct,
-						PeerMedianCachePct:   assessment.PeerMedianCachePct,
-						PeerLowerQuartilePct: assessment.PeerLowerQuartilePct,
-						PeerUsers:            assessment.PeerUsers, Requests: assessment.Requests, InputTokens: assessment.InputTokens,
-					})
-				}
-			}
-		}
-		if err := upsertAccountCacheFilterStates(ctx, tx, groupID, upserts); err != nil {
-			return nil, fmt.Errorf("update account cache filter state for group %d: %w", groupID, err)
-		}
-		if err := insertAccountCacheFilterPeriods(ctx, tx, periods); err != nil {
-			return nil, fmt.Errorf("record account cache filter exclusions for group %d: %w", groupID, err)
+		if err = saveCacheFilterBuckets(ctx, tx, groupID, buckets, now); err != nil {
+			return nil, err
 		}
 	}
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM account_cache_filter_states WHERE updated_at < $1`, now.Add(-24*time.Hour)); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM account_cache_filter_states WHERE updated_at < $1`, now.Add(-24*time.Hour)); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM account_cache_filter_periods WHERE excluded_until < $1`, now.Add(-90*24*time.Hour)); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM account_cache_filter_periods WHERE excluded_until < $1`, now.Add(-90*24*time.Hour)); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	windowByGroup := make(map[int64]int, len(rules))
-	for groupID, config := range rules {
-		if config.rule.Enabled {
-			windowByGroup[groupID] = config.routingWindow
-		}
-	}
-	adjustments, err := loadAccountCacheFilterAdjustments(ctx, r.db, now, windowByGroup)
+	adjustments, err := loadAccountCacheFilterAdjustments(ctx, tx, now, windows)
 	if err != nil {
 		return nil, err
 	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
 	snapshots := make(map[int64]service.AccountCacheFilterSnapshot, len(rules))
-	for groupID := range rules {
-		if adjustments[groupID] == nil {
-			adjustments[groupID] = make(map[int64]service.AccountCacheFilterAdjustment)
-		}
-		snapshots[groupID] = service.AccountCacheFilterSnapshot{
-			WindowMinutes: rules[groupID].routingWindow,
-			ByAccount:     adjustments[groupID],
-		}
+	for id, config := range rules {
+		snapshots[id] = service.AccountCacheFilterSnapshot{WindowMinutes: config.routingWindow, ByAccount: adjustments[id]}
 	}
 	return snapshots, nil
 }
 
-type accountCacheFilterCohort struct {
+type cacheFilterLine struct {
 	accountID int64
 	model     string
 }
 
-func loadAccountCacheFilterSamples(ctx context.Context, tx *sql.Tx, groupID int64, start, targetStart, end time.Time) ([]accountCacheFilterSampleRow, error) {
-	rows, err := tx.QueryContext(ctx, `
-SELECT ul.account_id,
-       COALESCE(NULLIF(TRIM(ul.requested_model), ''), NULLIF(TRIM(ul.model), ''), 'unknown') AS model,
-       ul.user_id,
-       COUNT(DISTINCT COALESCE(NULLIF(ul.request_id, ''), 'usage:' || ul.id::text)),
-       COALESCE(SUM(GREATEST(ul.input_tokens,0)::BIGINT + GREATEST(ul.cache_creation_tokens,0)::BIGINT + GREATEST(ul.cache_read_tokens,0)::BIGINT),0),
-       COALESCE(SUM(GREATEST(ul.cache_read_tokens,0)::BIGINT),0),
-       COUNT(DISTINCT COALESCE(NULLIF(ul.request_id, ''), 'usage:' || ul.id::text)) FILTER (WHERE ul.created_at >= $3)
-FROM usage_logs ul
-WHERE ul.group_id=$1 AND ul.created_at >= $2 AND ul.created_at < $4
-  AND ul.account_id > 0 AND ul.user_id > 0 AND ul.actual_cost > 0
-  AND COALESCE(ul.request_type,0) NOT IN (4,6)
-  AND NOT ul.force_cache_billing
-  AND ul.user_agent IS DISTINCT FROM $5
-GROUP BY ul.account_id, model, ul.user_id`, groupID, start, targetStart, end, service.ChannelIdleProbeAgent)
+type cacheFilterBucket struct {
+	AccountID int64     `json:"account_id"`
+	Model     string    `json:"model"`
+	UserID    int64     `json:"user_id"`
+	Start     time.Time `json:"bucket_start"`
+	Requests  int64     `json:"requests"`
+	Input     int64     `json:"input_tokens"`
+	Read      int64     `json:"read_tokens"`
+	PeerMean  float64   `json:"peer_mean"`
+	PeerUsers int       `json:"peer_users"`
+}
+
+const cacheSampleEligible = `ul.group_id=$1 AND ul.account_id>0 AND ul.user_id>0 AND ul.actual_cost>0
+ AND COALESCE(ul.request_type,0) NOT IN (4,6) AND NOT ul.force_cache_billing
+ AND ul.user_agent IS DISTINCT FROM $3 AND ul.created_at < $2`
+
+const cacheSampleColumns = `ul.account_id, ` + channelMonitorV2ModelSQL + ` AS request_model,ul.user_id,ul.created_at,
+ GREATEST(ul.input_tokens,0)::BIGINT + GREATEST(ul.cache_creation_tokens,0)::BIGINT + GREATEST(ul.cache_read_tokens,0)::BIGINT AS total,
+ GREATEST(ul.cache_read_tokens,0)::BIGINT AS hits`
+
+const timedCacheSamples = `SELECT ` + cacheSampleColumns + ` FROM usage_logs ul WHERE ` + cacheSampleEligible + ` AND ul.created_at >= $4`
+
+// Seek to the next distinct (account, requested model) using the line index.
+// A busy line must never consume another line's N requests. Break timestamp
+// ties by usage ID before aggregating, including at the boundary of a minute.
+const countedCacheSamples = `WITH RECURSIVE lines(account_id,request_model) AS (
+ (SELECT ul.account_id,` + channelMonitorV2ModelSQL + ` FROM usage_logs ul WHERE ` + cacheSampleEligible + `
+  ORDER BY 1,2 LIMIT 1)
+ UNION ALL
+ SELECT n.* FROM lines l CROSS JOIN LATERAL (
+  SELECT ul.account_id,` + channelMonitorV2ModelSQL + ` FROM usage_logs ul WHERE ` + cacheSampleEligible + `
+   AND (ul.account_id,` + channelMonitorV2ModelSQL + `) > (l.account_id,l.request_model)
+  ORDER BY 1,2 LIMIT 1
+ ) n
+)
+SELECT s.* FROM lines l CROSS JOIN LATERAL (
+ SELECT ` + cacheSampleColumns + ` FROM usage_logs ul WHERE ` + cacheSampleEligible + `
+ AND ul.account_id=l.account_id AND ` + channelMonitorV2ModelSQL + `=l.request_model
+ ORDER BY ul.created_at DESC,ul.id DESC LIMIT $4
+) s`
+
+func loadAccountCacheFilterSamples(ctx context.Context, tx *sql.Tx, groupID int64, rule service.AccountCacheFilterRule, now time.Time) ([]cacheFilterBucket, error) {
+	query := timedCacheSamples
+	var bound any = now.Add(-time.Duration(rule.WindowSize) * time.Minute)
+	if rule.WindowMode == service.CacheFilterRequests {
+		query = countedCacheSamples
+		bound = rule.WindowSize
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT account_id,request_model,user_id,date_trunc('minute',created_at),
+ COUNT(*),SUM(total),SUM(hits) FROM (`+query+`) samples GROUP BY 1,2,3,4`, groupID, now, service.ChannelIdleProbeAgent, bound)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var result []accountCacheFilterSampleRow
+	lines := make(map[cacheFilterLine][]cacheFilterBucket)
 	for rows.Next() {
-		var row accountCacheFilterSampleRow
-		if err := rows.Scan(&row.accountID, &row.model, &row.sample.UserID, &row.sample.Requests, &row.sample.InputTokens, &row.sample.CacheRead, &row.sample.NewRequests); err != nil {
+		var b cacheFilterBucket
+		if err := rows.Scan(&b.AccountID, &b.Model, &b.UserID, &b.Start, &b.Requests, &b.Input, &b.Read); err != nil {
 			return nil, err
 		}
-		result = append(result, row)
+		k := cacheFilterLine{b.AccountID, b.Model}
+		lines[k] = append(lines[k], b)
 	}
-	return result, rows.Err()
-}
-
-func loadAccountCacheFilterStates(ctx context.Context, tx *sql.Tx, groupID int64, now time.Time) (map[accountCacheFilterIdentity]accountCacheFilterStateRow, error) {
-	rows, err := tx.QueryContext(ctx, `
-SELECT s.account_id,s.model,s.user_id,s.low_streak,s.last_evaluated_minute,s.manual_exempt_until,
-       EXISTS (SELECT 1 FROM account_cache_filter_periods p
-               WHERE p.group_id=s.group_id AND p.account_id=s.account_id AND p.model=s.model AND p.user_id=s.user_id
-                 AND p.excluded_from <= $2 AND p.excluded_until > $2)
-FROM account_cache_filter_states s WHERE s.group_id=$1`, groupID, now)
-	if err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	result := make(map[accountCacheFilterIdentity]accountCacheFilterStateRow)
-	for rows.Next() {
-		var row accountCacheFilterStateRow
-		if err := rows.Scan(&row.identity.accountID, &row.identity.model, &row.identity.userID, &row.lowStreak, &row.lastMinute, &row.manualUntil, &row.active); err != nil {
-			return nil, err
+	var filtered []cacheFilterBucket
+	for _, buckets := range lines {
+		samples := make([]service.AccountCacheFilterSample, 0, len(buckets))
+		for _, b := range buckets {
+			samples = append(samples, service.AccountCacheFilterSample{UserID: b.UserID, Requests: b.Requests, InputTokens: b.Input, CacheRead: b.Read})
 		}
-		result[row.identity] = row
+		results := service.AssessAccountCacheFilter(samples)
+		for _, b := range buckets {
+			a := results[b.UserID]
+			if !a.Outlier {
+				continue
+			}
+			b.PeerMean, b.PeerUsers = a.PeerMeanCachePct, a.PeerUsers
+			filtered = append(filtered, b)
+		}
 	}
-	return result, rows.Err()
+	return filtered, nil
 }
 
-type accountCacheFilterPeriodInsert struct {
-	GroupID              int64     `json:"group_id"`
-	AccountID            int64     `json:"account_id"`
-	Model                string    `json:"model"`
-	UserID               int64     `json:"user_id"`
-	ExcludedFrom         time.Time `json:"excluded_from"`
-	ExcludedUntil        time.Time `json:"excluded_until"`
-	DetectedAt           time.Time `json:"detected_at"`
-	UserCachePct         float64   `json:"user_cache_pct"`
-	PeerMedianCachePct   float64   `json:"peer_median_cache_pct"`
-	PeerLowerQuartilePct float64   `json:"peer_lower_quartile_cache_pct"`
-	PeerUsers            int       `json:"peer_users"`
-	Requests             int64     `json:"requests"`
-	InputTokens          int64     `json:"input_tokens"`
-}
-
-func upsertAccountCacheFilterStates(ctx context.Context, tx *sql.Tx, groupID int64, values []accountCacheFilterStateUpsert) error {
-	if len(values) == 0 {
+func saveCacheFilterBuckets(ctx context.Context, tx *sql.Tx, groupID int64, buckets []cacheFilterBucket, now time.Time) error {
+	if len(buckets) == 0 {
 		return nil
 	}
-	raw, err := json.Marshal(values)
+	raw, err := json.Marshal(buckets)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO account_cache_filter_states (
-  group_id,account_id,model,user_id,low_streak,last_evaluated_minute,manual_exempt_until,
-  user_cache_pct,peer_median_cache_pct,peer_lower_quartile_cache_pct,peer_users,sample_requests,sample_input_tokens,updated_at
-)
-SELECT $1,x.account_id,x.model,x.user_id,x.low_streak,x.last_minute,x.manual_exempt_until,
-       x.user_cache_pct,x.peer_median_cache_pct,x.peer_lower_quartile_cache_pct,x.peer_users,x.requests,x.input_tokens,x.updated_at
-FROM jsonb_to_recordset($2::jsonb) AS x(
-  account_id BIGINT, model TEXT, user_id BIGINT, low_streak INTEGER, last_minute TIMESTAMPTZ,
-  manual_exempt_until TIMESTAMPTZ, user_cache_pct DOUBLE PRECISION, peer_median_cache_pct DOUBLE PRECISION,
-  peer_lower_quartile_cache_pct DOUBLE PRECISION, peer_users INTEGER, requests BIGINT, input_tokens BIGINT, updated_at TIMESTAMPTZ
-)
-ON CONFLICT (group_id,account_id,model,user_id) DO UPDATE SET
-  low_streak=EXCLUDED.low_streak,last_evaluated_minute=EXCLUDED.last_evaluated_minute,
-  manual_exempt_until=EXCLUDED.manual_exempt_until,user_cache_pct=EXCLUDED.user_cache_pct,
-  peer_median_cache_pct=EXCLUDED.peer_median_cache_pct,peer_lower_quartile_cache_pct=EXCLUDED.peer_lower_quartile_cache_pct,
-  peer_users=EXCLUDED.peer_users,sample_requests=EXCLUDED.sample_requests,
-	  sample_input_tokens=EXCLUDED.sample_input_tokens,updated_at=EXCLUDED.updated_at`, groupID, string(raw))
-	return err
-}
-
-func insertAccountCacheFilterPeriods(ctx context.Context, tx *sql.Tx, values []accountCacheFilterPeriodInsert) error {
-	if len(values) == 0 {
-		return nil
-	}
-	raw, err := json.Marshal(values)
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO account_cache_filter_periods (
-  group_id,account_id,model,user_id,excluded_from,excluded_until,detected_at,user_cache_pct,
-  peer_median_cache_pct,peer_lower_quartile_cache_pct,peer_users,sample_requests,sample_input_tokens
-)
-SELECT x.group_id,x.account_id,x.model,x.user_id,x.excluded_from,x.excluded_until,x.detected_at,x.user_cache_pct,
-       x.peer_median_cache_pct,x.peer_lower_quartile_cache_pct,x.peer_users,x.requests,x.input_tokens
-FROM jsonb_to_recordset($1::jsonb) AS x(
-  group_id BIGINT,account_id BIGINT,model TEXT,user_id BIGINT,excluded_from TIMESTAMPTZ,excluded_until TIMESTAMPTZ,
-  detected_at TIMESTAMPTZ,user_cache_pct DOUBLE PRECISION,peer_median_cache_pct DOUBLE PRECISION,
-  peer_lower_quartile_cache_pct DOUBLE PRECISION,peer_users INTEGER,requests BIGINT,input_tokens BIGINT
-)`, string(raw))
+	_, err = tx.ExecContext(ctx, `INSERT INTO account_cache_filter_buckets
+ (group_id,account_id,model,user_id,bucket_start,platform,input_tokens,read_tokens,requests,peer_mean,peer_users,evaluated_at)
+ SELECT $1,b.account_id,b.model,b.user_id,b.bucket_start,`+channelMonitorV2PlatformSQL+`,
+ b.input_tokens,b.read_tokens,b.requests,b.peer_mean,b.peer_users,$3
+ FROM jsonb_to_recordset($2::jsonb) AS b(account_id bigint,model text,user_id bigint,bucket_start timestamptz,
+ input_tokens bigint,read_tokens bigint,requests bigint,peer_mean double precision,peer_users int)
+ JOIN accounts a ON a.id=b.account_id JOIN groups g ON g.id=$1
+ WHERE NOT EXISTS (SELECT 1 FROM account_cache_filter_states s WHERE s.group_id=$1 AND s.account_id=b.account_id
+ AND s.model=b.model AND s.user_id=b.user_id AND s.manual_exempt_until>$3)`, groupID, string(raw), now)
 	return err
 }
 
@@ -398,22 +243,13 @@ WITH routing_windows AS (
   SELECT group_id,window_minutes
   FROM jsonb_to_recordset($2::jsonb) AS x(group_id BIGINT,window_minutes INTEGER)
 )
-SELECT p.group_id,p.account_id,
-       COALESCE(SUM(GREATEST(ul.cache_read_tokens,0)::BIGINT),0),
-       COALESCE(SUM(GREATEST(ul.input_tokens,0)::BIGINT + GREATEST(ul.cache_creation_tokens,0)::BIGINT + GREATEST(ul.cache_read_tokens,0)::BIGINT),0)
-FROM account_cache_filter_periods p
+SELECT p.group_id,p.account_id,SUM(p.read_tokens),SUM(p.input_tokens)
+FROM account_cache_filter_buckets p
 JOIN routing_windows rw ON rw.group_id=p.group_id
-JOIN usage_logs ul ON ul.group_id=p.group_id AND ul.account_id=p.account_id AND ul.user_id=p.user_id
-  AND COALESCE(NULLIF(TRIM(ul.requested_model),''),NULLIF(TRIM(ul.model),''),'unknown')=p.model
-  AND ul.created_at >= p.excluded_from AND ul.created_at < p.excluded_until
-WHERE p.excluded_from <= $1 AND p.excluded_until > $1
-  AND ul.created_at < $1
-  AND date_trunc('minute',ul.created_at) > date_trunc('minute',$1) - rw.window_minutes * INTERVAL '1 minute'
-  AND date_trunc('minute',ul.created_at) <= date_trunc('minute',$1)
-  AND ul.actual_cost > 0 AND COALESCE(ul.request_type,0) NOT IN (4,6)
-	  AND NOT ul.force_cache_billing AND ul.user_agent IS DISTINCT FROM $3
-
-GROUP BY p.group_id,p.account_id`, now, string(rawWindows), service.ChannelIdleProbeAgent)
+WHERE p.evaluated_at > $1::timestamptz - $3 * INTERVAL '1 second'
+ AND p.bucket_start > date_trunc('minute',$1::timestamptz)-rw.window_minutes*INTERVAL '1 minute'
+ AND p.bucket_start <= date_trunc('minute',$1::timestamptz)
+GROUP BY p.group_id,p.account_id`, now, string(rawWindows), service.AccountCacheFilterSnapshotTTL.Seconds())
 	if err != nil {
 		return nil, err
 	}
@@ -446,18 +282,19 @@ func (r *channelMonitorV2Repository) GetActiveAccountCacheFilterAdjustments(ctx 
 func (r *channelMonitorV2Repository) ListAccountCacheFilters(ctx context.Context, groupID int64, now time.Time) ([]service.AccountCacheFilterStatus, error) {
 	query := `
 SELECT p.group_id,p.account_id,COALESCE(a.name,''),p.user_id,COALESCE(u.email,''),COALESCE(u.username,''),
-       p.model,p.user_cache_pct,p.peer_median_cache_pct,p.peer_lower_quartile_cache_pct,p.peer_users,
-       p.sample_input_tokens,p.sample_requests,p.detected_at,p.excluded_until
-FROM account_cache_filter_periods p
+       p.model,100.0*SUM(p.read_tokens)/NULLIF(SUM(p.input_tokens),0),MAX(p.peer_mean),MAX(p.peer_users),
+       SUM(p.input_tokens),SUM(p.requests),MAX(p.evaluated_at)
+FROM account_cache_filter_buckets p
 JOIN accounts a ON a.id=p.account_id
 JOIN users u ON u.id=p.user_id
-WHERE p.excluded_until > $1`
-	args := []any{now}
+WHERE p.evaluated_at > $1`
+	args := []any{now.Add(-service.AccountCacheFilterSnapshotTTL)}
 	if groupID > 0 {
 		query += ` AND p.group_id=$2`
 		args = append(args, groupID)
 	}
-	query += ` ORDER BY p.excluded_until,p.group_id,p.account_id,p.model,p.user_id`
+	query += ` GROUP BY p.group_id,p.account_id,a.name,p.user_id,u.email,u.username,p.model
+ ORDER BY p.group_id,p.account_id,p.model,p.user_id`
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -467,8 +304,8 @@ WHERE p.excluded_until > $1`
 	for rows.Next() {
 		var item service.AccountCacheFilterStatus
 		if err := rows.Scan(&item.GroupID, &item.AccountID, &item.AccountName, &item.UserID, &item.UserEmail, &item.UserName,
-			&item.Model, &item.UserCachePct, &item.PeerMedianCachePct, &item.PeerLowerQuartilePct, &item.PeerUsers,
-			&item.InputTokens, &item.Requests, &item.DetectedAt, &item.ExcludedUntil); err != nil {
+			&item.Model, &item.UserCachePct, &item.PeerMeanCachePct, &item.PeerUsers,
+			&item.InputTokens, &item.Requests, &item.DetectedAt); err != nil {
 			return nil, err
 		}
 		result = append(result, item)
@@ -482,9 +319,9 @@ func (r *channelMonitorV2Repository) ReleaseAccountCacheFilter(ctx context.Conte
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE account_cache_filter_periods SET excluded_until=$5
-WHERE group_id=$1 AND account_id=$2 AND user_id=$3 AND model=$4 AND excluded_from <= $5 AND excluded_until > $5`,
-		groupID, accountID, userID, model, now)
+	result, err := tx.ExecContext(ctx, `DELETE FROM account_cache_filter_buckets
+WHERE group_id=$1 AND account_id=$2 AND user_id=$3 AND model=$4 AND evaluated_at > $5`,
+		groupID, accountID, userID, model, now.Add(-service.AccountCacheFilterSnapshotTTL))
 	if err != nil {
 		return err
 	}

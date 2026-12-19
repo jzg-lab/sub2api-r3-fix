@@ -17,7 +17,7 @@ vi.mock('@/api/admin', async () => {
 const rule: AccountRoutingRule = {
   enabled: true, window_minutes: 10, max_ttft_seconds: 5, min_success_pct: 90, min_cache_pct: 80,
   min_attempts: 10, trial_enabled: false, trial_pct: 2,
-  cache_filter: { enabled: false }
+  cache_filter: { enabled: false, window_mode: 'minutes', window_size: 30 }
 }
 const groups = [{ id: 2, name: 'Group 2' }, { id: 4, name: 'Group 4' }] as AdminGroup[]
 function open() {
@@ -93,7 +93,7 @@ describe('Account routing', () => {
     expect(trial.attributes('aria-checked')).toBe('false')
     wrapper.unmount()
   })
-  it('uses one cache switch and saves without legacy thresholds or trial changes', async () => {
+  it('offers only one rolling window and keeps the trial independent', async () => {
     get.mockResolvedValueOnce({ rule: { ...rule, cache_filter: { enabled: false, min_peer_gap_pct: 30 } } })
     const wrapper = open()
     await flushPromises()
@@ -102,18 +102,40 @@ describe('Account routing', () => {
     expect(toggle.attributes('aria-checked')).toBe('false')
     expect(section.find('input').exists()).toBe(false)
     await toggle.trigger('click')
-    expect(section.find('input').exists()).toBe(false)
+    expect(section.findAll('input')).toHaveLength(1)
+    const size = section.get<HTMLInputElement>('input')
+    expect(size.element.valueAsNumber).toBe(30)
+    await section.get('select').setValue('requests')
+    expect(size.element.valueAsNumber).toBe(1000)
+    await size.setValue('79')
+    expect(size.element.checkValidity()).toBe(false)
+    await size.setValue('500')
     expect(section.text()).toContain('当前没有异常缓存用户')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(save).toHaveBeenCalledWith(4, { ...rule, cache_filter: { enabled: true } })
+    expect(save).toHaveBeenCalledWith(4, { ...rule, cache_filter: { enabled: true, window_mode: 'requests', window_size: 500 } })
+    wrapper.unmount()
+  })
+  it('restores a saved count window and can switch to a custom time', async () => {
+    get.mockResolvedValueOnce({ rule: { ...rule, cache_filter: { enabled: true, window_mode: 'requests', window_size: 800 } } })
+    const wrapper = open()
+    await flushPromises()
+    const section = wrapper.get('section')
+    const size = section.get<HTMLInputElement>('input')
+    expect(size.element.valueAsNumber).toBe(800)
+    await section.get('select').setValue('minutes')
+    expect(size.element.valueAsNumber).toBe(30)
+    await size.setValue('15')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith(4, { ...rule, cache_filter: { enabled: true, window_mode: 'minutes', window_size: 15 } })
     wrapper.unmount()
   })
   it('keeps current exclusions visible and lets admins disable the filter', async () => {
     get.mockResolvedValueOnce({ rule: { ...rule, cache_filter: { enabled: true } } })
     list.mockResolvedValueOnce({ data: { items: [{
       user_id: 7, account_id: 2, user_name: 'Demo', model: 'Example', peer_users: 4,
-      user_cache_pct: 50, peer_median_cache_pct: 65, excluded_until: new Date(Date.now() + 60000).toISOString()
+      user_cache_pct: 50, peer_mean_cache_pct: 65
     }] } })
     const wrapper = open()
     await flushPromises()

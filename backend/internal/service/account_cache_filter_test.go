@@ -14,12 +14,12 @@ func TestAssessAccountCacheFilterComparesUsersEqually(t *testing.T) {
 	assessments := AssessAccountCacheFilter([]AccountCacheFilterSample{
 		// Combine rows for one user before applying the sample requirements.
 		{UserID: 1, Requests: 10, InputTokens: 20000},
-		{UserID: 1, Requests: 10, NewRequests: 1, InputTokens: 30000, CacheRead: 5000},
+		{UserID: 1, Requests: 10, InputTokens: 30000, CacheRead: 5000},
 		{UserID: 2, Requests: 2000, InputTokens: 5000000, CacheRead: 4000000},
 		cacheFilterSample(3, 90), cacheFilterSample(4, 90), cacheFilterSample(5, 100),
-		{UserID: 6, Requests: 19, NewRequests: 1, InputTokens: 50000},
-		{UserID: 7, Requests: 20, NewRequests: 1, InputTokens: 49999},
-		{UserID: 0, Requests: 100, NewRequests: 1, InputTokens: 100000},
+		{UserID: 6, Requests: 19, InputTokens: 50000},
+		{UserID: 7, Requests: 20, InputTokens: 49999},
+		{UserID: 0, Requests: 100, InputTokens: 100000},
 	})
 
 	low := assessments[1]
@@ -28,12 +28,11 @@ func TestAssessAccountCacheFilterComparesUsersEqually(t *testing.T) {
 	require.EqualValues(t, 50000, low.InputTokens)
 	require.Equal(t, 4, low.PeerUsers)
 	require.InDelta(t, 10, low.UserCachePct, 0.0001)
-	require.InDelta(t, 90, low.PeerMedianCachePct, 0.0001)
-	require.InDelta(t, 87.5, low.PeerLowerQuartilePct, 0.0001)
+	require.InDelta(t, 90, low.PeerMeanCachePct, 0.0001)
 	require.False(t, assessments[6].Outlier)
 	require.False(t, assessments[7].Outlier)
-	require.NotContains(t, assessments, int64(2))
-	require.NotContains(t, assessments, int64(5))
+	require.Contains(t, assessments, int64(2))
+	require.Contains(t, assessments, int64(5))
 	require.NotContains(t, assessments, int64(0))
 }
 
@@ -83,7 +82,6 @@ func TestAssessAccountCacheFilterPeerVariance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			samples := []AccountCacheFilterSample{cacheFilterSample(1, tc.user)}
-			samples[0].NewRequests = 1
 			for i, pct := range tc.peers {
 				samples = append(samples, cacheFilterSample(int64(i+2), pct))
 			}

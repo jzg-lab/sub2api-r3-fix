@@ -893,6 +893,31 @@ func sanitizeChannelMonitorV2ErrorDetail(message string) string {
 	return message
 }
 
+// Join a single rolling adjustment per fact key. Keep it out of persisted
+// rollups: a recovered user's samples must reappear on the next read.
+func rollingCacheJoin(filter service.ChannelMonitorV2Filter, perUser bool) string {
+	bucket := "bucket_start"
+	if seconds := channelMonitorV2FixedBucketSeconds(filter); seconds > 0 {
+		bucket = fmt.Sprintf("date_bin(INTERVAL '%d seconds',bucket_start,%s)", seconds, channelMonitorV2DateBinOrigin)
+	}
+	user, match := "", ""
+	if perUser {
+		user, match = ",user_id", " AND cf.user_id=m.user_id"
+	}
+	return ` LEFT JOIN (SELECT ` + bucket + ` AS bucket,platform,group_id,model` + user + `,
+ SUM(input_tokens) AS inputs,SUM(read_tokens) AS reads,SUM(requests) AS requests
+ FROM account_cache_filter_buckets b
+ WHERE evaluated_at > NOW() - ` + fmt.Sprint(service.AccountCacheFilterSnapshotTTL.Seconds()) + ` * INTERVAL '1 second'
+ AND b.bucket_start < COALESCE((SELECT data_through FROM channel_monitor_v2_watermarks WHERE id=1),NOW())
+ -- Historical exclusions are already baked into facts. Never subtract the
+ -- same user's legacy minute twice when switching to rolling windows.
+ AND NOT EXISTS (SELECT 1 FROM account_cache_filter_periods p
+   WHERE p.group_id=b.group_id AND p.account_id=b.account_id AND p.model=b.model AND p.user_id=b.user_id
+   AND p.excluded_from < b.bucket_start + INTERVAL '1 minute' AND p.excluded_until > b.bucket_start)
+ GROUP BY 1,platform,group_id,model` + user + `) cf
+ ON cf.bucket=m.bucket_start AND cf.group_id=m.group_id AND cf.model=m.model AND cf.platform=m.platform` + match + " "
+}
+
 func (r *channelMonitorV2Repository) GetUsers(ctx context.Context, filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config, admin bool) (*service.ChannelMonitorV2List[service.ChannelMonitorV2UserRow], error) {
 	coverage, err := r.loadCoverage(ctx, filter)
 	if err != nil {
@@ -902,8 +927,8 @@ func (r *channelMonitorV2Repository) GetUsers(ctx context.Context, filter servic
 	filter = effectiveFilter
 	where, args, _ := channelMonitorV2WhereWithRollup(filter, cfg, "m")
 	query := `SELECT m.user_id,COALESCE(u.email,''),COALESCE(u.username,''),m.platform,m.model,
-	SUM(m.success_requests),SUM(m.error_requests),SUM(m.input_tokens),SUM(m.output_tokens),SUM(m.cache_creation_tokens),SUM(m.cache_read_tokens),SUM(m.cache_excluded_input_tokens),SUM(m.cache_excluded_read_tokens),SUM(m.cache_excluded_requests),SUM(m.ttft_sum_ms),SUM(m.ttft_count),SUM(m.duration_sum_ms),SUM(m.duration_count)
-	FROM ` + channelMonitorV2UserMetricsTable(filter) + ` m LEFT JOIN users u ON u.id=m.user_id ` + where + ` GROUP BY m.user_id,u.email,u.username,m.platform,m.model`
+	SUM(m.success_requests),SUM(m.error_requests),SUM(m.input_tokens),SUM(m.output_tokens),SUM(m.cache_creation_tokens),SUM(m.cache_read_tokens),SUM(m.cache_excluded_input_tokens+COALESCE(cf.inputs,0)),SUM(m.cache_excluded_read_tokens+COALESCE(cf.reads,0)),SUM(m.cache_excluded_requests+COALESCE(cf.requests,0)),SUM(m.ttft_sum_ms),SUM(m.ttft_count),SUM(m.duration_sum_ms),SUM(m.duration_count)
+	FROM ` + channelMonitorV2UserMetricsTable(filter) + ` m ` + rollingCacheJoin(filter, true) + ` LEFT JOIN users u ON u.id=m.user_id ` + where + ` GROUP BY m.user_id,u.email,u.username,m.platform,m.model`
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -996,7 +1021,7 @@ func (r *channelMonitorV2Repository) loadFacts(ctx context.Context, filter servi
 			group = bucketExpr + "," + group
 		}
 	}
-	query := `SELECT ` + bucketExpr + `,m.platform,m.group_id,COALESCE(g.name,''),m.model,SUM(m.success_requests),SUM(m.error_requests),SUM(m.upstream_affected_requests),SUM(m.upstream_attempt_count),SUM(m.input_tokens),SUM(m.output_tokens),SUM(m.cache_creation_tokens),SUM(m.cache_read_tokens),SUM(m.cache_excluded_input_tokens),SUM(m.cache_excluded_read_tokens),SUM(m.cache_excluded_requests),SUM(m.ttft_sum_ms),SUM(m.ttft_count),SUM(m.duration_sum_ms),SUM(m.duration_count) FROM ` + channelMonitorV2MetricsTable(filter) + ` m LEFT JOIN groups g ON g.id=NULLIF(m.group_id,0) ` + where + ` GROUP BY ` + group
+	query := `SELECT ` + bucketExpr + `,m.platform,m.group_id,COALESCE(g.name,''),m.model,SUM(m.success_requests),SUM(m.error_requests),SUM(m.upstream_affected_requests),SUM(m.upstream_attempt_count),SUM(m.input_tokens),SUM(m.output_tokens),SUM(m.cache_creation_tokens),SUM(m.cache_read_tokens),SUM(m.cache_excluded_input_tokens+COALESCE(cf.inputs,0)),SUM(m.cache_excluded_read_tokens+COALESCE(cf.reads,0)),SUM(m.cache_excluded_requests+COALESCE(cf.requests,0)),SUM(m.ttft_sum_ms),SUM(m.ttft_count),SUM(m.duration_sum_ms),SUM(m.duration_count) FROM ` + channelMonitorV2MetricsTable(filter) + ` m ` + rollingCacheJoin(filter, false) + ` LEFT JOIN groups g ON g.id=NULLIF(m.group_id,0) ` + where + ` GROUP BY ` + group
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

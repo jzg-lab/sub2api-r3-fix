@@ -648,6 +648,8 @@ export interface AccountRoutingRule {
 
 export interface AccountCacheFilterRule {
   enabled: boolean
+  window_mode: 'minutes' | 'requests'
+  window_size: number
 }
 
 export interface AccountCacheFilterStatus {
@@ -659,13 +661,11 @@ export interface AccountCacheFilterStatus {
   user_name?: string
   model: string
   user_cache_pct: number
-  peer_median_cache_pct: number
-  peer_lower_quartile_cache_pct: number
+  peer_mean_cache_pct: number
   peer_users: number
   input_tokens: number
   requests: number
   detected_at: string
-  excluded_until: string
 }
 
 export interface AccountRoutingStatus {
