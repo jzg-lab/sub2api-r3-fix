@@ -109,7 +109,17 @@
             </span>
           </div>
 
-          <template v-for="item in personalNavItems" :key="item.path">
+          <template v-for="(item, index) in personalNavItems" :key="item.path">
+            <div
+              v-if="item.group === 'tools' && personalNavItems[index - 1]?.group !== 'tools'"
+              class="sidebar-section-title"
+              :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }"
+              :aria-hidden="sidebarCollapsed ? 'true' : 'false'"
+            >
+              <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">
+                {{ t('membership.tools') }}
+              </span>
+            </div>
             <GuideMenu v-if="item.path === '/connect'" :collapsed="sidebarCollapsed" @expand="toggleSidebar" @navigate="handleMenuItemClick" />
             <router-link v-else
               :to="item.path"
@@ -219,6 +229,7 @@ interface NavItem {
   path: string
   label: string
   icon: unknown
+  group?: string
   iconSvg?: string
   hideInSimpleMode?: boolean
   children?: NavItem[]
