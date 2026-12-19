@@ -14,7 +14,7 @@ import (
 
 func appendManualQualityAnswer(run *manualQualityRun, text string) error {
 	if len(run.result.Answer)+len(text) > manualQualityMaxAnswer {
-		return errors.New("answer exceeded the 256 KiB storage limit")
+		return errManualQualityAnswerTooLarge
 	}
 	run.result.Answer += text
 	return nil
@@ -48,8 +48,9 @@ func mergeManualQualityUsage(run *manualQualityRun, usage gjson.Result) {
 // result requires a complete final answer, not a bare EOF or partial reasoning.
 func processManualQualityStream(c *gin.Context, body io.Reader, protocol string) error {
 	run := manualQuality(c)
-	scanner := bufio.NewScanner(io.LimitReader(body, 2<<20))
-	scanner.Buffer(make([]byte, 4096), 512<<10)
+	limitedBody := &io.LimitedReader{R: body, N: int64(manualQualityMaxUpstreamResponse + 1)}
+	scanner := bufio.NewScanner(limitedBody)
+	scanner.Buffer(make([]byte, 4096), manualQualityMaxUpstreamResponse)
 	dataLines := []string{}
 	finished := false
 	consume := func(raw string) error {
@@ -177,6 +178,9 @@ func processManualQualityStream(c *gin.Context, body io.Reader, protocol string)
 	}
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("read upstream stream: %w", err)
+	}
+	if limitedBody.N == 0 {
+		return errors.New("upstream response exceeded the size limit")
 	}
 	if len(dataLines) > 0 {
 		if err := consume(strings.Join(dataLines, "\n")); err != nil {

@@ -297,39 +297,36 @@
               </div>
             </div>
           </template>
-          <template #cell-workspace="{ row }">
-            <!-- r17am：workspace（chatgpt_account_id）短码展示。同色点=同空间，
-                 连坐归因一眼可判；悬停看全 ID 与席位数。 -->
-            <div v-if="workspaceIdOf(row)" class="flex items-center gap-1.5" :title="workspaceTitle(row)">
-              <span :class="['h-2 w-2 flex-shrink-0 rounded-full', workspaceDotClass(row)]" />
-              <span class="font-mono text-xs text-gray-600 dark:text-gray-300">{{ workspaceShortId(row) }}</span>
-            </div>
-            <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
-          </template>
-          <template #cell-capacity="{ row }">
-            <AccountCapacityCell :account="row">
-              <template #concurrency="{ colorClass, current }">
-                <AccountSchedulingField :account="row" field="concurrency" @updated="handleSchedulingUpdated($event, 'concurrency')" @editing="setSchedulingEditing(row.id, 'concurrency', $event)">
-                  <CapacityBadge :color-class="colorClass" :current="current" :max="row.concurrency">
-                    <Icon name="grid" size="xs" />
-                  </CapacityBadge>
-                </AccountSchedulingField>
-              </template>
-            </AccountCapacityCell>
-          </template>
           <template #cell-status="{ row }">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <AccountStatusIndicator
-                :account="row"
-                :usage="usageBatchByAccountId[String(row.id)] ?? null"
-                @show-temp-unsched="handleShowTempUnsched"
-              />
-              <button
-                v-if="canReloginAccount(row)"
-                type="button"
-                class="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400 whitespace-nowrap"
-                @click.stop="handleReAuth(row)"
-              ><Icon name="login" size="sm" />重新登录</button>
+            <div class="flex min-w-[12rem] max-w-[18rem] flex-col gap-1.5 whitespace-normal">
+              <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <div v-if="workspaceIdOf(row)" class="flex shrink-0 items-center gap-1.5" :title="workspaceTitle(row)">
+                  <span :class="['h-2 w-2 flex-shrink-0 rounded-full', workspaceDotClass(row)]" />
+                  <span class="font-mono text-xs text-gray-600 dark:text-gray-300">{{ workspaceShortId(row) }}</span>
+                </div>
+                <span v-else class="text-xs text-gray-400 dark:text-dark-500">—</span>
+                <AccountStatusIndicator
+                  class="min-w-0 max-w-full"
+                  :account="row"
+                  :usage="usageBatchByAccountId[String(row.id)] ?? null"
+                  @show-temp-unsched="handleShowTempUnsched"
+                />
+                <button
+                  v-if="canReloginAccount(row)"
+                  type="button"
+                  class="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400 whitespace-nowrap"
+                  @click.stop="handleReAuth(row)"
+                ><Icon name="login" size="sm" />重新登录</button>
+              </div>
+              <AccountCapacityCell layout="inline" :account="row">
+                <template #concurrency="{ colorClass, current }">
+                  <AccountSchedulingField :account="row" field="concurrency" @updated="handleSchedulingUpdated($event, 'concurrency')" @editing="setSchedulingEditing(row.id, 'concurrency', $event)">
+                    <CapacityBadge :color-class="colorClass" :current="current" :max="row.concurrency">
+                      <Icon name="grid" size="xs" />
+                    </CapacityBadge>
+                  </AccountSchedulingField>
+                </template>
+              </AccountCapacityCell>
             </div>
           </template>
           <template #cell-schedulable="{ row }">
@@ -381,12 +378,7 @@
                 </span>
               </template>
               <span v-else-if="healthLoading" class="text-[10px] text-gray-400 dark:text-dark-500">…</span>
-              <!-- r17an（2026-09-28 用户裁定「被判死的号也要可以主动检测、可以
-                   手动启用」）：判死号（pending_replace）双入口——
-                   ① 重新启用 = 复活唯一入口（认证针 1 针结业；静置暂停随请求
-                      显式解除，专用解暂停不动 schedulable）；
-                   ② 主动检测 = 诊断针（只落证据行不动状态机），满足「看看号
-                      回来没有」。 -->
+              <!-- pending_replace 的重新启用和救治入口保留在健康列。主动检测入口位于路由状态列。 -->
               <button
                 v-if="accountHealthById[row.id]?.state === 'pending_replace' && row.extra?.openai_rescue_terminated_at == null"
                 class="rounded border border-amber-400 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500 dark:text-amber-300 dark:hover:bg-amber-500/10"
@@ -408,23 +400,6 @@
               >
                 {{ rescuingAccount === row.id ? t('admin.accounts.health.rescueRunning') : t('admin.accounts.health.rescue') }}
               </button>
-              <button
-                class="rounded border border-gray-300 px-1.5 py-0.5 text-[10px] leading-4 text-gray-600 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700"
-                :disabled="probingAccounts.has(row.id)"
-                @click="handleProbeNow(row)"
-              >
-                {{ probingAccounts.has(row.id) ? t('admin.accounts.health.probeNowRunning') : t('admin.accounts.health.probeNow') }}
-              </button>
-            </div>
-            <div class="mt-1 flex flex-col items-start gap-1">
-              <button class="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700" @click="manualQualityAccount = row">
-                {{ t('admin.accounts.manualQuality.title') }}
-              </button>
-              <span v-if="manualQualityById[row.id]" class="max-w-[12rem] text-[10px] text-gray-500" :title="formatDateTime(manualQualityById[row.id].started_at)">
-                {{ t(`admin.accounts.manualQuality.${manualQualityById[row.id].kind}`) }} · {{ manualQualityById[row.id].model }}
-                <br />{{ t(`admin.accounts.manualQuality.status.${manualQualityById[row.id].status}`) }} · {{ formatDateTime(manualQualityById[row.id].started_at) }}
-              </span>
-              <span v-else class="text-[10px] text-gray-400">{{ t(manualQualityLoadError ? 'admin.accounts.manualQuality.summaryFailed' : 'admin.accounts.manualQuality.noResult') }}</span>
             </div>
           </template>
           <template #cell-today_stats="{ row }">
@@ -448,12 +423,34 @@
             </div>
           </template>
           <template #cell-routing="{ row }">
-            <AccountRoutingStatusCell
-              v-if="routingPreview?.rule.enabled && row.type === 'apikey'"
-              :rule="routingPreview.rule" :status="routingPreview.statuses?.[row.id]" :priority="row.priority"
-            />
-            <span v-else-if="routingError" class="text-xs text-gray-500">{{ t('admin.accounts.routing.unknown') }}</span>
-            <span v-else class="text-xs text-gray-400">—</span>
+            <div class="min-w-36 space-y-2 whitespace-normal">
+              <AccountRoutingStatusCell
+                v-if="routingPreview?.rule.enabled && row.type === 'apikey'"
+                :rule="routingPreview.rule" :status="routingPreview.statuses?.[row.id]" :priority="row.priority"
+              />
+              <span v-else-if="routingError && Number(params.group) > 0" class="text-xs text-gray-500">{{ t('admin.accounts.routing.unknown') }}</span>
+              <span v-else class="text-xs text-gray-400">—</span>
+              <div class="space-y-1 border-t border-gray-100 pt-1.5 dark:border-dark-700">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button class="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700" @click="manualQualityAccount = row">
+                    {{ t('admin.accounts.manualQuality.title') }}
+                  </button>
+                  <button
+                    v-if="isOpenAIOAuthHealthAccount(row)"
+                    class="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600 dark:text-gray-300 dark:hover:bg-dark-700"
+                    :disabled="probingAccounts.has(row.id)"
+                    @click="handleProbeNow(row)"
+                  >
+                    {{ probingAccounts.has(row.id) ? t('admin.accounts.health.probeNowRunning') : t('admin.accounts.health.probeNow') }}
+                  </button>
+                </div>
+                <span v-if="manualQualityById[row.id]" class="block max-w-48 text-[10px] leading-4 text-gray-500" :title="formatDateTime(manualQualityById[row.id].started_at)">
+                  {{ t(`admin.accounts.manualQuality.${manualQualityById[row.id].kind}`) }} · {{ manualQualityById[row.id].model }}
+                  <br />{{ t(`admin.accounts.manualQuality.status.${manualQualityById[row.id].status}`) }} · {{ formatDateTime(manualQualityById[row.id].started_at) }}
+                </span>
+                <span v-else class="block text-[10px] leading-4 text-gray-400">{{ t(manualQualityLoadError ? 'admin.accounts.manualQuality.summaryFailed' : 'admin.accounts.manualQuality.noResult') }}</span>
+              </div>
+            </div>
           </template>
           <template #cell-groups="{ row }">
             <AccountGroupsCell :groups="accountGroupsForRow(row)" :max-display="4" />
@@ -1327,8 +1324,8 @@ const refreshManualQuality = async () => {
 }
 
 const refreshAccountHealthBatch = async () => {
+  if (!hiddenColumns.has('routing')) void refreshManualQuality()
   if (hiddenColumns.has('health')) return
-  void refreshManualQuality()
   const openAIIDs = accounts.value
     .filter(isOpenAIOAuthHealthAccount)
     .map((account) => account.id)
@@ -1782,7 +1779,10 @@ const toggleColumn = (key: string) => {
       console.error('Failed to load account today stats after showing column:', error)
     })
   }
-  if (key === 'routing' && wasHidden) void refreshRoutingStatus()
+  if (key === 'routing' && wasHidden) {
+    void refreshRoutingStatus()
+    void refreshManualQuality()
+  }
   if (key === 'health' && wasHidden) {
     refreshAccountHealthBatch().catch((error) => {
       console.error('Failed to load account health after showing column:', error)
@@ -2625,19 +2625,13 @@ const allColumns = computed(() => {
     { key: 'name', label: t('admin.accounts.columns.name'), sortable: true },
     { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
     { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
-    // r17am：workspace 列——chatgpt_account_id 短码+哈希色点，供连坐案
-    // （1187/1192-1195）肉眼分组归因。数据已在 row.credentials，纯前端列。
-    { key: 'workspace', label: t('admin.accounts.columns.workspace'), sortable: false },
-    { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
     { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
     { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: true },
     { key: 'health', label: t('admin.accounts.columns.health'), sortable: false },
     { key: 'recent_stats', label: t('admin.accounts.recentStats.title'), sortable: false },
     { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false }
   ]
-  if (Number(params.group) > 0 && (routingPreview.value?.rule.enabled || routingError.value || hiddenColumns.has('routing'))) {
-    c.splice(c.length - 1, 0, { key: 'routing', label: t('admin.accounts.routing.status'), sortable: false })
-  }
+  c.splice(c.length - 1, 0, { key: 'routing', label: t('admin.accounts.routing.status'), sortable: false })
   if (!authStore.isSimpleMode) {
     c.push({ key: 'groups', label: t('admin.accounts.columns.groups'), sortable: false })
   }

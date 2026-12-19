@@ -18,7 +18,10 @@ import (
 
 const manualQualityContextKey = "manual_quality_test"
 const manualQualityTimeout = 10 * time.Minute
-const manualQualityMaxAnswer = 256 << 10
+const manualQualityMaxAnswer = 1 << 20
+const manualQualityMaxUpstreamResponse = 8 << 20
+
+var errManualQualityAnswerTooLarge = errors.New("manual quality answer exceeds the storage limit")
 
 // ManualQualityStore keeps diagnostics separate from scheduling/account snapshots.
 type ManualQualityStore interface {
@@ -177,9 +180,7 @@ func (s *AccountTestService) RunManualQuality(ctx context.Context, accountID int
 	result.DurationMS = time.Since(result.StartedAt).Milliseconds()
 	if testErr != nil || result.Status != "completed" || !run.prepared || strings.TrimSpace(result.Answer) == "" {
 		result.Status = "failed"
-		if result.Error == "" {
-			result.Error = "No complete text response was received."
-		}
+		result.Error = manualQualityFailureMessage(testErr, result.Answer)
 	}
 	if runCtx.Err() != nil {
 		result.Status = "failed"
@@ -192,6 +193,47 @@ func (s *AccountTestService) RunManualQuality(ctx context.Context, accountID int
 		return result, fmt.Errorf("test finished but saving its result failed: %w", err)
 	}
 	return result, nil
+}
+
+func manualQualityFailureMessage(err error, answer string) string {
+	if err == nil {
+		if strings.TrimSpace(answer) == "" {
+			return "The upstream completed without returning text."
+		}
+		return "The response ended without a valid completion marker."
+	}
+	if errors.Is(err, errManualQualityAnswerTooLarge) {
+		return "The answer exceeded the 1 MiB result limit. The partial answer was saved."
+	}
+
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.HasPrefix(message, "api returned "):
+		parts := strings.Fields(err.Error())
+		if len(parts) >= 3 {
+			status := strings.TrimSuffix(parts[2], ":")
+			if len(status) == 3 {
+				return "The upstream API returned HTTP " + status + "."
+			}
+		}
+		return "The upstream API rejected the test request."
+	case strings.Contains(message, "without a complete text answer"):
+		return "The upstream stopped before completing the answer. Check its output limit and finish reason."
+	case strings.Contains(message, "incomplete"), strings.Contains(message, "truncated"),
+		strings.Contains(message, "did not complete"), strings.Contains(message, "not completed"),
+		strings.Contains(message, "without a completion event"):
+		return "The upstream ended the response before it was complete."
+	case strings.Contains(message, "token too long"), strings.Contains(message, "exceeded the size limit"):
+		return "The upstream response exceeded the 8 MiB transport limit."
+	case strings.Contains(message, "invalid upstream"):
+		return "The upstream returned malformed response data."
+	case strings.Contains(message, "stream ended"), strings.Contains(message, "read upstream stream"):
+		return "The connection ended before the upstream sent a completion event."
+	case strings.Contains(message, "upstream returned an error event"), strings.Contains(message, "request failed"):
+		return "The upstream request failed before completing the answer."
+	default:
+		return "No complete text response was received."
+	}
 }
 
 // Called before serialization/signing. It never modifies the automatic probe's
@@ -302,8 +344,8 @@ func readAccountTestResponse(c *gin.Context, body io.Reader) ([]byte, error) {
 	if manualQuality(c) == nil {
 		return io.ReadAll(body)
 	}
-	data, err := io.ReadAll(io.LimitReader(body, (2<<20)+1))
-	if len(data) > 2<<20 {
+	data, err := io.ReadAll(io.LimitReader(body, manualQualityMaxUpstreamResponse+1))
+	if len(data) > manualQualityMaxUpstreamResponse {
 		return nil, errors.New("upstream response exceeded the size limit")
 	}
 	return data, err

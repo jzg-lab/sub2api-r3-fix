@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -140,6 +141,31 @@ func TestManualQualityStreamRequiresCompleteAnswer(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestManualQualityFailureMessagesAndAnswerLimit(t *testing.T) {
+	tests := []struct {
+		name, want string
+		err        error
+		answer     string
+	}{
+		{name: "empty completion", want: "The upstream completed without returning text."},
+		{name: "partial response", want: "The response ended without a valid completion marker.", answer: "partial"},
+		{name: "upstream status", want: "The upstream API returned HTTP 429.", err: errors.New("API returned 429: too many requests")},
+		{name: "answer limit", want: "The answer exceeded the 1 MiB result limit. The partial answer was saved.", err: errManualQualityAnswerTooLarge},
+		{name: "transport limit", want: "The upstream response exceeded the 8 MiB transport limit.", err: errors.New("upstream response exceeded the size limit")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, manualQualityFailureMessage(tc.err, tc.answer))
+		})
+	}
+
+	run := &manualQualityRun{result: &ManualQualityResult{}}
+	answer := strings.Repeat("a", manualQualityMaxAnswer)
+	require.NoError(t, appendManualQualityAnswer(run, answer))
+	require.ErrorIs(t, appendManualQualityAnswer(run, "b"), errManualQualityAnswerTooLarge)
+	require.Equal(t, answer, run.result.Answer)
 }
 
 func TestManualQualityValidationAndBusyDoNotCallUpstream(t *testing.T) {
