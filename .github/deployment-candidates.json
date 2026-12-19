@@ -475,5 +475,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50538093653"
+  },
+  {
+    "id": "r17-37",
+    "source": "af7e3b0b2a03a7ae4a18fe625907aaf9fd186c95",
+    "previous_source": "7b48759af079f7888a22b16b88b011a9d0df8f5e",
+    "version": "v0.2.30+r17.37",
+    "channel": "ordinary",
+    "summary": "余额不足和分组不提供所请求模型时，渠道状态与后台健康统计排除本地拒绝。保留调用方提示、运维原始记录和上游真实故障。",
+    "review": "核对绿槽 r17.36 的提交、镜像、373 条迁移账本、服务与就绪状态。仅改本地模型拒绝标记、V2 去重后的统计与展示、SLA 明细入口、测试、内嵌资源及文档元数据。无迁移、历史回填、配置、依赖、插件或运行层变化。保留现有分类版本 1 及数据格式，回退恢复旧统计逻辑。五包定向 Go 单测、隔离 PostgreSQL/Valkey 两项集成、前端 102 项测试、定向 ESLint、类型和生产构建及 Go embed 通过。验证纯拒绝无样本、同文案上游故障和临时账号池故障保留、默认排查与排除项分离。",
+    "reviewed_by": "Codex 按用户授权核对生产到目标的完整差异、迁移和回退。",
+    "input_source": "da28161e34925af45afe27220e256adf6c3ed9e7",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50551964730"
   }
 ]
