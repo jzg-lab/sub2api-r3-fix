@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -727,5 +728,60 @@ func grokChatBridgeCompletedResponse(responseID string, cachedTokens int) *http.
 			"X-Ratelimit-Remaining-Requests": []string{"9"},
 		},
 		Body: io.NopCloser(strings.NewReader(body)),
+	}
+}
+
+func TestGrokFlatErrorDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, request, response, expected string
+		status                                  int
+	}{
+		{"raw unavailable", grokChatRawEndpoint, `{"model":"grok-4.5","messages":[{"role":"user","content":"hi"}],"stop":"done"}`,
+			`{"code":"unavailable","error":"Service temporarily unavailable. The model did not respond to this request."}`, "The model did not respond", http.StatusServiceUnavailable},
+		{"bridge forbidden", grokChatResponsesEndpoint, `{"model":"grok-4.7","messages":[{"role":"user","content":"hi"}],"stream":true,"prompt_cache_key":"stable-session"}`,
+			`{"code":"permission-denied","error":"Synthetic permission error token=synthetic_secret_1234"}`, "Synthetic permission error", http.StatusForbidden},
+		{"raw validation", grokChatRawEndpoint, `{"model":"grok-4.5","messages":[{"role":"user","content":"hi"}],"stop":"done"}`,
+			`{"code":"invalid-argument","error":"Unsupported parameter presence_penalty token=synthetic_secret_1234"}`, "Unsupported parameter", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, grokChatRawEndpoint, strings.NewReader(tc.request))
+			c.Set("api_key", &APIKey{ID: 7101})
+			account := grokChatBridgeTestAccount(71)
+			repo := &grokQuotaAccountRepo{mockAccountRepoForPlatform: &mockAccountRepoForPlatform{
+				accountsByID: map[int64]*Account{account.ID: account},
+			}}
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: tc.status,
+				Header:     http.Header{"Content-Type": {"application/json"}, "Xai-Request-Id": {"example-id"}},
+				Body:       io.NopCloser(strings.NewReader(tc.response)),
+			}}
+			svc := &OpenAIGatewayService{
+				cfg:          &config.Config{Gateway: config.GatewayConfig{LogUpstreamErrorBody: true}},
+				httpUpstream: upstream, grokTokenProvider: NewGrokTokenProvider(repo, nil), accountRepo: repo,
+			}
+			_, err := svc.ForwardAsChatCompletions(context.Background(), c, account, []byte(tc.request), "", "")
+			require.Error(t, err)
+			var fo *UpstreamFailoverError
+			if tc.status == http.StatusBadRequest {
+				require.False(t, errors.As(err, &fo))
+				require.Equal(t, tc.status, recorder.Code)
+			} else {
+				require.ErrorAs(t, err, &fo)
+				require.Equal(t, tc.status, fo.StatusCode)
+			}
+			require.NotContains(t, recorder.Body.String(), tc.expected)
+			require.NotContains(t, recorder.Body.String(), "synthetic_secret")
+			require.Equal(t, tc.path, upstream.lastReq.URL.Path)
+			events := c.MustGet(OpsUpstreamErrorsKey).([]*OpsUpstreamErrorEvent)
+			require.NotEmpty(t, events)
+			for _, event := range events {
+				require.Equal(t, "example-id", event.UpstreamRequestID)
+				require.Contains(t, event.Message, tc.expected)
+				require.NotContains(t, event.Message, "synthetic_secret")
+				require.Empty(t, event.Detail)
+			}
+		})
 	}
 }

@@ -11,10 +11,124 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/model"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGrokFlatErrorDiagnosticBoundaries(t *testing.T) {
+	for _, body := range []string{
+		`{"error":{"nested":"private"}}`, `{"error":123}`, `{"error":["private"]}`,
+		`{"message":"preferred","error":"secondary"}`, `{"error":"truncated"`,
+		`{"error":"{\"prompt\":\"private\"}"}`, `<html>bad gateway</html>`,
+	} {
+		message, _ := grokFlatErrorDiagnostic([]byte(body))
+		require.Empty(t, message, body)
+	}
+	for _, body := range []string{
+		`{"error":"denied\nAuthorization: Bearer synthetic_secret_text"}`,
+		`{"error":"denied Cookie: a=1; b=synthetic_secret_text"}`,
+		`{"error":"denied at https://example.test/?key=synthetic_secret_text"}`,
+		`{"error":"denied with \"access_token\":\"synthetic_secret_text\""}`,
+	} {
+		message, omitDetail := grokFlatErrorDiagnostic([]byte(body))
+		require.True(t, omitDetail)
+		require.Contains(t, message, "denied")
+		require.NotContains(t, message, "synthetic_secret")
+		require.NotContains(t, message, "\n")
+	}
+	message, _ := grokFlatErrorDiagnostic([]byte(`{"error":"` + strings.Repeat("忙", 1000) + `"}`))
+	require.NotEmpty(t, message)
+	require.LessOrEqual(t, len(message), 512)
+	require.True(t, utf8.ValidString(message))
+	message, _ = grokFlatErrorDiagnostic([]byte(`{"error":"private` + strings.Repeat("a", 9000) + `"}`))
+	require.NotContains(t, message, "private")
+	require.Empty(t, grokDiagnosticCode([]byte(`{"code":"synthetic_secret"}`)))
+	require.Equal(t, "permission-denied", grokDiagnosticCode([]byte(`{"code":"permission-denied"}`)))
+}
+
+func TestGrokOmittedFlatErrorsDoNotRestoreRawDetail(t *testing.T) {
+	for _, tc := range []struct{ name, body, message string }{
+		{"incomplete", `{"error":"synthetic_private"`, ""},
+		{"empty", `{"error":"","other":"synthetic_private"}`, ""},
+		{"serialized", `{"error":"{\"prompt\":\"synthetic_private\"}"}`, ""},
+		{"preferred message", `{"message":"preferred","error":"synthetic_private"}`, "preferred"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			account := &Account{Platform: PlatformGrok}
+			resp := &http.Response{StatusCode: http.StatusServiceUnavailable}
+			body := []byte(tc.body)
+			// With upstream body logging enabled, the original detail is available
+			// for matching rules but must not reappear in either log field.
+			setOpsUpstreamError(c, 502, "previous message", "previous detail")
+			logBody := setOpenAIHTTPErrorContext(c, account, resp.StatusCode, body, tc.message, tc.body)
+			require.Empty(t, logBody)
+			appendOpenAIUpstreamHTTPError(c, account, resp, body, "failover", tc.message, tc.body)
+			events := c.MustGet(OpsUpstreamErrorsKey).([]*OpsUpstreamErrorEvent)
+			require.Len(t, events, 1)
+			require.Empty(t, events[0].Detail)
+			require.Empty(t, c.GetString(OpsUpstreamErrorDetailKey))
+			require.Equal(t, tc.message, events[0].Message)
+			require.Equal(t, tc.message, c.GetString(OpsUpstreamErrorMessageKey))
+		})
+	}
+}
+
+func TestGrokFlatErrorDoesNotChangeMonitoringOrOtherPlatforms(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	rule := newNonFailoverPassthroughRule(503, "diagnostic text", 503, "test")
+	rule.SkipMonitoring = true
+	rules := &ErrorPassthroughService{}
+	rules.setLocalCache([]*model.ErrorPassthroughRule{rule})
+	BindErrorPassthroughService(c, rules)
+	resp := &http.Response{StatusCode: 503, Header: http.Header{"Xai-Request-Id": {"xai-test"}}}
+	body := []byte(`{"error":"diagnostic text"}`)
+	for _, platform := range []string{PlatformGrok, PlatformOpenAI} {
+		appendOpenAIUpstreamHTTPError(c, &Account{Platform: platform}, resp, body, "failover", "", "")
+	}
+	appendOpenAIUpstreamHTTPError(c, &Account{Platform: PlatformGrok}, resp, nil, "failover", "diagnostic text", "")
+	events := c.MustGet(OpsUpstreamErrorsKey).([]*OpsUpstreamErrorEvent)
+	require.Len(t, events, 3)
+	require.Equal(t, "diagnostic text", events[0].Message)
+	require.False(t, events[0].SkipMonitoring)
+	require.Empty(t, events[1].Message)
+	require.Empty(t, events[1].UpstreamRequestID)
+	require.True(t, events[2].SkipMonitoring)
+
+	// A rule matched on the original detail remains effective after redaction.
+	for _, platform := range []string{PlatformGrok, PlatformOpenAI} {
+		appendOpenAIUpstreamHTTPError(c, &Account{Platform: platform}, resp, body, "failover", "", string(body))
+	}
+	events = c.MustGet(OpsUpstreamErrorsKey).([]*OpsUpstreamErrorEvent)
+	require.Len(t, events, 5)
+	require.True(t, events[3].SkipMonitoring)
+	require.Empty(t, events[3].Detail)
+	require.Equal(t, string(body), events[4].Detail)
+}
+
+func TestGrokComposerImageErrorKeepsDiagnosticPrivate(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	upstream := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusBadRequest,
+		Header:     http.Header{"X-Request-Id": {"primary"}, "Xai-Request-Id": {"secondary"}},
+		Body:       io.NopCloser(strings.NewReader(`{"code":"invalid-argument","error":"Image not supported token=synthetic_secret"}`)),
+	}}
+	svc := &OpenAIGatewayService{httpUpstream: upstream}
+	_, _, err := svc.describeGrokComposerImage(context.Background(), c, grokChatBridgeTestAccount(72), "test-access", "https://example.test/image", 0)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "Image not supported")
+	require.NotContains(t, err.Error(), "synthetic_secret")
+	events := c.MustGet(OpsUpstreamErrorsKey).([]*OpsUpstreamErrorEvent)
+	require.Len(t, events, 1)
+	require.Equal(t, "primary", events[0].UpstreamRequestID)
+	require.Equal(t, "invalid-argument", events[0].Reason)
+	require.Contains(t, events[0].Message, "Image not supported")
+	require.NotContains(t, events[0].Message, "synthetic_secret")
+}
 
 func TestIsGrokContentPolicyRejection(t *testing.T) {
 	tests := []struct {

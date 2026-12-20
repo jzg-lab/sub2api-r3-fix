@@ -246,6 +246,32 @@ func TestCredentialFailoverExhaustionReturnsFixedSafe503(t *testing.T) {
 	require.NotContains(t, recorder.Body.String(), "must-not-leak")
 }
 
+func TestGrokCredentialTimeoutReturnsFixedSafe503(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	failure := &service.UpstreamFailoverError{
+		Stage:             service.GatewayFailureStageAccountAuth,
+		Scope:             service.GatewayFailureScopeRequest,
+		Reason:            service.GrokCredentialReasonFailoverTimeout,
+		NextAccountAction: service.NextAccountStop,
+		ClientStatusCode:  http.StatusTeapot,
+		ClientMessage:     "refresh_token=must-not-leak",
+	}
+	(&OpenAIGatewayHandler{}).handleFailoverExhausted(c, failure, false)
+	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	message := gjson.Get(recorder.Body.String(), "error.message").String()
+	require.Contains(t, message, "timed out")
+	require.NotContains(t, recorder.Body.String(), "must-not-leak")
+	require.NotContains(t, message, service.GrokCredentialUnavailableClientMessage)
+
+	ws, _ := gin.CreateTestContext(httptest.NewRecorder())
+	closeOpenAIWSFailoverExhausted(ws, nil, failure)
+	event, ok := service.GetOpsStreamError(ws)
+	require.True(t, ok)
+	require.Equal(t, http.StatusServiceUnavailable, event.IntendedStatus)
+	require.Equal(t, message, event.Message)
+}
+
 func TestInferenceFailoverExhaustionRestoresRetryAfter(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()

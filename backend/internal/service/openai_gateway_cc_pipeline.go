@@ -112,6 +112,53 @@ func (s *OpenAIGatewayService) readOpenAIUpstreamErrorWithCompleteness(resp *htt
 	return respBody, upstreamMsg, complete
 }
 
+// Return the body suitable for the optional upstream error log.
+func setOpenAIHTTPErrorContext(c *gin.Context, account *Account, status int, body []byte, message, detail string) []byte {
+	if account != nil && account.IsGrok() {
+		if diagnostic, omitDetail := grokFlatErrorDiagnostic(body); omitDetail {
+			if diagnostic != "" {
+				message = diagnostic
+			}
+			detail = ""
+			body = []byte(diagnostic)
+			if c != nil {
+				c.Set(OpsUpstreamErrorMessageKey, "")
+				c.Set(OpsUpstreamErrorDetailKey, "")
+			}
+		}
+	}
+	setOpsUpstreamError(c, status, message, detail)
+	return body
+}
+
+// Keep provider-specific diagnostics separate from the message used for
+// failover decisions, passthrough rules and client responses.
+func appendOpenAIUpstreamHTTPError(c *gin.Context, account *Account, resp *http.Response, body []byte, kind, message, detail string) {
+	requestID := resp.Header.Get("x-request-id")
+	var diagnostic, reason string
+	var omitDetail bool
+	if account.Platform == PlatformGrok {
+		requestID = firstNonEmpty(requestID, resp.Header.Get("xai-request-id"))
+		diagnostic, omitDetail = grokFlatErrorDiagnostic(body)
+		if diagnostic != "" {
+			reason = grokDiagnosticCode(body)
+		}
+	}
+	appendOpsUpstreamErrorWithDiagnostic(c, OpsUpstreamErrorEvent{
+		ProxyID:            opsUpstreamProxyID(account),
+		ProxyName:          opsUpstreamProxyName(account),
+		Platform:           account.Platform,
+		AccountID:          account.ID,
+		AccountName:        account.Name,
+		UpstreamStatusCode: resp.StatusCode,
+		UpstreamRequestID:  requestID,
+		Kind:               kind,
+		Reason:             reason,
+		Message:            message,
+		Detail:             detail,
+	}, diagnostic, omitDetail)
+}
+
 // failoverOpenAIUpstreamHTTPError 对 >=400 的上游响应做 failover 判定：命中时
 // 记录 ops 事件、执行账号级错误处置并返回 *UpstreamFailoverError；未命中返回
 // nil，调用方继续走各自端点格式的非 failover 错误处理链。
@@ -147,18 +194,7 @@ func (s *OpenAIGatewayService) failoverOpenAIUpstreamHTTPError(
 		}
 		upstreamDetail = truncateString(string(respBody), maxBytes)
 	}
-	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
-		ProxyID:            opsUpstreamProxyID(account),
-		ProxyName:          opsUpstreamProxyName(account),
-		Platform:           account.Platform,
-		AccountID:          account.ID,
-		AccountName:        account.Name,
-		UpstreamStatusCode: resp.StatusCode,
-		UpstreamRequestID:  resp.Header.Get("x-request-id"),
-		Kind:               "failover",
-		Message:            upstreamMsg,
-		Detail:             upstreamDetail,
-	})
+	appendOpenAIUpstreamHTTPError(c, account, resp, respBody, "failover", upstreamMsg, upstreamDetail)
 	shouldDisable := tempUnscheduled
 	if account.Platform != PlatformGrok && !tempUnscheduled {
 		shouldDisable = s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, upstreamModel)

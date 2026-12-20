@@ -7,17 +7,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -320,6 +322,8 @@ type grokCredentialHandlerUpstream struct {
 	failAccountID int64
 	rateLimitIDs  map[int64]bool
 	failureStatus map[int64]int
+	failureDelay  time.Duration
+	failureBody   string
 	cancelRequest context.CancelFunc
 }
 
@@ -348,10 +352,15 @@ func (u *grokCredentialHandlerUpstream) Do(req *http.Request, _ string, accountI
 		}, nil
 	}
 	if failureStatus > 0 {
+		time.Sleep(u.failureDelay)
+		body := u.failureBody
+		if body == "" {
+			body = `{"error":{"message":"upstream unavailable"}}`
+		}
 		return &http.Response{
 			StatusCode: failureStatus,
-			Header:     http.Header{"Content-Type": []string{"application/json"}},
-			Body:       io.NopCloser(bytes.NewBufferString(`{"error":{"message":"upstream unavailable"}}`)),
+			Header:     http.Header{"Content-Type": {"application/json"}, "Xai-Request-Id": {"attempt-" + strconv.FormatInt(accountID, 10)}},
+			Body:       io.NopCloser(strings.NewReader(body)),
 		}, nil
 	}
 	if accountID == failAccountID {
@@ -557,6 +566,106 @@ func TestResponsesCredentialFailoverLoop(t *testing.T) {
 		require.Empty(t, upstream.accountHits())
 		require.Empty(t, repo.errorIDs())
 	})
+}
+
+func TestGrokSlowUpstreamFailoverReachesHealthyAccount(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, path, body, upstreamPath, success string
+		status                                  int
+		delay                                   time.Duration
+	}{
+		{
+			name: "responses", path: "/openai/v1/responses", body: `{"model":"grok-4.5","input":"hello","stream":false}`,
+			upstreamPath: "/responses", success: "resp_healthy", status: http.StatusBadGateway, delay: 16710 * time.Millisecond,
+		},
+		{
+			name: "streaming responses", path: "/openai/v1/responses", body: `{"model":"grok-4.5","input":"hello","stream":true}`,
+			upstreamPath: "/responses", success: "response.completed", status: http.StatusInternalServerError, delay: 63429 * time.Millisecond,
+		},
+		{
+			name: "raw chat", path: "/openai/v1/chat/completions",
+			body:         `{"model":"grok-4.5","messages":[{"role":"user","content":"hello"}],"stop":["END"]}`,
+			upstreamPath: "/chat/completions", success: "chatcmpl_healthy", status: http.StatusInternalServerError, delay: 63429 * time.Millisecond,
+		},
+		{
+			name: "bridged chat", path: "/openai/v1/chat/completions",
+			body:         `{"model":"grok-4.5","messages":[{"role":"user","content":"hello"}],"prompt_cache_key":"test-session"}`,
+			upstreamPath: "/responses", success: "healthy", status: http.StatusServiceUnavailable, delay: 16710 * time.Millisecond,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Keep the gateway's background cache workers on the real clock.
+			_, repo, upstream, router, cleanup := newGrokCredentialFailoverHandler(t, "slow_first_5xx")
+			defer cleanup()
+			upstream.failureStatus = map[int64]int{801: tc.status}
+			upstream.failureDelay = tc.delay
+			synctest.Test(t, func(t *testing.T) {
+				recorder := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+				req.Header.Set("Content-Type", "application/json")
+
+				router.ServeHTTP(recorder, req)
+
+				require.Equal(t, []int64{801, 802}, upstream.accountHits(), recorder.Body.String())
+				urls, auth := upstream.requests()
+				endpoint := xai.DefaultCLIBaseURL + tc.upstreamPath
+				require.Equal(t, []string{endpoint, endpoint}, urls)
+				require.Equal(t, []string{"Bearer first-access", "Bearer healthy-access"}, auth)
+				require.Empty(t, repo.errorIDs())
+				require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+				require.Contains(t, recorder.Body.String(), tc.success)
+				require.NotContains(t, recorder.Body.String(), "response.failed")
+				require.NotContains(t, recorder.Body.String(), service.GrokCredentialUnavailableClientMessage)
+				require.NotContains(t, recorder.Body.String(), "upstream unavailable")
+				require.NotContains(t, recorder.Body.String(), "first-access")
+				require.NotContains(t, recorder.Body.String(), "healthy-access")
+			})
+		})
+	}
+}
+
+func TestGrokFlatErrorsReachOpsAfterFailoverExhaustion(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		path, body string
+	}{
+		{"/openai/v1/responses", `{"model":"grok-4.5","input":"hello"}`},
+		{"/openai/v1/messages", `{"model":"grok-4.5","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			setupOpsErrorLogTestQueue(t, 2)
+			_, _, upstream, router, cleanup := newGrokCredentialFailoverHandler(t, "all_503")
+			defer cleanup()
+			recorder := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(recorder, req)
+
+			require.Equal(t, []int64{801, 802}, upstream.accountHits())
+			require.Equal(t, http.StatusBadGateway, recorder.Code, recorder.Body.String())
+			require.NotContains(t, recorder.Body.String(), "model did not respond")
+			require.NotContains(t, recorder.Body.String(), "synthetic_secret")
+			require.Equal(t, int64(1), OpsErrorLogQueueLength())
+			entry := (<-opsErrorLogQueue).entry
+			require.NotNil(t, entry.UpstreamErrorMessage)
+			require.Contains(t, *entry.UpstreamErrorMessage, "model did not respond")
+			require.NotContains(t, *entry.UpstreamErrorMessage, "synthetic_secret")
+			require.NotNil(t, entry.UpstreamErrorsJSON)
+			require.NotContains(t, *entry.UpstreamErrorsJSON, "synthetic_secret")
+			events, err := service.ParseOpsUpstreamErrors(*entry.UpstreamErrorsJSON)
+			require.NoError(t, err)
+			require.Len(t, events, 2)
+			for i, id := range []int64{801, 802} {
+				require.Equal(t, id, events[i].AccountID)
+				require.Equal(t, "attempt-"+strconv.FormatInt(id, 10), events[i].UpstreamRequestID)
+				require.Equal(t, http.StatusServiceUnavailable, events[i].UpstreamStatusCode)
+				require.Equal(t, "unavailable", events[i].Reason)
+				require.Contains(t, events[i].Message, "model did not respond")
+				require.Empty(t, events[i].Detail)
+			}
+		})
+	}
 }
 
 func TestResponsesGrok429FailoverIsBounded(t *testing.T) {
@@ -863,6 +972,10 @@ func newGrokCredentialFailoverHandler(t *testing.T, mode string) (*OpenAIGateway
 			Extra: map[string]any{service.GrokMediaEligibleExtraKey: true},
 		},
 	}
+	if mode == "slow_first_5xx" || mode == "all_503" {
+		accounts[0].Credentials["access_token"] = "first-access"
+		accounts[0].Credentials["expires_at"] = time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	}
 	if mode == "postmap_cancel" || mode == "first_402" || mode == "first_429" || mode == "all_429" || mode == "mixed_429_500" || mode == "mixed_500_429" || mode == "oauth_429_apikey_500" {
 		accounts[0].Credentials["expires_at"] = time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
 	}
@@ -906,6 +1019,9 @@ func newGrokCredentialFailoverHandler(t *testing.T, mode string) (*OpenAIGateway
 	}
 	upstream := &grokCredentialHandlerUpstream{}
 	switch mode {
+	case "all_503":
+		upstream.failureStatus = map[int64]int{801: http.StatusServiceUnavailable, 802: http.StatusServiceUnavailable}
+		upstream.failureBody = `{"code":"unavailable","error":"Service temporarily unavailable. The model did not respond to this request. token=synthetic_secret_1234"}`
 	case "first_402":
 		upstream.failAccountID = 801
 	case "first_429":
@@ -924,6 +1040,9 @@ func newGrokCredentialFailoverHandler(t *testing.T, mode string) (*OpenAIGateway
 	}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.MaxAccountSwitches = 3
+	if mode == "all_503" {
+		cfg.Gateway.LogUpstreamErrorBody = true
+	}
 	billingCache := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	gateway := service.NewOpenAIGatewayService(
 		repo, nil, nil, nil, nil, nil, nil, cfg, nil, nil,
@@ -941,6 +1060,9 @@ func newGrokCredentialFailoverHandler(t *testing.T, mode string) (*OpenAIGateway
 		Group: &service.Group{ID: groupID, Platform: service.PlatformGrok, Status: service.StatusActive, AllowImageGeneration: true},
 	}
 	router := gin.New()
+	if mode == "all_503" {
+		router.Use(OpsErrorLoggerMiddleware(service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)))
+	}
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyAPIKey), apiKey)
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: apiKey.User.ID, Concurrency: 1})

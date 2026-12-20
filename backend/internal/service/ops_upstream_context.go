@@ -569,6 +569,11 @@ const (
 )
 
 func appendOpsUpstreamError(c *gin.Context, ev OpsUpstreamErrorEvent) {
+	appendOpsUpstreamErrorWithDiagnostic(c, ev, "", false)
+}
+
+// A log-only diagnostic must not change which passthrough rules suppress monitoring.
+func appendOpsUpstreamErrorWithDiagnostic(c *gin.Context, ev OpsUpstreamErrorEvent, diagnostic string, omitDetail bool) {
 	if c == nil {
 		return
 	}
@@ -601,10 +606,15 @@ func appendOpsUpstreamError(c *gin.Context, ev OpsUpstreamErrorEvent) {
 	}
 
 	evCopy := ev
+	checkSkipMonitoringForUpstreamEvent(c, &evCopy)
+	if diagnostic != "" {
+		evCopy.Message = sanitizeUpstreamErrorMessage(diagnostic)
+	}
+	if omitDetail {
+		evCopy.Detail = ""
+	}
 	existing = append(existing, &evCopy)
 	c.Set(OpsUpstreamErrorsKey, existing)
-
-	checkSkipMonitoringForUpstreamEvent(c, &evCopy)
 }
 
 // opsUpstreamProxyAttribution derives both attribution fields from one

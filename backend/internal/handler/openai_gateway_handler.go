@@ -4460,17 +4460,20 @@ func (h *OpenAIGatewayHandler) applyOpenAIFailoverPassthroughRule(
 }
 
 func credentialFailoverClientResponse(failoverErr *service.UpstreamFailoverError) (int, string) {
-	if failoverErr != nil && failoverErr.Reason == service.OpenAIUpstreamAccessStateReason && strings.TrimSpace(failoverErr.ClientMessage) != "" {
+	if failoverErr == nil {
+		return http.StatusServiceUnavailable, service.GrokCredentialUnavailableClientMessage
+	}
+	if failoverErr.Reason == service.OpenAIUpstreamAccessStateReason && strings.TrimSpace(failoverErr.ClientMessage) != "" {
 		status := failoverErr.ClientStatusCode
 		if status <= 0 {
 			status = http.StatusServiceUnavailable
 		}
 		return status, failoverErr.ClientMessage
 	}
-	if failoverErr != nil && failoverErr.Reason == service.AntigravityCredentialRejectedReason {
+	if failoverErr.Reason == service.AntigravityCredentialRejectedReason {
 		return http.StatusBadGateway, service.AntigravityCredentialRejectedClientMessage
 	}
-	return http.StatusServiceUnavailable, service.GrokCredentialUnavailableClientMessage
+	return http.StatusServiceUnavailable, service.GrokCredentialClientMessage(failoverErr.Reason)
 }
 
 func copyFailoverRetryAfter(c *gin.Context, headers http.Header) {
@@ -4858,7 +4861,7 @@ func closeOpenAIWSFailoverExhausted(c *gin.Context, conn *coderws.Conn, failover
 		if failoverErr.Stage == service.GatewayFailureStageAccountAuth {
 			intendedStatus = http.StatusServiceUnavailable
 			errorType = "api_error"
-			message = service.GrokCredentialUnavailableClientMessage
+			message = service.GrokCredentialClientMessage(failoverErr.Reason)
 			closeStatus = coderws.StatusTryAgainLater
 		} else {
 			switch failoverErr.StatusCode {

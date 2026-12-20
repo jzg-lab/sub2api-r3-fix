@@ -443,6 +443,22 @@ v0.2.17 新增迁移 261–264。提交与验证状态见[版本记录](upstream
 | LOCAL-010 | 宿主和配套插件均不再自动探测 | 旧标记与审计记录保留 |
 | LOCAL-011 | 历史账号调度保护按原组判定 | [适用范围](#质量调度限制分组) |
 
+## Grok OAuth 换号与错误记录
+
+同一请求的多次凭据获取共用 15 秒，只累计取令牌、刷新和相关账号状态处理的耗时。
+等待模型响应不扣这笔时间。父请求取消或超时优先，凭据时间真正耗尽时停止换号，
+HTTP 仍返回 503，提示凭据获取超时。账号冷却、429 处理和最大换号次数沿用原规则。
+
+原生 Chat、Chat 转 Responses、Responses、Composer 图片描述和 Messages 换号路径的
+运维事件可补录 xAI 顶层字符串 `error`，保留上游请求 ID。已识别的 `code`（如 `unavailable`、
+`permission-denied`）存入事件的 `reason` 字段。补录内容先脱敏，最多 512 字节，
+不参与错误分类、监控过滤或客户端回包。顶层字符串错误即使因 JSON 不完整或包含序列化内容
+而跳过补录，也不把原文写入事件详情。跨账号持续收到官方 503 时仍会按原上限结束请求。
+
+回归覆盖 `TestGrokSlowUpstreamFailoverReachesHealthyAccount`、
+`TestGrokCredentialTimeStillBoundsCumulativeAcquisition`、`TestGrokCredentialLateTokenCannotBypassDeadline`、
+`TestGrokFlatErrorsReachOpsAfterFailoverExhaustion` 和 `TestGrokFlatErrorDiagnostic`。
+
 ## 模型广场
 
 当前源码的右上角入口直接进入 `/model-plaza` 独立页面，旧 `embedded=1` 链接也显示独立页面。

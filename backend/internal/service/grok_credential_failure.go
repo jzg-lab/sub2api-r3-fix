@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -15,7 +16,7 @@ import (
 )
 
 const (
-	grokCredentialFailoverDeadlineKey = "grok_credential_failover_deadline"
+	grokCredentialSpentKey            = "grok_credential_spent"
 	grokCredentialFailoverBudget      = 15 * time.Second
 	grokCredentialMutationTimeout     = 5 * time.Second
 	grokCredentialMutationConfirmWait = 250 * time.Millisecond
@@ -36,6 +37,14 @@ const (
 )
 
 var errGrokCredentialStateUpdateFailed = errors.New("grok oauth account state update failed")
+
+// GrokCredentialClientMessage only exposes fixed messages, never a provider error.
+func GrokCredentialClientMessage(reason GatewayFailureReason) string {
+	if reason == GrokCredentialReasonFailoverTimeout {
+		return "Grok OAuth credential acquisition timed out. Please retry later."
+	}
+	return GrokCredentialUnavailableClientMessage
+}
 
 type grokCredentialFailureClass struct {
 	scope     GatewayFailureScope
@@ -126,20 +135,34 @@ func (s *OpenAIGatewayService) getRequestCredential(ctx context.Context, c *gin.
 		})
 	}
 
-	credentialCtx, cancel, budgetExpired := grokCredentialAcquisitionContext(ctx, c)
-	if cancel != nil {
-		defer cancel()
+	credentialCtx, release, budgetExpired := grokCredentialAcquisitionContext(ctx, c)
+	if release != nil {
+		defer release()
 	}
-	if budgetExpired {
-		return "", "", s.newGrokCredentialFailover(c, account, grokCredentialFailureClass{
+	// A cache or concurrent refresh can return a token even after cancellation.
+	// Check before accepting any result, giving the parent request precedence.
+	acquisitionErr := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !budgetExpired && credentialCtx.Err() == nil {
+			return nil
+		}
+		return s.newGrokCredentialFailover(c, account, grokCredentialFailureClass{
 			scope:   GatewayFailureScopeRequest,
 			reason:  GrokCredentialReasonFailoverTimeout,
 			action:  NextAccountStop,
 			message: "Grok OAuth credential failover budget exhausted",
 		})
 	}
+	if err := acquisitionErr(); err != nil {
+		return "", "", err
+	}
 
 	token, kind, err := s.GetAccessToken(credentialCtx, account)
+	if stopErr := acquisitionErr(); stopErr != nil {
+		return "", "", stopErr
+	}
 	if err == nil {
 		if s.isOpenAIAccountRuntimeBlocked(account) {
 			return "", "", s.newGrokCredentialFailover(c, account, grokCredentialFailureClass{
@@ -151,17 +174,6 @@ func (s *OpenAIGatewayService) getRequestCredential(ctx context.Context, c *gin.
 		}
 		return token, kind, nil
 	}
-	if parentErr := ctx.Err(); parentErr != nil {
-		return "", "", parentErr
-	}
-	if credentialCtx.Err() != nil {
-		return "", "", s.newGrokCredentialFailover(c, account, grokCredentialFailureClass{
-			scope:   GatewayFailureScopeRequest,
-			reason:  GrokCredentialReasonFailoverTimeout,
-			action:  NextAccountStop,
-			message: "Grok OAuth credential failover budget exhausted",
-		})
-	}
 
 	class := classifyGrokCredentialFailure(account, err)
 	if snapshot, ok := grokCredentialFailureSnapshot(err); ok {
@@ -172,21 +184,13 @@ func (s *OpenAIGatewayService) getRequestCredential(ctx context.Context, c *gin.
 	}
 	if class.permanent || class.transient {
 		freshToken, mutationErr := s.applyGrokCredentialAccountFailure(credentialCtx, account, class)
+		if stopErr := acquisitionErr(); stopErr != nil {
+			return "", "", stopErr
+		}
 		if freshToken != "" {
 			return freshToken, "oauth", nil
 		}
 		if mutationErr != nil {
-			if ctx.Err() != nil {
-				return "", "", ctx.Err()
-			}
-			if credentialCtx.Err() != nil {
-				return "", "", s.newGrokCredentialFailover(c, account, grokCredentialFailureClass{
-					scope:   GatewayFailureScopeRequest,
-					reason:  GrokCredentialReasonFailoverTimeout,
-					action:  NextAccountStop,
-					message: "Grok OAuth credential failover budget exhausted",
-				})
-			}
 			if errors.Is(mutationErr, errOAuthRefreshAccountStateChanged) {
 				class = grokCredentialFailureClass{
 					scope:   GatewayFailureScopeAccount,
@@ -218,19 +222,22 @@ func grokCredentialAcquisitionContext(ctx context.Context, c *gin.Context) (cont
 	if c == nil {
 		return ctx, nil, false
 	}
-	deadline := time.Time{}
-	if raw, ok := c.Get(grokCredentialFailoverDeadlineKey); ok {
-		deadline, _ = raw.(time.Time)
-	}
-	if deadline.IsZero() {
-		deadline = time.Now().Add(grokCredentialFailoverBudget)
-		c.Set(grokCredentialFailoverDeadlineKey, deadline)
-	}
-	if !time.Now().Before(deadline) {
+	// Consecutive attempts share a credential budget, but the time waiting for
+	// a model response is not credential work. The caller defers release and
+	// returns before the failover loop selects the next account.
+	raw, _ := c.Get(grokCredentialSpentKey)
+	spent, _ := raw.(time.Duration)
+	remaining := grokCredentialFailoverBudget - spent
+	if remaining <= 0 {
 		return ctx, nil, true
 	}
-	acquireCtx, cancel := context.WithDeadline(ctx, deadline)
-	return acquireCtx, cancel, false
+	started := time.Now()
+	acquireCtx, cancel := context.WithDeadline(ctx, started.Add(remaining))
+	release := sync.OnceFunc(func() {
+		cancel()
+		c.Set(grokCredentialSpentKey, spent+time.Since(started))
+	})
+	return acquireCtx, release, false
 }
 
 func classifyGrokCredentialFailure(account *Account, err error) grokCredentialFailureClass {
@@ -665,6 +672,6 @@ func (s *OpenAIGatewayService) newGrokCredentialFailover(c *gin.Context, account
 		Reason:            class.reason,
 		NextAccountAction: class.action,
 		ClientStatusCode:  http.StatusServiceUnavailable,
-		ClientMessage:     GrokCredentialUnavailableClientMessage,
+		ClientMessage:     GrokCredentialClientMessage(class.reason),
 	}
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/util/logredact"
 	"github.com/tidwall/gjson"
 )
 
@@ -203,6 +205,47 @@ func grokUpstreamErrorMessage(body []byte) string {
 	}
 	if errValue := gjson.GetBytes(body, "error"); errValue.Type == gjson.String {
 		return errValue.String()
+	}
+	return ""
+}
+
+// Authorization and Cookie values can contain whitespace and several secrets.
+var grokDiagnosticHeader = regexp.MustCompile(`(?i)\b(?:(?:authorization|(?:set-)?cookie)["']?\s*[:=]|bearer\s+)`)
+
+// Only supplement missing diagnostics with a bounded, redacted string.
+// Drop raw detail even when the flat error is unsuitable for logging.
+func grokFlatErrorDiagnostic(body []byte) (message string, omitDetail bool) {
+	value := gjson.GetBytes(body, "error")
+	if value.Type != gjson.String {
+		return "", false
+	}
+	message = strings.TrimSpace(value.String())
+	if message == "" || !json.Valid(body) || strings.TrimSpace(extractUpstreamErrorMessage(body)) != "" {
+		return "", true
+	}
+	if strings.HasPrefix(message, "{") || strings.HasPrefix(message, "[") {
+		return "", true
+	}
+	// Very long values may be an echoed request. Avoid both logging them
+	// and running the redactors over a full upstream payload.
+	if len(message) > 8<<10 {
+		return "xAI error message omitted (too long)", true
+	}
+	if header := grokDiagnosticHeader.FindStringIndex(message); header != nil {
+		message = message[:header[0]] + "[redacted]"
+	}
+	message = logredact.RedactText(message, "token", "api_key", "api-key", "secret")
+	message = redactContentModerationSecrets(sanitizeUpstreamErrorMessage(message))
+	return truncateString(strings.Join(strings.Fields(message), " "), 512), true
+}
+
+// Keep known status codes searchable without copying arbitrary values from
+// a field that can also contain an authorization code.
+func grokDiagnosticCode(body []byte) string {
+	switch code := grokUpstreamErrorCode(body); code {
+	case "unavailable", "permission-denied", "invalid-argument", "resource-exhausted",
+		"unauthenticated", "internal", "deadline-exceeded", "not-found", "failed-precondition":
+		return code
 	}
 	return ""
 }
