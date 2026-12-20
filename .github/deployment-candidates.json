@@ -489,5 +489,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50551964730"
+  },
+  {
+    "id": "r17-38",
+    "source": "b34acbe67af9f11122f6f6fb225ff7c8556dc8a3",
+    "previous_source": "af7e3b0b2a03a7ae4a18fe625907aaf9fd186c95",
+    "version": "v0.2.30+r17.38",
+    "channel": "ordinary",
+    "summary": "修复 Grok 官方响应慢时备用账号被误判凭据超时的问题。运维日志补充脱敏的 xAI 错误信息、已知错误码和请求 ID。",
+    "review": "只读核对蓝槽运行提交、镜像、程序摘要和就绪状态。除版本号和仓库元数据外，差异仅涉及 9 个网关实现文件及 6 个测试文件。凭据计时限定在单个请求内，运维事件复用现有字段，旧版可读取。无迁移、历史回填、配置、依赖、插件或运行环境变更，回退恢复原计时和诊断逻辑。保留账号冷却、429 处理、换号上限和计费。Go 1.27.5 定向测试 717 项通过，覆盖慢响应后换号、累计超时、取消、连续 503、错误脱敏及监控匹配。模拟上游，未进行生产调用或切换。",
+    "reviewed_by": "Codex 核对生产蓝槽 r17.37 到修复提交的全部差异和回退兼容性。",
+    "input_source": "642d4f2734d566ae0da42e29884999b4bc5d98cd",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50661343569"
   }
 ]
