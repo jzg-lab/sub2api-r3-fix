@@ -9,6 +9,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 )
 
@@ -288,6 +289,31 @@ func (s *UsageService) Delete(ctx context.Context, id int64) error {
 		return fmt.Errorf("delete usage log: %w", err)
 	}
 	return nil
+}
+
+// TodayPersonalSpend includes balance and subscription calls made with personal keys.
+// Soft-deleted keys still own their past charges. Team keys also carry the caller's
+// user_id, so filtering usage_logs by user alone would count team wallet spending.
+func (s *UsageService) TodayPersonalSpend(ctx context.Context, userID int64) (float64, error) {
+	start := timezone.Today()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	rows, err := s.entClient.QueryContext(ctx, `
+		SELECT COALESCE(SUM(l.actual_cost), 0)
+		FROM api_keys k JOIN usage_logs l ON l.api_key_id = k.id
+		WHERE k.user_id = $1 AND k.team_member_id IS NULL AND l.user_id = $1
+		  AND l.created_at >= $2 AND l.created_at < $3`, userID, start, start.AddDate(0, 0, 1))
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	var cost float64
+	if rows.Next() {
+		if err := rows.Scan(&cost); err != nil {
+			return 0, err
+		}
+	}
+	return cost, rows.Err()
 }
 
 // GetUserDashboardStats returns per-user dashboard summary stats.

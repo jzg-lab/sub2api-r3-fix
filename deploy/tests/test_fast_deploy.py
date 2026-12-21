@@ -424,6 +424,8 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(len(paths), 20)
         paths.extend("backend/migrations/" + name for name in b.REVIEWED_MIGRATIONS if 299 <= int(name[:3]) <= 300)
         self.assertEqual(len(paths), 22)
+        paths.extend("backend/migrations/" + name for name in b.REVIEWED_MIGRATIONS if 301 <= int(name[:3]) <= 302)
+        self.assertEqual(len(paths), 24)
         for path in paths:
             content = (root / path).read_bytes()
             review = {"status": "approved", "source": "new", "previous_source": "old",

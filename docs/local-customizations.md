@@ -1112,3 +1112,11 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 - 迁移 `301_team_collaboration.sql`、`302_team_keys_index_notx.sql` 新增团队、成员、邀请、钱包流水、在途请求和密钥关联。团队成员记录保留历史，`api_keys.billing_source=team` 标识独立计费。钱包金额保留 8 位小数，划转引用在团队内唯一，个人与团队余额在同一事务更新，提交后清缓存。消费明细取自用量记录，钱包流水记划转、调账和解散退款。
 - 网关经 `team_gate.go` 检查成员、团队、密钥状态、并发、配额和北京时间日月预算。请求占用在途记录到结算任务释放，续期中断后记录最长保留 30 分钟。开启原有在途估算时分别检查全队、成员和密钥预估。限额在请求准入时检查，流式等按量请求按实际费用结算，最后一笔可能超出限额或产生欠款，后续调用受限。批量图片任务按团队冻结，结算时退还差额，取消时释放冻结。团队结算经 `team_billing.go` 复用请求去重，保留个人密钥原来的合批路径。
 - 回归入口为服务和路由的 `TestTeam*`、`internal/repository/team_integration_test.go`、`features/teams/__tests__/Teams.spec.ts`、`Membership.spec.ts` 及原有个人密钥、用量、支付、订阅和图片结算用例。集成测试须使用隔离的 PostgreSQL 与 Redis 兼容服务。
+
+## 个人钱包与今日已用
+
+- 展开的普通用户侧栏与手机抽屉常驻 `PersonalWalletCard.vue`。顶栏 `HeaderWallet.vue` 支持悬停、点击或键盘展开，窄屏空间不足时仅显示钱包图标。存在冻结款时展示可用和冻结金额，顶栏展开后另列合计。在线充值关闭时快捷入口改为兑换，遵守个人菜单隐藏设置。简易模式及后台模式不拉取今日已用或展示充值和用量快捷操作。
+- `stores/auth.ts` 沿用 `/auth/me` 读余额。自动刷新登录资料从每分钟一次改为前台随机 1 至 10 分钟，隐藏暂停，切回后按 5 秒窗口合并事件。充值、兑换和团队钱包操作仍可主动刷新，令牌续期独立。旧资料请求不能覆盖新会话。
+- `stores/personalWallet.ts` 监听同一次资料同步，共享当日费用和进行中的查询，5 秒内复用结果。同步时快闪至少一轮 700 毫秒，成功时绿光每 3.6 秒呼吸一次，失败后关闭绿光并提示数据可能过期。遵循系统减少动态效果和会员外观的静态设置。
+- `GET /api/v1/usage/personal-spend` 只取当前认证用户，沿用面板和用量查询限流。按站点时区的当日区间汇总 `usage_logs.actual_cost`，同时校验记录和密钥所属用户，限定 `api_keys.team_member_id IS NULL`，保留已删除个人密钥的历史费用。统计含个人订阅，可能与个人余额扣款不同。原仪表盘和使用记录的汇总范围不变。
+- 回归入口为 `PersonalWallet.spec.ts`、`TestPersonalSpend*` 和 `TestTodayPersonalSpendPostgres`，后者使用隔离的 `SCOPED_ADMIN_TEST_DSN`。

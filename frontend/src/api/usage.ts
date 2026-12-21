@@ -251,6 +251,11 @@ export async function getById(id: number): Promise<UsageLog> {
   return data
 }
 
+export async function getPersonalSpend() {
+  const { data } = await apiClient.get<{ user_id: number; today_actual_cost: number }>('/usage/personal-spend')
+  return data
+}
+
 // ==================== Dashboard API ====================
 
 /**
@@ -378,6 +383,7 @@ export const usageAPI = {
   getByDateRange,
   getById,
   // Dashboard
+  getPersonalSpend,
   getDashboardStats,
   getDashboardTrend,
   getDashboardModels,

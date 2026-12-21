@@ -57,6 +57,17 @@ class ManagedDeploymentTests(unittest.TestCase):
         self.controller.state(job, "PREPARED")
         return job
 
+    def test_team_migration_allows_activation_but_not_one_click_rollback(self):
+        job = self.prepared()
+        candidate = {"special_review": {"reviewed_files": {d.TEAM_MIGRATION: "reviewed"}}}
+        d.save(job / "release/prepared.json", {"backup_at": time.time(), "candidate": candidate})
+        self.assertEqual(self.controller.job_status(job)["actions"], ["activate"])
+        self.controller.state(job, "ACCEPTED")
+        self.assertEqual(self.controller.job_status(job)["actions"], [])
+        self.assertIsNone(self.controller.rollback_job())
+        with self.assertRaisesRegex(RuntimeError, "action unavailable"):
+            self.controller.command("rollback", job.name)
+
     def test_repeated_prepare_attaches_to_one_job(self):
         first = self.queue()
         with patch.object(d, "run", side_effect=AssertionError("must not launch twice")):

@@ -376,6 +376,8 @@ class Switch(d.Switch):
         return state
 
     def require_automatic_billing_rollback(self):
+        d.require(not d.needs_team_rollback_review(self.p),
+                  "team billing rollback requires manual admission freeze and settlement checks")
         reviewed = (self.p["candidate"].get("special_review") or {}).get("reviewed_files", {})
         d.require("backend/migrations/266_batch_image_subscription_billing.sql" not in reviewed,
                   "subscription billing rollback requires manual admission freeze, settlement and ledger checks")

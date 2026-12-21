@@ -4,7 +4,7 @@
  */
 
 import { defineStore } from 'pinia'
-import { ref, computed, readonly } from 'vue'
+import { ref, computed, readonly, onScopeDispose } from 'vue'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
 import type {
   User,
@@ -19,7 +19,9 @@ const AUTH_USER_KEY = 'auth_user'
 const REFRESH_TOKEN_KEY = 'refresh_token'
 const TOKEN_EXPIRES_AT_KEY = 'token_expires_at' // 存储过期时间戳而非有效期
 const PENDING_AUTH_SESSION_KEY = 'pending_auth_session'
-const AUTO_REFRESH_INTERVAL = 60 * 1000 // 60 seconds for user data refresh
+const REFRESH_COOLDOWN = 5_000
+const MIN_REFRESH_DELAY = 60_000
+const MAX_REFRESH_DELAY = 10 * MIN_REFRESH_DELAY
 const TOKEN_REFRESH_BUFFER = 120 * 1000 // 120 seconds before expiry to refresh token
 
 type PendingAuthTokenField = 'pending_auth_token' | 'pending_oauth_token'
@@ -83,7 +85,10 @@ export const useAuthStore = defineStore('auth', () => {
   const tokenExpiresAt = ref<number | null>(null) // 过期时间戳（毫秒）
   const runMode = ref<'standard' | 'simple'>('standard')
   const pendingAuthSession = ref<PendingAuthSessionSummary | null>(null)
-  let refreshIntervalId: ReturnType<typeof setInterval> | null = null
+  const profileSync = ref<'loading' | 'fresh' | 'failed'>('fresh')
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+  let lastRefresh = 0
+  let refreshSequence = 0
   let tokenRefreshTimeoutId: ReturnType<typeof setTimeout> | null = null
 
   // ==================== Computed ====================
@@ -115,6 +120,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     if (savedToken && savedUser) {
       try {
+        resetProfileSync()
         token.value = savedToken
         user.value = JSON.parse(savedUser)
         refreshTokenValue.value = savedRefreshToken
@@ -125,7 +131,7 @@ export const useAuthStore = defineStore('auth', () => {
           console.error('Failed to refresh user on init:', error)
         })
 
-        // Start auto-refresh interval for user data
+        // Schedule the next profile refresh
         startAutoRefresh()
 
         // Start proactive token refresh if we have refresh token and expiry info
@@ -140,32 +146,38 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /**
-   * Start auto-refresh interval for user data
-   * Refreshes user data every 60 seconds
-   */
+  // Only passive refreshes share a cooldown. Explicit calls after payment,
+  // redemption or a transfer must always read the post-action balance.
+  function scheduleProfileRefresh(): void {
+    clearTimeout(refreshTimer)
+    if (!token.value || document.hidden) return
+    const delay = MIN_REFRESH_DELAY + Math.random() * (MAX_REFRESH_DELAY - MIN_REFRESH_DELAY)
+    refreshTimer = setTimeout(refreshOnReturn, delay)
+  }
+
+  function refreshOnReturn(): void {
+    scheduleProfileRefresh()
+    if (document.hidden || !token.value || profileSync.value === 'loading') return
+    if (lastRefresh && Date.now() - lastRefresh < REFRESH_COOLDOWN) return
+    void refreshUser().catch(() => { /* The wallet shows the stale state until the next sync. */ })
+  }
+
   function startAutoRefresh(): void {
-    // Clear existing interval if any
-    stopAutoRefresh()
-
-    refreshIntervalId = setInterval(() => {
-      if (token.value) {
-        refreshUser().catch((error) => {
-          console.error('Auto-refresh user failed:', error)
-        })
-      }
-    }, AUTO_REFRESH_INTERVAL)
+    scheduleProfileRefresh()
+    window.addEventListener('focus', refreshOnReturn)
+    document.addEventListener('visibilitychange', refreshOnReturn)
   }
 
-  /**
-   * Stop auto-refresh interval
-   */
-  function stopAutoRefresh(): void {
-    if (refreshIntervalId) {
-      clearInterval(refreshIntervalId)
-      refreshIntervalId = null
-    }
+  function resetProfileSync(): void {
+    refreshSequence++
+    profileSync.value = 'fresh'
+    lastRefresh = 0
+    clearTimeout(refreshTimer)
+    window.removeEventListener('focus', refreshOnReturn)
+    document.removeEventListener('visibilitychange', refreshOnReturn)
   }
+
+  onScopeDispose(resetProfileSync)
 
   /**
    * Schedule proactive token refresh before expiry (based on expiry timestamp)
@@ -297,6 +309,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Internal helper function
    */
   function setAuthFromResponse(response: AuthResponse): void {
+    resetProfileSync()
     // Store token and user
     token.value = response.access_token
 
@@ -318,7 +331,7 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
     clearPendingAuthSession()
 
-    // Start auto-refresh interval for user data
+    // Schedule the next profile refresh
     startAutoRefresh()
 
     // Start proactive token refresh if we have refresh token and expiry info
@@ -357,7 +370,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function setToken(newToken: string): Promise<User> {
     // Clear any previous state first (avoid mixing sessions)
     // Note: Don't clear localStorage here as OAuth callback may have set refresh_token
-    stopAutoRefresh()
+    resetProfileSync()
     stopTokenRefresh()
     token.value = null
     user.value = null
@@ -437,8 +450,14 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error('Not authenticated')
     }
 
+    const sequence = ++refreshSequence
+    profileSync.value = 'loading'
     try {
       const response = await authAPI.getCurrentUser()
+      if (sequence !== refreshSequence) {
+        if (!user.value || user.value.id !== response.data.id) throw new Error('Session changed')
+        return user.value
+      }
       if (response.data.run_mode) {
         runMode.value = response.data.run_mode
       }
@@ -447,9 +466,13 @@ export const useAuthStore = defineStore('auth', () => {
 
       // Update localStorage
       localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
-
+      lastRefresh = document.hidden ? 0 : Date.now()
+      profileSync.value = 'fresh'
       return userData
     } catch (error) {
+      if (sequence !== refreshSequence) throw error
+      lastRefresh = Date.now()
+      profileSync.value = 'failed'
       // If refresh fails with 401, clear auth state
       if ((error as { status?: number }).status === 401) {
         clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
@@ -463,8 +486,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Internal helper function
    */
   function clearAuth(options?: { preservePendingAuthSession?: boolean }): void {
-    // Stop auto-refresh
-    stopAutoRefresh()
+    resetProfileSync()
     // Stop token refresh
     stopTokenRefresh()
 
@@ -493,6 +515,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     token,
     runMode: readonly(runMode),
+    profileSync: readonly(profileSync),
     pendingAuthSession: readonly(pendingAuthSession),
 
     // Computed
