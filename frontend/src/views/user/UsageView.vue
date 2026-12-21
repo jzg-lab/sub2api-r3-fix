@@ -8,6 +8,7 @@
         </div>
         <p class="signal-period"><Icon name="calendar" size="sm" />{{ startDate }} / {{ endDate }}</p>
       </header>
+      <TeamLinks tab="usage" />
       <UsageStatsCards class="signal-usage-metrics" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
 
       <div class="space-y-4">
@@ -230,6 +231,7 @@
 </template>
 
 <script setup lang="ts">
+import TeamLinks from '@/features/teams/TeamLinks.vue'
 import '@/styles/user-console.css'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

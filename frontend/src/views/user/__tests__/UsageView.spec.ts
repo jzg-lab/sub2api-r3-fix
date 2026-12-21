@@ -71,6 +71,8 @@ const messages: Record<string, string> = {
   'common.reset': 'Reset',
 }
 
+vi.mock('@/features/teams/TeamLinks.vue', () => ({ default: { template: '<div />' } }))
+
 vi.mock('@/api', () => ({
   usageAPI: {
     query,

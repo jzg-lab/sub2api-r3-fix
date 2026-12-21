@@ -12,6 +12,8 @@ const { redeem, getHistory, refreshUser, fetchActiveSubscriptions, showError, sh
   showSuccess: vi.fn(),
 }))
 
+vi.mock('@/features/teams/TeamLinks.vue', () => ({ default: { template: '<div />' } }))
+
 vi.mock('@/api', () => ({
   redeemAPI: { redeem, getHistory },
   authAPI: { getPublicSettings: vi.fn().mockResolvedValue({}) },

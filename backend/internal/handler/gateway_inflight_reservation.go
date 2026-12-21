@@ -107,6 +107,9 @@ func reserveInflightBalanceCtx(
 	if estimate <= 0 {
 		return ctx, inflightNoop, nil
 	}
+	if apiKey.IsTeam() {
+		return ctx, inflightNoop, billing.ReserveTeamEstimate(ctx, apiKey, estimate, false)
+	}
 	res, err := billing.ReserveInflight(ctx, apiKey.User, apiKey.Group, subscription, estimate)
 	if err != nil {
 		return ctx, inflightNoop, err

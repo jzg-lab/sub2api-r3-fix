@@ -120,7 +120,7 @@ func releaseBatchImageBalanceHold(ctx context.Context, repo UsageBillingReposito
 }
 
 func invalidateBatchSubscriptionQuota(job *BatchImageJob, subscriptions []*SubscriptionService) {
-	if job == nil || job.BillingSnapshot == nil || len(subscriptions) == 0 || subscriptions[0] == nil {
+	if job == nil || job.BillingSnapshot == nil || job.BillingSnapshot.Team || len(subscriptions) == 0 || subscriptions[0] == nil {
 		return
 	}
 	if err := subscriptions[0].invalidateSubscriptionCaches(job.UserID, job.BillingSnapshot.QuotaGroupID); err != nil {

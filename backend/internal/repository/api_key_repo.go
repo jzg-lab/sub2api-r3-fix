@@ -104,7 +104,7 @@ func (r *apiKeyRepository) GetByID(ctx context.Context, id int64) (*service.APIK
 //   - 适用于删除等只需 key 与用户 ID 的场景
 func (r *apiKeyRepository) GetKeyAndOwnerID(ctx context.Context, id int64) (string, int64, error) {
 	m, err := r.activeQuery().
-		Where(apikey.IDEQ(id)).
+		Where(apikey.IDEQ(id), personalAPIKey).
 		Select(apikey.FieldKey, apikey.FieldUserID).
 		Only(ctx)
 	if err != nil {
@@ -462,8 +462,12 @@ func (r *apiKeyRepository) deleteWithTombstone(ctx context.Context, exec *dbent.
 	return nil
 }
 
+func personalAPIKey(q *entsql.Selector) {
+	q.Where(entsql.Or(entsql.IsNull(q.C(apikey.FieldBillingSource)), entsql.NEQ(q.C(apikey.FieldBillingSource), service.APIKeyBillingTeam)))
+}
+
 func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service.APIKeyListFilters) *dbent.APIKeyQuery {
-	q := r.activeQuery().Where(apikey.UserIDEQ(userID))
+	q := r.activeQuery().Where(apikey.UserIDEQ(userID), personalAPIKey)
 
 	if filters.Search != "" {
 		q = q.Where(apikey.Or(
@@ -631,7 +635,7 @@ func (r *apiKeyRepository) VerifyOwnership(ctx context.Context, userID int64, ap
 	}
 
 	ids, err := r.client.APIKey.Query().
-		Where(apikey.UserIDEQ(userID), apikey.IDIn(apiKeyIDs...), apikey.DeletedAtIsNil()).
+		Where(apikey.UserIDEQ(userID), apikey.IDIn(apiKeyIDs...), apikey.DeletedAtIsNil(), personalAPIKey).
 		IDs(ctx)
 	if err != nil {
 		return nil, err
@@ -729,7 +733,7 @@ func apiKeyListOrder(params pagination.PaginationParams) []func(*entsql.Selector
 func (r *apiKeyRepository) SearchAPIKeys(ctx context.Context, userID int64, keyword string, limit int) ([]service.APIKey, error) {
 	q := r.activeQuery()
 	if userID > 0 {
-		q = q.Where(apikey.UserIDEQ(userID))
+		q = q.Where(apikey.UserIDEQ(userID), personalAPIKey)
 	}
 
 	if keyword != "" {
@@ -773,7 +777,7 @@ func (r *apiKeyRepository) UpdateGroupIDByUserAndGroup(ctx context.Context, user
  FROM jsonb_array_elements_text(COALESCE(k.route_group_ids, '[]')) WITH ORDINALITY r(v, ord)
  GROUP BY CASE WHEN v::bigint = $2 THEN $3 ELSE v::bigint END) mapped),
  group_id = CASE WHEN k.group_id = $2 THEN $3 ELSE k.group_id END, updated_at = NOW()
- WHERE k.user_id = $1 AND k.deleted_at IS NULL AND (k.group_id = $2 OR k.route_group_ids @> jsonb_build_array($2::bigint))`, userID, oldGroupID, newGroupID)
+ WHERE k.user_id = $1 AND k.deleted_at IS NULL AND k.team_member_id IS NULL AND (k.group_id = $2 OR k.route_group_ids @> jsonb_build_array($2::bigint))`, userID, oldGroupID, newGroupID)
 	if err != nil {
 		return 0, err
 	}

@@ -23,6 +23,7 @@
               @update:model-value="onStatusFilterChange"
             />
           </div>
+          <TeamLinks tab="keys" />
           <EndpointPopover
             class="signal-key-endpoints"
             v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
@@ -1259,6 +1260,7 @@
 </template>
 
 <script setup lang="ts">
+import TeamLinks from '@/features/teams/TeamLinks.vue'
 import '@/styles/user-console.css'
 import GroupChannelBadges from '@/components/keys/GroupChannelBadges.vue'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'

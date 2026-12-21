@@ -200,6 +200,7 @@ const adminMappedLog = {
 
 const sharedPageStubs = {
   AppLayout: layoutStub,
+  TeamLinks: true,
   Pagination: true,
   Select: true,
   DateRangePicker: true,

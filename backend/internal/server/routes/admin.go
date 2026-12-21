@@ -41,6 +41,7 @@ func RegisterAdminRoutes(
 
 		// 用户管理
 		registerUserManagementRoutes(admin, h)
+		registerTeams(admin, h.Team, panelRateLimiter, true, stepUpAuth)
 		admin.GET("/membership", h.Redeem.ListMembers)
 		admin.PUT("/membership", h.Redeem.UpdateMembership)
 		admin.PUT("/membership/:id", h.Redeem.AssignMembership)

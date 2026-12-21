@@ -64,6 +64,8 @@ const messages: Record<string, string> = {
 }
 
 const { getMySubscriptions } = vi.hoisted(() => ({ getMySubscriptions: vi.fn() }))
+vi.mock('@/features/teams/TeamLinks.vue', () => ({ default: { template: '<div />' } }))
+
 vi.mock('@/api/subscriptions', () => ({ getMySubscriptions }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { balance: 20 } }) }))
 

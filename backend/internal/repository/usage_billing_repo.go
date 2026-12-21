@@ -178,6 +178,14 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 
+	if cmd.TeamCost > 0 {
+		if cmd.BalanceCost != 0 || cmd.SubscriptionCost != 0 {
+			return service.ErrUsageBillingRequestConflict
+		}
+		if err := chargeTeam(ctx, tx, cmd.APIKeyID, cmd.UserID, cmd.TeamCost); err != nil {
+			return err
+		}
+	}
 	if cmd.BalanceCost > 0 {
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {

@@ -273,7 +273,12 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 		owner.Subscription = sub
 	}
 	var billingSnapshot *BatchImageBillingSnapshot
-	if sub := owner.Subscription; sub != nil {
+	if owner.APIKey.IsTeam() {
+		if owner.Subscription != nil || owner.GroupID == nil {
+			return nil, ErrBatchImageBillingHoldFailed
+		}
+		billingSnapshot = &BatchImageBillingSnapshot{Team: true, GroupID: *owner.GroupID}
+	} else if sub := owner.Subscription; sub != nil {
 		if sub.UserID != owner.UserID || !sub.IsWindowActivated() || owner.GroupID == nil {
 			return nil, ErrBatchImageBillingHoldFailed
 		}
@@ -281,7 +286,9 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 			SubscriptionID: sub.ID, QuotaGroupID: sub.GroupID, GroupID: *owner.GroupID,
 			DailyStart: sub.DailyWindowStart, WeeklyStart: sub.WeeklyWindowStart, MonthlyStart: sub.MonthlyWindowStart,
 		}
-		// An old worker cannot read subscription holds during a managed handoff.
+	}
+	if billingSnapshot != nil {
+		// Only the active worker may service pinned holds.
 		done, admitted := beginDeploymentBackground()
 		if !admitted {
 			return nil, ErrBatchImageSubscriptionWorkerUnavailable

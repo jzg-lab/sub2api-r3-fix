@@ -1,1 +1,0 @@
-import{f as t}from"./index-CTZ7Rc_U.js";async function e(){const{data:a}=await t.get("/groups/available");return a}async function r(){const{data:a}=await t.get("/groups/rates");return a||{}}const n={getAvailable:e,getUserGroupRates:r};export{n as u};

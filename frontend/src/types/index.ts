@@ -1919,7 +1919,7 @@ export interface UsageLog {
   created_at: string
 
   user?: User
-  api_key?: ApiKey
+  api_key?: Omit<ApiKey, 'billing_source'> & { billing_source?: ApiKeyBillingSource | 'team' }
   group?: Group
   subscription?: UserSubscription
 }

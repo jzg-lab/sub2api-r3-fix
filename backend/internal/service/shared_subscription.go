@@ -93,6 +93,12 @@ func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, key
 		return nil, ErrBillingServiceUnavailable
 	}
 	user, requestGroup := key.User, key.Group
+	if key.IsTeam() {
+		if requestGroup == nil || requestGroup.UsesSubscriptionGroupAccess() || requestGroup.IsSubscriptionTemplate() || !user.CanBindGroup(requestGroup.ID, requestGroup.IsExclusive) {
+			return nil, ErrGroupNotAllowed
+		}
+		return nil, nil
+	}
 	useSubscription := key.EffectiveBillingSource() == APIKeyBillingSubscription
 	if (requestGroup == nil && useSubscription) || (requestGroup != nil && requestGroup.IsSubscriptionTemplate()) {
 		return nil, ErrGroupNotAllowed

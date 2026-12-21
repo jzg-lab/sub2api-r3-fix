@@ -42,7 +42,7 @@ it('uses only enabled entries in both user and admin menus, ignoring obsolete sa
   const groups = groupMenu(entries, stale)
   expect(groups.map(g => g.group)).toEqual(['work', 'tools', 'benefits'])
   expect(rules.map(r => r.path)).toEqual(groups.flatMap(g => g.items.map(i => i.path)))
-  expect(groups.find(g => g.group === 'tools')?.items.map(i => i.path)).toEqual(['/quality-test', '/online', '/token-ranking', '/connect'])
+  expect(groups.find(g => g.group === 'tools')?.items.map(i => i.path)).toEqual(['/quality-test', '/online', '/token-ranking', '/teams', '/connect'])
   expect(userMenu({}, true, k => k).some(i => i.path === '/redeem')).toBe(false)
 })
 

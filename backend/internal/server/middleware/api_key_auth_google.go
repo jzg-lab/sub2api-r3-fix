@@ -136,6 +136,15 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 		}
 		setGatewayAccessContext(c, apiKey)
 
+		if apiKey.IsTeam() {
+			res, teamErr := apiKeyService.BeginTeamRequest(c.Request.Context(), apiKey, false)
+			if teamErr != nil {
+				abortWithGoogleError(c, 403, "Team access or quota unavailable")
+				return
+			}
+			defer res.HandlerDone()
+			c.Request = c.Request.WithContext(service.WithInflightReservation(c.Request.Context(), res))
+		}
 		// 简易模式：跳过余额和订阅检查
 		if cfg.RunMode == config.RunModeSimple {
 			c.Set(string(ContextKeyAPIKey), apiKey)
@@ -186,7 +195,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 
 		if subscription != nil {
 			c.Set(string(ContextKeySubscription), subscription)
-		} else if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+		} else if !apiKey.IsTeam() && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 			abortWithGoogleError(c, 403, "Insufficient account balance")
 			return
 		}

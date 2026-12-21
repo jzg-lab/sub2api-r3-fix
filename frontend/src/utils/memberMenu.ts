@@ -28,6 +28,7 @@ export function userMenu(settings: Partial<PublicSettings> | null, simple: boole
   add('tools', '/quality-test', 'qualityTest.title')
   add('tools', '/settings/mcp', 'mcp.title', false, 'mcp')
   for (const tool of nativeTools) add('tools', tool.path, tool.titleKey)
+  add('tools', '/teams', 'teams.title', true)
   add('tools', '/connect', 'guide.title')
   add('billing', '/purchase', purchase, true, 'payment')
   add('billing', '/subscriptions', 'nav.mySubscriptions', true, 'subscription')

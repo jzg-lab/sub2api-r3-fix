@@ -2061,6 +2061,10 @@ func (h *GatewayHandler) usageQuotaLimited(c *gin.Context, ctx context.Context, 
 
 // usageUnrestricted 处理 unrestricted 模式的响应（向后兼容）
 func (h *GatewayHandler) usageUnrestricted(c *gin.Context, ctx context.Context, apiKey *service.APIKey, subject middleware2.AuthSubject, usageData gin.H, dailyUsage any, modelStats any) {
+	if apiKey.IsTeam() {
+		c.JSON(http.StatusOK, gin.H{"mode": "team", "isValid": true, "unit": "USD", "usage": usageData, "daily_usage": dailyUsage, "model_stats": modelStats})
+		return
+	}
 	subscription, hasSubscription := middleware2.GetSubscriptionFromContext(c)
 	// 订阅模式
 	if hasSubscription || apiKey.EffectiveBillingSource() == service.APIKeyBillingSubscription {

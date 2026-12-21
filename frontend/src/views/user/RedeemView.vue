@@ -19,6 +19,7 @@
         </div>
       </div>
 
+      <TeamLinks tab="billing" />
       <!-- Redeem Form -->
       <div class="card">
         <div class="p-6">
@@ -368,6 +369,7 @@
 </template>
 
 <script setup lang="ts">
+import TeamLinks from '@/features/teams/TeamLinks.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'

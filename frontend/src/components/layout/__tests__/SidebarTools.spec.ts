@@ -52,8 +52,9 @@ it('keeps the admin guide with the native tools, separate from billing and benef
   ])
   const tools = sections[1]
   expect(tools.findAll('a').map(a => a.attributes('to'))).toEqual([
-    '/quality-test', '/online', '/token-ranking', '/custom/other'
+    '/quality-test', '/online', '/token-ranking', '/teams', '/custom/other'
   ])
+  expect(view.find('a[to="/admin/teams"]').exists()).toBe(true)
   const toggle = tools.get('button[aria-expanded]')
   await toggle.trigger('click')
   expect(tools.findAll('a[to^="/connect/"]').map(a => a.attributes('to'))).toEqual(guides.map(g => g.path))
@@ -77,6 +78,8 @@ it('preserves member visibility rules and the dashboard link', () => {
   const view = render()
   expect(view.find('a[to="/dashboard"]').exists()).toBe(true)
   expect(view.find('a[to="/online"]').exists()).toBe(true)
+  expect(view.find('a[to="/teams"]').exists()).toBe(true)
+  expect(view.find('a[to="/admin/teams"]').exists()).toBe(false)
   expect(view.find('button[title="guide.title"]').exists()).toBe(false)
   expect(view.findAll('a[to="/profile"]')).toHaveLength(1)
   view.unmount()
@@ -88,6 +91,8 @@ it.each([true, false])('hides personal sections in simple admin or backend-only 
   app.backendModeEnabled = !isAdmin
   const view = render()
   expect(view.find('a[to="/online"]').exists()).toBe(false)
+  expect(view.find('a[to="/teams"]').exists()).toBe(false)
+  expect(view.find('a[to="/admin/teams"]').exists()).toBe(false)
   expect(view.find('button[title="guide.title"]').exists()).toBe(false)
   expect(view.find('a[to="/profile"]').exists()).toBe(false)
   expect(view.findAll('a[to="/keys"]')).toHaveLength(isAdmin ? 1 : 0)
