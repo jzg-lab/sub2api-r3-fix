@@ -1,20 +1,22 @@
 {
   "status": "approved",
-  "channel": "ordinary",
-  "source": "642d4f2734d566ae0da42e29884999b4bc5d98cd",
+  "channel": "special",
+  "source": "5f7b9bf507fa779f8a5043a4c6396cc5dd058993",
   "previous_source": "af7e3b0b2a03a7ae4a18fe625907aaf9fd186c95",
   "official_version": "0.2.30",
   "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
   "integration_source": "407a6e011592367c4f120483c0652f1619308cbf",
-  "official_evidence": "本项目 codex/grok-credential-failover 以 main 的 1823f7dcb70d0602634a1ae1787a47108dc6c7ef 为基线，仅修复 Grok 换号计时及诊断。沿用版本记录中的官方 v0.2.30 整合结果。",
-  "reviewed_by": "Codex 核对生产蓝槽 r17.37 到修复提交的全部差异和回退兼容性。",
-  "summary": "修复 Grok 官方响应慢时备用账号被误判凭据超时的问题。运维日志补充脱敏的 xAI 错误信息、已知错误码和请求 ID。",
-  "evidence": "只读核对蓝槽运行提交、镜像、程序摘要和就绪状态。除版本号和仓库元数据外，差异仅涉及 9 个网关实现文件及 6 个测试文件。凭据计时限定在单个请求内，运维事件复用现有字段，旧版可读取。无迁移、历史回填、配置、依赖、插件或运行环境变更，回退恢复原计时和诊断逻辑。保留账号冷却、429 处理、换号上限和计费。Go 1.27.5 定向测试 717 项通过，覆盖慢响应后换号、累计超时、取消、连续 503、错误脱敏及监控匹配。模拟上游，未进行生产调用或切换。",
+  "official_evidence": "沿用本项目已合入的官方 v0.2.30 基线。按用户指定的 kiss-kedaya v2.4.44 提交 06c0bcc4b0eca92b0011565901bb5803ed0b904d 适配团队和钱包，保留本站计费及插件约定。",
+  "reviewed_by": "Codex 核对蓝槽 r17.37 到本次主线差异，用户已明确授权全量专项、迁移、工具适配和回退保护。",
+  "summary": "团队协作及后台管理、独立团队钱包和密钥、个人钱包同步与今日已用、Grok 换号计时和诊断修复。",
+  "evidence": "基线蓝槽 r17.37，生产账本 373 条。新增 301 团队表及计费来源和 302 团队密钥并发索引。保留个人余额和订阅，团队钱包仅拥有者划转且清零才可转让。只接受两份固定 SQL 校验值，限制旧版本回退。前端 3780 项、类型检查、构建、后端全量单元、隔离升级和仓储 26 项、部署工具 181 项及候选 24 项通过。增量 lint 通过，历史全量静态检查问题另记于版本记录。",
   "compatibility": {
-    "data": "unchanged",
+    "data": "reviewed_change",
     "config": "unchanged",
     "plugins": "unchanged",
-    "runtime": "unchanged",
-    "rollback": "compatible"
-  }
+    "runtime": "reviewed_change",
+    "rollback": "conditional"
+  },
+  "special_plan": "核对蓝槽、控制工具与插件，先在断网副本验证账本、升级、旧新程序和后台交接，再备份生产。持锁执行 301 并临时约束禁止创建团队密钥，事务外执行 302，校验账本和索引。封存审核制品并复核备份后切到绿槽。旧请求自然收尾且单活验收通过后解除临时约束。",
+  "rollback_plan": "切流前失败保留旧槽及团队密钥保护并核查账本，不倒迁。接流后禁用自动和一键退回，保留新版本修复。需回退时须另行审查，先冻结团队写入，核实密钥、在途请求、缓存与账务，绝不让不识别团队计费的旧程序接收团队请求。"
 }
