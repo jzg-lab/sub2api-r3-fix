@@ -169,7 +169,8 @@ class Controller:
         actions = []
         if valid and phase == "PREPARED" and not (release / "activate").exists():
             actions = ["activate"]
-        if valid and phase == "ACCEPTED" and not (release / "rollback").exists():
+        if (valid and phase == "ACCEPTED" and not (release / "rollback").exists()
+                and not d.needs_team_rollback_review(prepared)):
             actions = ["rollback"]
         error_code = state.get("error_code", "")
         if mode == "handoff" and phase == "PREPARED" and not live_handoff:

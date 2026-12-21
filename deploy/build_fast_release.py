@@ -52,6 +52,8 @@ REVIEWED_MIGRATIONS = {
     "298_usage_log_force_cache_billing_marker.sql": "e6e517a6652ca5d8031bc7f3bc345eb41c05c9b4fe502cf10a0ccbdc3dc59b29",
     "299_rolling_cache_filter.sql": "6a374b237cf5f4a40f9b6fc08f3137364d342b22663989db0591702830c5d84c",
     "300_cache_filter_line_window_notx.sql": "7681d767bfc7bd381f5c647216816fd3da401be1339d0e70491aa16601948a5a",
+    "301_team_collaboration.sql": "274174d08add549fc1a99302fdc300bed16a7c6d8d8728878038f9d32fe186a4",
+    "302_team_keys_index_notx.sql": "b281d96260e66c3321c9be42993b70ff161b77440652572c305125af7d879182",
 }
 REVIEWED_RUNNER_FILES = {
     "backend/internal/repository/migrations_runner.go": "3d9dcfc98b5feecc6d78ba9f6f07162250f0cd37dd2f30280709bed5d8e90754",

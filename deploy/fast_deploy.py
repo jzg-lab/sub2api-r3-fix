@@ -21,7 +21,14 @@ from urllib.parse import urlsplit
 SUBSCRIPTION_BRIDGE_SOURCE = "766ab2775a3d8d58c6cb361f646b86136e490121"
 ALLOWANCE_MIGRATION = "backend/migrations/287_migrate_platform_subscription_allowances.sql"
 
+TEAM_MIGRATION = "backend/migrations/301_team_collaboration.sql"
+
 ERROR_LOG = None
+
+
+def needs_team_rollback_review(prepared):
+    candidate = prepared.get("candidate", {})
+    return TEAM_MIGRATION in (candidate.get("special_review") or {}).get("reviewed_files", {})
 
 
 def require(condition, message):
@@ -627,6 +634,8 @@ def launch(release, mode):
         attempt = release / mode
         require(not attempt.exists(), "attempt already exists; inspect status, never replay")
         if mode == "rollback":
+            require(not needs_team_rollback_review(read(release / "prepared.json")),
+                    "team billing rollback requires manual admission freeze and settlement checks")
             require(read(release / "activate/state.json")["phase"] == "ACCEPTED", "only accepted releases can be rolled back")
         attempt.mkdir(mode=0o700)
         unit = "sub2api-fast-" + hashlib.sha256(str(attempt).encode()).hexdigest()[:16]

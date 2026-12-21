@@ -256,6 +256,22 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(self.switch.s["phase"], "NEEDS_ATTENTION")
         self.assertNotIn("blue:serve", self.host.events)
 
+    def test_team_billing_never_restores_an_unaware_gateway_after_traffic_moves(self):
+        self.switch.p["candidate"]["special_review"] = {"reviewed_files": {d.TEAM_MIGRATION: "reviewed"}}
+        self.switch.s["mode"] = "rollback"
+        with self.assertRaisesRegex(RuntimeError, "team billing rollback"):
+            h.Switch.preflight(self.switch)
+        self.assertEqual(self.host.events, [])
+        self.switch.s["mode"] = "activate"
+        self.host.selected_slot = "green"
+        self.host.states = {"blue": "active", "green": "serving_paused"}
+        self.switch.state("RECOVERING", touched=True)
+        d.atomic(self.host.pending, str(self.attempt).encode())
+        with self.assertRaisesRegex(RuntimeError, "team billing rollback"):
+            self.switch.recover()
+        self.assertEqual(self.switch.s["phase"], "NEEDS_ATTENTION")
+        self.assertNotIn("blue:serve", self.host.events)
+
     def test_rollback_reverses_slot_names(self):
         path = self.root / "rollback"
         path.mkdir()
