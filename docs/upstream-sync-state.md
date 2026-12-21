@@ -3868,3 +3868,5 @@ JSON，管理页使用的接口对同一 UTC 日期返回 1 条。核实网关�
 [主线 CI #171](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/50913878254) 的前端安全检查因 [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84) 失败。首次专项 #172 指向修复前审核提交 `26e6636349b688e61357384c1d3ffa605b9ba3e9`，不用于部署。
 用户确认最小依赖升级并在回归和新专项 CI 通过后继续。保留安全门槛及例外清单，锁定 parse5 7.3.0 → 8.1.1 和其所需 entities 6.0.1 → 9.0.0，保留 Vue 编译器原有 entities 版本。
 本地 pnpm 11.21.0 冻结安装通过，核实 hast-util-from-html、hast-util-raw、jsdom 实际解析到修复版。ESLint、类型检查、包含 Markdown 和 jsdom 的前端 444 文件 3,780 项测试及生产构建通过。与修复前 218 个构建文件逐字节相同。保留 jsdom 测试环境网络日志、本地存储提示和构建大包提示。
+
+依赖修复从 `26e6636349b688e61357384c1d3ffa605b9ba3e9` 快进合入 `fff86eddb30d83764c8920ed7cbe1b5e3e7b725e`，重新以实际蓝槽 r17.37 审核全量差异。
