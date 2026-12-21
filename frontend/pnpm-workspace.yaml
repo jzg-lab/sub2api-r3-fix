@@ -3,6 +3,7 @@ allowBuilds:
   vue-demi: true
 
 overrides:
+  parse5@7.3.0: 8.1.1
   js-cookie: 3.0.7
   form-data@<4.0.6: ">=4.0.6"
   postcss@<8.5.18: ">=8.5.18"
