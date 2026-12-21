@@ -29,6 +29,12 @@
       </div>
     </div>
 
+    <PersonalWalletCard
+      v-if="authStore.user && !isAdmin && !sidebarCollapsed && !authStore.isSimpleMode && !appStore.backendModeEnabled"
+      class="sidebar-wallet mx-4 mt-4 shrink-0"
+      @navigate="handleMenuItemClick"
+    />
+
     <!-- Navigation -->
     <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
       <!-- Admin View: Admin menu first, then personal menu -->
@@ -181,6 +187,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import GuideMenu from './GuideMenu.vue'
+import PersonalWalletCard from './PersonalWalletCard.vue'
 import MemberMark from '@/components/user/MemberMark.vue'
 import { groupMenu, userMenu } from '@/utils/memberMenu'
 import { useMembershipStore } from '@/stores/membership'
@@ -899,6 +906,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* Keep the navigation accessible in landscape and short windows. */
+@media (max-height: 540px) {
+  .sidebar-user { overflow-y: auto; }
+  .sidebar-user .sidebar-nav, .sidebar-user .sidebar-header { flex: none; }
+}
+
 @media (min-width: 1024px) and (max-height: 1020px) {
   .sidebar-user .sidebar-section { margin-bottom: 12px; }
   .sidebar-user .sidebar-section:last-child { margin-bottom: 0; }
