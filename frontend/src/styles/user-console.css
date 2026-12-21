@@ -12,7 +12,6 @@
   --signal-accent: #007db5;
   --signal-amber: #a66a19;
   --signal-control-line: #b4c0c7;
-  position: relative;
   isolation: isolate;
   min-width: 0;
   color: var(--signal-text);
@@ -28,8 +27,10 @@
   --signal-amber: #e3b770;
   --signal-control-line: #586a74;
 }
+/* The fixed sidebar also carries user-console for its theme tokens. */
+.user-console:not(.sidebar) { position: relative; }
 /* Decoration stays inside the page so it cannot expand the mobile viewport. */
-.user-console::before {
+.user-console:where(:not(.sidebar))::before {
   content: '';
   position: absolute;
   inset: 0;

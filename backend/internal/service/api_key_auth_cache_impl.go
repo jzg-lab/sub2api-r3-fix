@@ -287,7 +287,9 @@ func (s *APIKeyService) loadAuthCacheEntry(ctx context.Context, key, cacheKey st
 		return nil, fmt.Errorf("get api key: %w", ErrAPIKeyNotFound)
 	}
 	entry := &APIKeyAuthCacheEntry{Snapshot: snapshot}
-	s.setAuthCacheEntry(ctx, cacheKey, entry, s.authCfg.l2TTL)
+	if !apiKey.IsTeam() {
+		s.setAuthCacheEntry(ctx, cacheKey, entry, s.authCfg.l2TTL)
+	}
 	return entry, nil
 }
 

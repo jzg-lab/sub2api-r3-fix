@@ -183,6 +183,15 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			isBatchImageJobManagement(c.Request.Method, c.Request.URL.Path) ||
 			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
 
+		if apiKey.IsTeam() {
+			res, teamErr := apiKeyService.BeginTeamRequest(c.Request.Context(), apiKey, skipBilling)
+			if teamErr != nil {
+				AbortWithError(c, 403, "TEAM_UNAVAILABLE", "Team access or quota unavailable")
+				return
+			}
+			defer res.HandlerDone()
+			c.Request = c.Request.WithContext(service.WithInflightReservation(c.Request.Context(), res))
+		}
 		// ── 4. SimpleMode → early return ─────────────────────────────
 
 		if cfg.RunMode == config.RunModeSimple {
@@ -260,7 +269,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 				return
 			}
 
-			if subscription == nil && !deferRoute && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+			if subscription == nil && !deferRoute && !apiKey.IsTeam() && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 				AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 				return
 			}

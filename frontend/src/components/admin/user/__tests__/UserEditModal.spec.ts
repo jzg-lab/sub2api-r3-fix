@@ -10,6 +10,8 @@ const { update, updateUserAttributeValues, showSuccess, showError } = vi.hoisted
   showError: vi.fn()
 }))
 
+vi.mock('@/features/teams/TeamLinks.vue', () => ({ default: { template: '<div />' } }))
+
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     users: { update },

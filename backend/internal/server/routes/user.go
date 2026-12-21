@@ -26,6 +26,7 @@ func RegisterUserRoutes(
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	{
 		// 用户接口
+		registerTeams(authenticated, h.Team, panelRateLimiter, false, nil)
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)

@@ -669,6 +669,7 @@ const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 
 const userIcons: Record<string, unknown> = {
+  '/teams': UsersIcon,
   '/online': { render: () => h(Icon, { name: 'chatBubble' }) },
   '/token-ranking': { render: () => h(Icon, { name: 'trophy' }) },
   '/dashboard': DashboardIcon, '/keys': KeyIcon, '/usage': ChartIcon,
@@ -701,6 +702,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
     { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
+    { path: '/admin/teams', label: t('teams.adminTitle'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/membership', label: t('membership.admin'), icon: MemberMark },
     { path: '/admin/groups', label: t('nav.groupsAndSubscriptions'), icon: FolderIcon, hideInSimpleMode: true },
     {

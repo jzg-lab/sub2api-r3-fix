@@ -10,6 +10,7 @@
           <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading || loadingCharts }" />
         </button>
       </header>
+      <TeamLinks tab="overview" class="mb-4" />
       <div v-if="loading" class="flex items-center justify-center py-12"><LoadingSpinner /></div>
       <template v-else-if="stats">
         <UserDashboardStats :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas">
@@ -26,6 +27,7 @@
 </template>
 
 <script setup lang="ts">
+import TeamLinks from '@/features/teams/TeamLinks.vue'
 import '@/styles/user-console.css'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'

@@ -6,6 +6,7 @@
     @close="$emit('close')"
   >
     <form v-if="user" id="edit-user-form" @submit.prevent="handleUpdateUser" class="space-y-5">
+      <TeamLinks v-if="show" tab="members" :user-id="user.id" />
       <div>
         <label class="input-label">{{ t('admin.users.email') }}</label>
         <input v-model="form.email" type="email" class="input" />
@@ -83,6 +84,7 @@
 </template>
 
 <script setup lang="ts">
+import TeamLinks from '@/features/teams/TeamLinks.vue'
 import { computed, ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'

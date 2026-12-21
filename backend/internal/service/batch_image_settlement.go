@@ -281,7 +281,9 @@ func (s *BatchImageSettlementService) recordUsageLog(ctx context.Context, job *B
 		SessionID:             job.SessionID,
 		CreatedAt:             createdAt,
 	}
-	if snapshot := job.BillingSnapshot; snapshot != nil {
+	if snapshot := job.BillingSnapshot; snapshot != nil && snapshot.Team {
+		usageLog.GroupID = &snapshot.GroupID
+	} else if snapshot != nil {
 		usageLog.SubscriptionID = &snapshot.SubscriptionID
 		usageLog.GroupID = &snapshot.GroupID
 		usageLog.BillingType = BillingTypeSubscription

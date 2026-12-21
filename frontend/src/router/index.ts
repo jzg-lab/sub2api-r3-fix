@@ -228,6 +228,26 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'keys.description'
     }
   },
+  {
+    path: '/teams', name: 'Teams', component: () => import('@/views/user/TeamsView.vue'),
+    meta: { requiresAuth: true, title: 'Teams', titleKey: 'teams.title' }
+  },
+  {
+    path: '/teams/invite/:token', name: 'TeamInvite', component: () => import('@/views/user/TeamsView.vue'),
+    meta: { requiresAuth: true, title: 'Team invitation', titleKey: 'teams.inviteTitle' }
+  },
+  {
+    path: '/teams/:id', name: 'TeamWorkspace', component: () => import('@/views/user/TeamWorkspaceView.vue'),
+    meta: { requiresAuth: true, title: 'Team workspace', titleKey: 'teams.workspace' }
+  },
+  {
+    path: '/admin/teams', name: 'AdminTeams', component: () => import('@/views/user/TeamsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Team management', titleKey: 'teams.adminTitle' }
+  },
+  {
+    path: '/admin/teams/:id', name: 'AdminTeam', component: () => import('@/views/user/TeamWorkspaceView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Team management', titleKey: 'teams.adminTitle' }
+  },
   { path: '/connect', redirect: guides[0].path },
   ...guides.map(guide => ({
     path: guide.path,
@@ -1025,6 +1045,7 @@ router.beforeEach(async (to, _from, next) => {
   // 简易模式下限制访问某些页面
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
+      '/teams', '/admin/teams',
       '/admin/groups/subscriptions',
       '/admin/redeem',
       '/subscriptions',

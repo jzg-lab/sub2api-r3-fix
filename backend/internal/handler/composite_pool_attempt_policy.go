@@ -290,7 +290,9 @@ func evaluateCompositePoolAttemptPolicyForBillingGroup(
 
 // compositePoolAttemptQuotaError 是 service 纯配额预检的 handler 侧薄入口。
 func compositePoolAttemptQuotaError(billing *service.BillingCacheService, attemptCtx context.Context, apiKey *service.APIKey, subscription *service.UserSubscription, platform string) error {
-	if billing == nil || apiKey == nil || platform == "" {
+	// The personal platform quota only applies to personal balance charges.
+	// Team budgets have already been checked by CheckBillingEligibility.
+	if billing == nil || apiKey == nil || apiKey.IsTeam() || platform == "" {
 		return nil
 	}
 	return billing.CheckUserPlatformQuotaEligibilityForRequest(attemptCtx, apiKey.User, apiKey.Group, subscription, platform)

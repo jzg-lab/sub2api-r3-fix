@@ -29,6 +29,12 @@ FROM batch_image_jobs WHERE batch_id = $1 AND user_id = $2 AND api_key_id = $3 F
 		return nil, err
 	}
 	want := cmd.BillingSnapshot
+	if snapshot.Team || want.Team {
+		if !snapshot.Team || !want.Team || snapshot.GroupID != want.GroupID || math.Abs(heldAmount-cmd.HoldAmount) > 0.00000001 {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
+		return batchTeamFunds(ctx, tx, cmd, state, operation)
+	}
 	matchesQuotaGroup := snapshot.QuotaGroupID == want.QuotaGroupID || (snapshot.OriginalQuotaGroupID != 0 && snapshot.OriginalQuotaGroupID == want.QuotaGroupID)
 	if snapshot.SubscriptionID <= 0 || snapshot.SubscriptionID != want.SubscriptionID || !matchesQuotaGroup || snapshot.GroupID != want.GroupID || math.Abs(heldAmount-cmd.HoldAmount) > 0.00000001 ||
 		!sameBatchQuotaWindow(snapshot.DailyStart, want.DailyStart) || !sameBatchQuotaWindow(snapshot.WeeklyStart, want.WeeklyStart) || !sameBatchQuotaWindow(snapshot.MonthlyStart, want.MonthlyStart) {

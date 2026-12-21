@@ -66,6 +66,8 @@ const (
 // 不再续期，所以最长持有时间受 TTL 约束（计费任务卡死时预留自动过期）。
 // 所有方法对 nil 接收者安全。
 type InflightReservation struct {
+	teamGate    *TeamGate
+	teamRequest int64
 	// cache 为 nil 表示未登记余额维度的预留。
 	cache     InflightBalanceReservationCache
 	userID    int64
@@ -132,6 +134,9 @@ func (r *InflightReservation) Release() {
 		r.refs.Store(0)
 		relCtx, relCancel := context.WithTimeout(context.Background(), inflightReservationReleaseTimeout)
 		defer relCancel()
+		if r.teamGate != nil {
+			_, _ = r.teamGate.db.ExecContext(relCtx, "DELETE FROM team_requests WHERE id=$1", r.teamRequest)
+		}
 		if r.cache != nil {
 			if err := r.cache.ReleaseInflightBalance(relCtx, r.userID, r.requestID); err != nil {
 				logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation release failed for user %d (expires by ttl): %v", r.userID, err)
@@ -265,6 +270,12 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		return nil, nil
+	}
+	if apiKey.IsTeam() {
+		if err := s.ReserveTeamEstimate(ctx, apiKey, amount, true); err != nil {
+			return nil, err
+		}
+		return nil, s.checkFixedChargeAPIKey(ctx, apiKey, amount)
 	}
 	subscriptionBill := subscription != nil
 	quotaGroup := subscription.QuotaGroup(group)

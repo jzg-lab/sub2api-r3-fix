@@ -239,6 +239,11 @@ func TestEvaluateCompositePoolAttemptPolicy_QuotaDeniedBlocksBeforeForward(t *te
 	require.True(t, resolved)
 	_, baseResolved := service.ResolvedTargetPlatformFromContext(base)
 	require.False(t, baseResolved, "base request ctx must stay untouched")
+
+	apiKey.BillingSource = service.APIKeyBillingTeam
+	teamAttempt := evaluateCompositePoolAttemptPolicy(
+		base, billing, nil, apiKey, nil, &service.Account{Platform: "openai"}, "gpt-4", false)
+	require.NoError(t, teamAttempt.Failure.QuotaErr, "personal balance quota must not block a team wallet")
 }
 
 func TestEvaluateCompositePoolAttemptPolicy_ChannelRestrictionDeniesSelectedPlatform(t *testing.T) {
