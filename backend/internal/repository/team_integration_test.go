@@ -17,6 +17,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Team operations commit across connections. Remove only this fixture's rows,
+// including soft-deleted memberships that still reference their users.
+func cleanupTeamFixture(t *testing.T, teamID int64, userIDs ...int64) {
+	t.Helper()
+	for _, query := range []string{
+		`DELETE FROM team_requests WHERE team_id=$1`,
+		`DELETE FROM team_invitations WHERE team_id=$1`,
+		`DELETE FROM team_wallet_ledger WHERE team_id=$1`,
+		`DELETE FROM usage_billing_dedup WHERE api_key_id IN
+			(SELECT k.id FROM api_keys k JOIN team_members m ON m.id=k.team_member_id WHERE m.team_id=$1)`,
+		`DELETE FROM api_keys WHERE team_member_id IN (SELECT id FROM team_members WHERE team_id=$1)`,
+		`DELETE FROM team_members WHERE team_id=$1`,
+		`DELETE FROM teams WHERE id=$1`,
+	} {
+		_, err := integrationDB.Exec(query, teamID)
+		require.NoError(t, err, "clean up team fixture")
+	}
+	for _, uid := range userIDs {
+		_, err := integrationDB.Exec("DELETE FROM batch_image_jobs WHERE user_id=$1", uid)
+		require.NoError(t, err)
+		_, err = integrationDB.Exec("DELETE FROM users WHERE id=$1", uid)
+		require.NoError(t, err)
+	}
+}
+
 func TestTeamCollaboration(t *testing.T) {
 	ctx := t.Context()
 	c, db := testEntClient(t), integrationDB
@@ -25,6 +50,10 @@ func TestTeamCollaboration(t *testing.T) {
 	other := mustCreateUser(t, c, &service.User{})
 	group := mustCreateGroup(t, c, &service.Group{Name: uuid.NewString(), RateMultiplier: 1})
 	private := mustCreateGroup(t, c, &service.Group{Name: uuid.NewString(), IsExclusive: true})
+	t.Cleanup(func() {
+		_, err := db.Exec("DELETE FROM groups WHERE id IN ($1, $2)", group.ID, private.ID)
+		require.NoError(t, err)
+	})
 	cfg := &config.Config{}
 	kr := NewAPIKeyRepository(c, db)
 	users := NewUserRepository(c, db)
@@ -37,6 +66,7 @@ func TestTeamCollaboration(t *testing.T) {
 	admin := service.TeamActor{UserID: other.ID, Platform: true}
 	id, err := teams.Create(ctx, owner.ID, service.TeamProfile{Name: "测试团队"})
 	require.NoError(t, err)
+	t.Cleanup(func() { cleanupTeamFixture(t, id, owner.ID, member.ID, other.ID) })
 	check := func(query string, expect float64, args ...any) {
 		t.Helper()
 		var v float64
@@ -251,6 +281,10 @@ func TestTeamCollaboration(t *testing.T) {
 	check("SELECT balance FROM users WHERE id=$1", 0, member.ID)
 
 	account := mustCreateAccount(t, c, &service.Account{Name: uuid.NewString()})
+	t.Cleanup(func() {
+		_, err := db.Exec("DELETE FROM accounts WHERE id=$1", account.ID)
+		require.NoError(t, err)
+	})
 	logCall := func(uid, kid int64) {
 		t.Helper()
 		_, err = db.Exec(`INSERT INTO usage_logs(group_id,user_id,api_key_id,account_id,model,request_id,output_tokens,actual_cost)
@@ -311,12 +345,15 @@ func TestTeamInviteLastSeat(t *testing.T) {
 	s := service.NewTeamService(integrationDB, nil, nil, nil)
 	id, err := s.Create(ctx, a.ID, service.TeamProfile{Name: "one seat", MaxMembers: 2})
 	require.NoError(t, err)
+	userIDs := []int64{a.ID}
+	t.Cleanup(func() { cleanupTeamFixture(t, id, userIDs...) })
 	token, err := s.Invite(ctx, actor, id, service.TeamInvite{Type: "link", Role: "member", MaxUses: 1, Hours: 1})
 	require.NoError(t, err)
 	var wg sync.WaitGroup
 	results := make(chan int64, 4)
 	for range 4 {
 		u := mustCreateUser(t, c, &service.User{})
+		userIDs = append(userIDs, u.ID)
 		wg.Go(func() {
 			if _, err := s.Respond(ctx, u.ID, 0, token, true); err == nil {
 				results <- u.ID
@@ -340,6 +377,7 @@ func TestTeamWalletAndReadmission(t *testing.T) {
 	s := service.NewTeamService(integrationDB, nil, nil, nil)
 	id, err := s.Create(ctx, a.UserID, service.TeamProfile{Name: "wallet"})
 	require.NoError(t, err)
+	t.Cleanup(func() { cleanupTeamFixture(t, id, owner.ID, user.ID, admin.UserID) })
 	for _, v := range []string{"0", "-1", "0.000000001", "21"} {
 		require.Error(t, s.Wallet(ctx, a, id, "deposit", service.TeamTransfer{Ref: uuid.NewString(), Amount: decimal.RequireFromString(v)}))
 	}
