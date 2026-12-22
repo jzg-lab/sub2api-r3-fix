@@ -48,7 +48,7 @@ export default {
       rules: 'Claim {min}–{max} in site credit each day, plus {bonus} every 7 consecutive days. Resets at midnight Beijing time.',
       permanent: 'Lifetime access unlocked with $1,000 in recharges',
       expires: 'Eligible until {date}',
-      requirement: 'Redeem a card or pay online within 30 days, or reach $1,000 in lifetime qualifying recharges excluding admin credits.',
+      requirement: 'Redeem a code, pay online or receive an admin credit within the last 30 days to check in. Admin credits also count toward the $1,000 lifetime threshold for permanent eligibility.',
       streak: '{days}-day streak',
       credited: 'Credited {amount} to your balance today',
       done: 'Claimed today',
