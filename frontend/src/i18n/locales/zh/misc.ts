@@ -361,6 +361,23 @@ subscriptionDescription: '通过内嵌页面完成订阅',
 
   // Payment System
   payment: {
+    channels: {
+      title: '充值方式',
+      current: '当前',
+      online: '在线支付',
+      onlineHint: '选择金额和支付方式',
+      redeem: '兑换码',
+      redeemOnlyHint: '使用已有兑换码',
+      redeemHint: '购买或使用兑换码',
+      usdt: 'USDT',
+      usdtHint: '选择 USDT 支付渠道',
+      closed: '暂未开放',
+      needCode: '还没有兑换码？',
+      shopHint: '在外部商店购买后，将兑换码粘贴到下方。',
+      buy: '购买兑换码',
+      openHere: '页内打开',
+      returnToRedeem: '返回兑换',
+    },
     title: '充值/订阅',
     amountLabel: '充值金额',
     paymentAmount: '支付金额',

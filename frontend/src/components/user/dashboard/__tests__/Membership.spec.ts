@@ -16,14 +16,14 @@ vi.mock('@/stores', () => ({
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 7 } }) }))
 vi.mock('@/api/client', () => ({ apiClient: {} }))
 
-it('groups available items, keeps redeem and check-in together and drops empty groups', () => {
+it('groups available items, consolidates recharge options and drops empty groups', () => {
   const entries = userMenu({
     channel_monitor_enabled: false, subscription_enabled: false,
     custom_menu_items: [{ id: 'hello', label: '在线使用', visibility: 'user', url: '', icon_svg: '', sort_order: 0 }]
   }, false, key => key)
   const groups = groupMenu(entries)
   expect(groups.map(s => s.group)).toEqual(['work','tools','billing','benefits'])
-  expect(groups[3].items.map(i => i.path)).toEqual(['/vip','/redeem','/activities/checkin'])
+  expect(groups[3].items.map(i => i.path)).toEqual(['/vip','/activities/checkin'])
   const changed = groupMenu(entries, [
     { path: '/custom/hello', group: 'work', hidden: false },
     { path: '/purchase', group: 'billing', hidden: true },
@@ -40,7 +40,8 @@ it('uses only enabled entries in both user and admin menus, ignoring obsolete sa
   const stale = ['/batch-image', '/available-channels', '/settings/mcp', '/orders', '/custom/missing'].map(path => ({ path, hidden: false, group: 'tools' as const }))
   const rules = menuRules(entries, stale)
   const groups = groupMenu(entries, stale)
-  expect(groups.map(g => g.group)).toEqual(['work', 'tools', 'benefits'])
+  expect(groups.map(g => g.group)).toEqual(['work', 'tools', 'billing', 'benefits'])
+  expect(groups[2].items.map(i => i.path)).toEqual(['/redeem'])
   expect(rules.map(r => r.path)).toEqual(groups.flatMap(g => g.items.map(i => i.path)))
   expect(groups.find(g => g.group === 'tools')?.items.map(i => i.path)).toEqual(['/quality-test', '/online', '/token-ranking', '/teams', '/connect'])
   expect(userMenu({}, true, k => k).some(i => i.path === '/redeem')).toBe(false)

@@ -7,10 +7,11 @@ import { usePersonalWalletStore } from '@/stores/personalWallet'
 import HeaderWallet from '../HeaderWallet.vue'
 import PersonalWalletCard from '../PersonalWalletCard.vue'
 
-const { me, spend } = vi.hoisted(() => ({ me: vi.fn(), spend: vi.fn() }))
+const { me, listen, spend } = vi.hoisted(() => ({ me: vi.fn(), listen: vi.fn(), spend: vi.fn() }))
 const app = reactive({ backendModeEnabled: false, cachedPublicSettings: { payment_enabled: true, payment_balance_disabled: false } })
 const hidden = reactive(new Set<string>())
 vi.mock('@/api', () => ({ authAPI: { getCurrentUser: me, logout: vi.fn() } }))
+vi.mock('@/api/walletActivity', () => ({ listenForWalletSpend: listen }))
 vi.mock('@/api/usage', () => ({ getPersonalSpend: spend }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('@/stores/membership', () => ({ useMembershipStore: () => ({ visible: (p: string) => !hidden.has(p) }) }))
@@ -31,6 +32,7 @@ beforeEach(() => {
   app.cachedPublicSettings = { payment_enabled: true, payment_balance_disabled: false }
   setActivePinia(createPinia())
   auth = useAuthStore()
+  listen.mockReset().mockImplementation(() => vi.fn())
   me.mockReset().mockResolvedValue({ data: user })
   spend.mockReset().mockResolvedValue({ user_id: 1, today_actual_cost: 3.75 })
   localStorage.setItem('auth_token', 'test')
@@ -45,15 +47,16 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('shares one daily query, pulses during refresh, and shows the same amounts and shortcuts in both locations', async () => {
+it('shares one daily query, stays still during refresh, and shows the same amounts and shortcuts in both locations', async () => {
   auth.checkAuth()
   const sidebar = mount(PersonalWalletCard, { global })
   const header = mount(HeaderWallet, { global, attachTo: document.body })
   await flushPromises()
   expect(spend).toHaveBeenCalledTimes(1)
-  expect(sidebar.get('dl').attributes('data-sync')).toBe('loading')
+  expect(sidebar.get('dl').attributes('data-spending')).toBeUndefined()
+  expect(listen).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(700)
-  expect(header.get('button').attributes('data-sync')).toBe('fresh')
+  expect(header.get('button').attributes('data-spending')).toBeUndefined()
   expect(sidebar.findAll('a').map(a => a.attributes('to'))).toEqual(['/purchase', '/usage'])
   expect(sidebar.text()).toContain('$3.75')
   await header.get('button').trigger('click')
@@ -117,7 +120,7 @@ it('keeps prior values without the green glow on error and retries when the user
   spend.mockRejectedValueOnce(new Error('offline'))
   focus()
   await flushPromises()
-  expect(wallet.sync).toBe('failed')
+  expect(wallet.spending).toBe(false)
   expect(wallet.today).toBe(3.75)
   await vi.advanceTimersByTimeAsync(6000)
   spend.mockResolvedValue({ user_id: 1, today_actual_cost: 5 })
@@ -125,7 +128,7 @@ it('keeps prior values without the green glow on error and retries when the user
   await flushPromises()
   await vi.advanceTimersByTimeAsync(700)
   expect(wallet.today).toBe(5)
-  expect(wallet.sync).toBe('fresh')
+  expect(wallet.spending).toBe(false)
 })
 
 it('drops both late profile and spend responses after a session change', async () => {
@@ -181,7 +184,69 @@ it('avoids daily queries for simple mode and does not show a false zero on a fir
   me.mockResolvedValueOnce({ data: { ...user, run_mode: 'standard' } })
   await auth.refreshUser()
   await flushPromises()
-  expect(wallet.stale).toBe(true)
+  expect(wallet.spending).toBe(false)
   expect(wallet.today).toBeUndefined()
   expect(auth.user?.balance).toEqual(44)
+})
+
+it('flashes both wallets only for a live debit and bounds refreshes during a burst', async () => {
+  auth.checkAuth()
+  const sidebar = mount(PersonalWalletCard, { global })
+  const header = mount(HeaderWallet, { global })
+  await flushPromises()
+  const pulse = listen.mock.calls[0][1]
+  expect(listen).toHaveBeenCalledOnce()
+  for (const [balance, total] of [[60, 4], [25, 4], [25, 11], [25, 0]]) {
+    await vi.advanceTimersByTimeAsync(6000)
+    me.mockResolvedValueOnce({ data: { ...user, balance } })
+    spend.mockResolvedValueOnce({ user_id: 1, today_actual_cost: total })
+    await auth.refreshUser()
+    await flushPromises()
+    expect(usePersonalWalletStore().spending).toBe(false)
+  }
+  const count = me.mock.calls.length
+  pulse()
+  await nextTick()
+  expect(sidebar.get('dl').attributes('data-spending')).toBe('true')
+  expect(header.get('button').attributes('data-spending')).toBe('true')
+  await vi.advanceTimersByTimeAsync(800)
+  expect(header.get('button').attributes('data-spending')).toBeUndefined()
+  expect(sidebar.get('dl').attributes('data-spending')).toBeUndefined()
+  // A fresh daily result is still within the five-second reuse window.
+  await vi.advanceTimersByTimeAsync(4200)
+  expect(me).toHaveBeenCalledTimes(count + 1)
+  for (let i = 0; i < 35; i++) {
+    pulse()
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect(me).toHaveBeenCalledTimes(count + 1)
+  await vi.advanceTimersByTimeAsync(25000)
+  expect(me).toHaveBeenCalledTimes(count + 2)
+  sidebar.unmount()
+  header.unmount()
+})
+
+it('disconnects when hidden or logged out and ignores late events, including pending refreshes', async () => {
+  auth.checkAuth()
+  const wallet = usePersonalWalletStore()
+  await flushPromises()
+  const pulse = listen.mock.calls[0][1]
+  pulse()
+  expect(wallet.spending).toBe(true)
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  visibility()
+  expect(listen.mock.results[0].value).toHaveBeenCalledOnce()
+  expect(wallet.spending).toBe(false)
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(me).toHaveBeenCalledOnce()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  visibility()
+  await flushPromises()
+  expect(listen).toHaveBeenCalledTimes(2)
+  pulse()
+  expect(wallet.spending).toBe(false)
+  await auth.logout()
+  listen.mock.calls[1][1]()
+  expect(wallet.spending).toBe(false)
+  expect(listen.mock.results[1].value).toHaveBeenCalledOnce()
 })

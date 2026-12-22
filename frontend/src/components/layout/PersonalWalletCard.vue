@@ -1,6 +1,6 @@
 <template>
   <div class="wallet-card">
-    <dl class="wallet-ring" :data-sync="wallet.sync" :aria-busy="wallet.busy"
+    <dl class="wallet-ring" :data-spending="wallet.spending || undefined"
       :style="{ '--wallet-flash': FLASH_MS + 'ms' }">
       <div>
         <dt>{{ t(frozen ? 'common.availableBalance' : 'common.balance') }}</dt>
@@ -19,7 +19,6 @@
         <dd>{{ walletMoney(balance + frozen) }}</dd>
       </div>
     </dl>
-    <p v-if="wallet.stale" role="status" class="wallet-frozen mt-2 text-xs">{{ t('common.walletStale') }}</p>
     <div v-if="wallet.enabled && (recharge || visible('/usage'))" class="wallet-actions">
       <RouterLink v-if="recharge" :to="recharge" class="wallet-recharge" @click="emit('navigate', recharge)">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -43,7 +42,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useMembershipStore } from '@/stores/membership'
 import { FLASH_MS, usePersonalWalletStore, walletMoney } from '@/stores/personalWallet'
-import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+import { hasOnlineRecharge } from '@/utils/siteBillingMode'
 import '@/styles/personalWallet.css'
 
 defineProps<{ detailed?: boolean }>()
@@ -57,7 +56,7 @@ const balance = computed(() => Number(auth.user?.balance ?? 0))
 const frozen = computed(() => Number(auth.user?.frozen_balance ?? 0))
 const visible = (path: string) => auth.isAdmin || membership.visible(path)
 const recharge = computed(() => {
-  if (isFeatureFlagEnabled(FeatureFlags.payment) && !app.cachedPublicSettings?.payment_balance_disabled) {
+  if (hasOnlineRecharge(app.cachedPublicSettings)) {
     return visible('/purchase') ? '/purchase' : ''
   }
   return visible('/redeem') ? '/redeem' : ''

@@ -3,24 +3,21 @@
   --wallet-glow: #29ac70;
 }
 .dark .wallet-ring, .vip-top .sidebar .wallet-ring { --wallet-glow: #9bd4b3; }
-.wallet-ring::after {
+.wallet-ring[data-spending]::after {
   content: '';
   position: absolute;
   inset: -1px;
   border-radius: inherit;
   pointer-events: none;
   box-shadow: inset 0 0 0 1px var(--wallet-glow), 0 0 10px color-mix(in srgb, var(--wallet-glow) 45%, transparent);
-  opacity: .6;
+  animation: wallet-glow var(--wallet-flash) ease-in-out;
 }
-.wallet-ring[data-sync="fresh"]::after { animation: wallet-glow 3.6s ease-in-out infinite; }
-.wallet-ring[data-sync="loading"]::after { animation: wallet-glow var(--wallet-flash) ease-in-out infinite; }
-.wallet-ring[data-sync="failed"]::after { display: none; }
 @keyframes wallet-glow {
-  0%, 100% { opacity: .35; }
-  50% { opacity: 1; }
+  0%, 100% { opacity: 0; }
+  40% { opacity: 1; }
 }
 [data-effects="static"] .wallet-ring::after,
-[data-effects="off"] .wallet-ring::after { animation: none; }
+[data-effects="off"] .wallet-ring::after { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .wallet-ring[data-sync]::after { animation: none; }
+  .wallet-ring::after { display: none; }
 }

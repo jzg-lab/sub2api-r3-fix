@@ -65,7 +65,6 @@ export default {
     spentToday: 'Spent today',
     personalSpendHint: 'Personal keys including subscriptions, excluding team keys',
     walletUsage: 'Usage',
-    walletStale: 'Sync failed. Amounts may be out of date.',
     copiedToClipboard: 'Copied to clipboard',
     copied: 'Copied',
     copyFailed: 'Failed to copy',

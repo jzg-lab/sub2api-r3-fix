@@ -30,6 +30,7 @@ func RegisterUserRoutes(
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			user.GET("/wallet-activity", h.Usage.WalletActivity)
 			user.GET("/membership", h.Redeem.GetMembership)
 			user.POST("/membership/claim", h.Redeem.ClaimMembership)
 			user.GET("/gift-boxes", h.Redeem.GetDailyGiftBoxes)

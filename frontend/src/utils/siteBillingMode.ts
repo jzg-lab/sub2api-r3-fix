@@ -28,6 +28,10 @@ export interface BillingModeSettings {
   payment_balance_disabled?: boolean
 }
 
+export function hasOnlineRecharge(settings?: Partial<PublicSettings> | null) {
+  return resolveFeatureFlag(settings, FeatureFlags.payment) && !settings?.payment_balance_disabled
+}
+
 export function resolveSiteBillingMode(settings: BillingModeSettings | null | undefined): SiteBillingMode {
   const subscriptionEnabled = resolveFeatureFlag(
     { subscription_enabled: settings?.subscription_enabled } as Partial<PublicSettings>,
