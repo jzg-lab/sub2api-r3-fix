@@ -1,10 +1,13 @@
 <template>
   <div class="wallet-card">
-    <dl class="wallet-ring" :data-spending="wallet.spending || undefined"
+    <dl class="wallet-ring"
       :style="{ '--wallet-flash': FLASH_MS + 'ms' }">
       <div>
         <dt>{{ t(frozen ? 'common.availableBalance' : 'common.balance') }}</dt>
-        <dd>{{ walletMoney(balance) }}</dd>
+        <dd>
+          {{ walletMoney(balance) }}
+          <span v-if="wallet.balanceFlash" :key="wallet.balanceFlash" class="wallet-glow" aria-hidden="true" />
+        </dd>
       </div>
       <div v-if="wallet.enabled" :title="t('common.personalSpendHint')">
         <dt>{{ t('common.spentToday') }}</dt>
@@ -83,7 +86,8 @@ dl {
   display: grid;
   gap: 5px;
   padding: 10px 13px;
-  border-radius: 15px;
+  --wallet-radius: 15px;
+  border-radius: var(--wallet-radius);
   border: 1px solid var(--wallet-line);
   background: var(--wallet-bg);
   font-size: 13px;

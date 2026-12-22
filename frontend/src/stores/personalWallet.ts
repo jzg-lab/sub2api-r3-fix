@@ -19,7 +19,7 @@ export const usePersonalWalletStore = defineStore('personalWallet', () => {
   const enabled = computed(() => !!auth.user && !auth.isSimpleMode && !app.backendModeEnabled)
   const userId = computed(() => enabled.value ? auth.user?.id : undefined)
   const today = ref<number>()
-  const spending = ref(false)
+  const balanceFlash = ref(0)
   const visible = ref(!document.hidden)
   let loading = false
   let generation = 0
@@ -60,18 +60,39 @@ export const usePersonalWalletStore = defineStore('personalWallet', () => {
     }
   }, { immediate: true })
 
-  // Only a live debit can light the wallets. Neither a sync nor a change in
-  // balance proves a charge (e.g. a team transfer or a temporary hold).
+  // Compare what the customer can see. A cached profile at login is not a
+  // baseline, and an activity event may precede the updated balance.
+  let lastBalance: string | undefined
+  let sequence = 0
+  let flash: ReturnType<typeof setTimeout> | undefined
+  function stopFlash() {
+    clearTimeout(flash)
+    balanceFlash.value = 0
+  }
+  onScopeDispose(stopFlash)
+  watch(userId, () => {
+    lastBalance = undefined
+    stopFlash()
+  }, { flush: 'sync' })
+  watch(visible, stopFlash, { flush: 'sync' })
+  watch([userId, visible, () => auth.profileSync, () => walletMoney(auth.user?.balance)],
+    ([id, foreground, sync, amount]) => {
+      if (!id || sync !== 'fresh' || amount === '—') return
+      const previous = lastBalance
+      lastBalance = amount
+      if (!foreground || document.hidden || previous === undefined || previous === amount) return
+      clearTimeout(flash)
+      balanceFlash.value = ++sequence
+      flash = setTimeout(stopFlash, FLASH_MS)
+    }, { immediate: true })
+
+  // A live debit schedules a refresh only. Both wallet surfaces share it.
   watch([userId, () => auth.token, visible], ([id, token, foreground], _, onCleanup) => {
     if (!id || !token || !foreground) return
     let active = true
-    let flash: ReturnType<typeof setTimeout> | undefined
     let refresh: ReturnType<typeof setTimeout> | undefined
     const stop = listenForWalletSpend(token, () => {
       if (!active || document.hidden) return
-      spending.value = true
-      clearTimeout(flash)
-      flash = setTimeout(() => { spending.value = false }, FLASH_MS)
       // Allow usage records to land. Coalesce a burst into at most one
       // additional profile refresh per minute, including a trailing update.
       if (refresh) return
@@ -85,11 +106,9 @@ export const usePersonalWalletStore = defineStore('personalWallet', () => {
     onCleanup(() => {
       active = false
       stop()
-      clearTimeout(flash)
       clearTimeout(refresh)
-      spending.value = false
     })
   }, { immediate: true, flush: 'sync' })
 
-  return { enabled, today, spending }
+  return { enabled, today, balanceFlash }
 })
