@@ -48,7 +48,7 @@ export default {
       rules: '每天领 {min}–{max} 站内余额，连续每满 7 天额外领 {bonus}。北京时间零点刷新。',
       permanent: '累计充值已满 $1,000，永久可签',
       expires: '签到资格有效至 {date}',
-      requirement: '近 30 天兑卡或在线付费可签，签到累计充值满 $1,000 永久可签（不含管理员加款）。',
+      requirement: '近 30 天内兑卡、在线付费或收到管理员加款即可签到。累计充值满 $1,000 永久可签，管理员加款也计入累计。',
       streak: '已连续签到 {days} 天',
       credited: '今天已到账 {amount} 站内余额',
       done: '今日已签',

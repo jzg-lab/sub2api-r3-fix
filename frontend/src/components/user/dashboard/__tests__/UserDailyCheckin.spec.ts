@@ -32,6 +32,8 @@ describe('daily check-in', () => {
     vi.mocked(claimMakeupCheckin).mockResolvedValue({ ...usage, ...received, makeup, makeup_days: ['2026-12-27'] })
     const w = render()
     await flushPromises()
+    expect(w.text()).toContain('近 30 天内兑卡、在线付费或收到管理员加款即可签到')
+    expect(w.text()).toContain('管理员加款也计入累计')
     expect(w.text()).toContain('99,999,999')
     expect(w.get('.makeup-day').element.disabled).toBe(true)
     await w.get('[aria-labelledby="makeup-title"] button').trigger('click')

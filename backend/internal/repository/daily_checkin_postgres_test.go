@@ -31,7 +31,7 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		CREATE TABLE payment_orders(user_id bigint, recharge_code text, paid_at timestamptz, completed_at timestamptz,
 		    order_type text, status text, amount numeric, pay_amount numeric, bonus_amount numeric, refund_amount numeric);
 		INSERT INTO redeem_codes VALUES ('card',1,now()-interval '40 days','balance',999.99,0,NULL),
-		 ('online',1,now(),'balance',120,0,NULL), ('gift',2,now(),'admin_balance',10000,0,NULL),
+		 ('online',1,now(),'balance',120,0,NULL), ('gift',2,now(),'admin_balance',-10000,0,NULL),
 		 ('affiliate',2,now(),'affiliate_balance',10000,0,NULL),('sub',3,now(),'subscription',0,30,1);
 		INSERT INTO payment_orders VALUES (1,'online',now(),now(),'balance','REFUNDED',120,10,20,120);`)
 	m, err := migrations.FS.ReadFile("279_daily_checkin.sql")
@@ -59,6 +59,17 @@ func TestDailyCheckinPostgres(t *testing.T) {
 	var historical float64
 	require.NoError(t, db.QueryRow("SELECT reward FROM user_daily_mystery_boxes WHERE day='2020-01-01'").Scan(&historical))
 	require.Equal(t, 6000.0, historical)
+	// The membership opening event includes positive admin adjustments made before migration 292.
+	exec(`ALTER TABLE payment_orders ADD COLUMN id bigserial;
+		INSERT INTO users(id) VALUES (20),(21),(22),(23),(24);
+		INSERT INTO redeem_codes VALUES ('old-admin',20,now()-interval '45 days','admin_balance',1000,0,NULL),
+		 ('old-small',21,now()-interval '30 days','admin_balance',999.99,0,NULL),
+		 ('recent',22,now()-interval '29 days','admin_balance',12,0,NULL)`)
+	for _, name := range []string{"292_membership.sql", "296_membership_paid_bonus.sql"} {
+		raw, err := migrations.FS.ReadFile(name)
+		require.NoError(t, err)
+		exec(string(raw))
+	}
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	s := service.NewRedeemService(nil, nil, nil, nil, nil, client, nil, nil)
 	state := func(uid int64) *service.DailyCheckin {
@@ -69,6 +80,39 @@ func TestDailyCheckinPostgres(t *testing.T) {
 	}
 	require.False(t, state(1).Eligible)
 	require.False(t, state(2).Eligible)
+	t.Run("admin credits qualify for check-in but do not grant a mystery box", func(t *testing.T) {
+		require.True(t, state(20).Permanent)
+		require.False(t, state(21).Eligible)
+		require.True(t, state(22).Eligible)
+		require.NotNil(t, state(22).ExpiresAt)
+		require.False(t, state(22).Permanent)
+		exec(`INSERT INTO redeem_codes VALUES ('admin-penny',21,now(),'admin_balance',0.01,0,NULL),
+			('zero',23,now(),'admin_balance',0,0,NULL),('debit',23,now(),'admin_balance',-99,0,NULL),
+			('pending',23,NULL,'admin_balance',2000,0,NULL)`)
+		require.True(t, state(21).Permanent)
+		require.False(t, state(23).Eligible)
+		exec("INSERT INTO redeem_codes VALUES ('added',23,now(),'admin_balance',1,0,NULL)")
+		current := state(23)
+		require.True(t, current.Eligible)
+		require.False(t, current.Permanent)
+		require.NotNil(t, current.ExpiresAt)
+		claimed, err := s.ClaimDailyCheckin(ctx, 23)
+		require.NoError(t, err)
+		require.True(t, claimed.CheckedIn)
+		var boxes int
+		require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM user_daily_box_cards WHERE user_id=23").Scan(&boxes))
+		require.Zero(t, boxes)
+	})
+	t.Run("mixed principal qualifies once and stays permanent after refund", func(t *testing.T) {
+		exec(`INSERT INTO redeem_codes VALUES ('mixed-admin',24,now(),'admin_balance',500,0,NULL);
+			INSERT INTO payment_orders VALUES (24,'mixed-order',now(),now(),'balance','COMPLETED',510,10,11,0);
+			INSERT INTO redeem_codes VALUES ('mixed-order',24,now(),'balance',510,0,NULL)`)
+		require.False(t, state(24).Permanent)
+		exec("INSERT INTO redeem_codes VALUES ('mixed-card',24,now(),'balance',1,0,NULL)")
+		exec("UPDATE payment_orders SET status='REFUNDED',refund_amount=510 WHERE user_id=24")
+		exec("DELETE FROM redeem_codes WHERE used_by=24")
+		require.True(t, state(24).Permanent)
+	})
 	t.Run("make up today without recharge and enforce the Beijing usage threshold", func(t *testing.T) {
 		exec(`INSERT INTO users(id) VALUES(7);
 			INSERT INTO usage_logs VALUES

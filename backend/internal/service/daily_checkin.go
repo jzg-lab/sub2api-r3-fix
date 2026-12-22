@@ -83,8 +83,19 @@ func readDailyCheckin(ctx context.Context, client *dbent.Client, uid int64, now 
 	today := local.Format(time.DateOnly)
 	next := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, checkinZone)
 	rows, err := client.QueryContext(ctx, `
-SELECT COALESCE(e.permanent,FALSE),
+-- Membership principal includes admin credits and the historical opening balance.
+-- Use the peak so a later refund cannot revoke an already earned permanent check-in.
+SELECT COALESCE(e.permanent,FALSE) OR EXISTS (
+           SELECT 1 FROM (
+               SELECT SUM(amount) OVER (ORDER BY id) AS principal
+               FROM membership_events WHERE user_id=$1
+                 AND kind IN ('opening','admin','card','online','refund')
+           ) ledger WHERE principal >= 1000
+       ),
        GREATEST(e.last_card_at, (
+           SELECT MAX(r.used_at) FROM redeem_codes r WHERE r.used_by=$1
+             AND r.type='admin_balance' AND r.value > 0 AND r.used_at > $3
+       ), (
            SELECT MAX(p.paid_at) FROM payment_orders p WHERE p.user_id = $1
              AND p.paid_at > $3 AND checkin_order_recharge(p) IS NOT NULL
        )),
