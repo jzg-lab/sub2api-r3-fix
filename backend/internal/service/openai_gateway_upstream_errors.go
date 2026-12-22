@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -616,6 +617,14 @@ func (s *OpenAIGatewayService) handleFailoverSideEffects(ctx context.Context, re
 	return s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, responseBody)
 }
 
+func openAIHTTPAttemptError(status int, body []byte, message, reason string) error {
+	text := fmt.Sprintf("upstream error: %d%s", status, reason)
+	if message != "" {
+		text += " message=" + message
+	}
+	return openAIObservedError(errors.New(text), status, body, message)
+}
+
 func (s *OpenAIGatewayService) handleErrorResponse(
 	ctx context.Context,
 	resp *http.Response,
@@ -719,10 +728,7 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 		if upstreamMsg == "" {
 			upstreamMsg = errMsg
 		}
-		if upstreamMsg == "" {
-			return nil, fmt.Errorf("upstream error: %d (passthrough rule matched)", resp.StatusCode)
-		}
-		return nil, fmt.Errorf("upstream error: %d (passthrough rule matched) message=%s", resp.StatusCode, upstreamMsg)
+		return nil, openAIHTTPAttemptError(resp.StatusCode, body, upstreamMsg, " (passthrough rule matched)")
 	}
 
 	// Check custom error codes
@@ -735,10 +741,7 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 				"message": "Upstream gateway error",
 			},
 		})
-		if upstreamMsg == "" {
-			return nil, fmt.Errorf("upstream error: %d (not in custom error codes)", resp.StatusCode)
-		}
-		return nil, fmt.Errorf("upstream error: %d (not in custom error codes) message=%s", resp.StatusCode, upstreamMsg)
+		return nil, openAIHTTPAttemptError(resp.StatusCode, body, upstreamMsg, " (not in custom error codes)")
 	}
 
 	// Handle upstream error (mark account status)
@@ -778,10 +781,7 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 	// code/param。原生 Responses 是唯一漏掉的一条。
 	if isOpenAIDeterministicClientError(resp.StatusCode) {
 		writeOpenAIUpstreamClientError(c, resp.StatusCode, body, upstreamMsg)
-		if upstreamMsg == "" {
-			return nil, fmt.Errorf("upstream error: %d", resp.StatusCode)
-		}
-		return nil, fmt.Errorf("upstream error: %d message=%s", resp.StatusCode, upstreamMsg)
+		return nil, openAIHTTPAttemptError(resp.StatusCode, body, upstreamMsg, "")
 	}
 
 	// Return appropriate error response
@@ -821,10 +821,7 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 		},
 	})
 
-	if upstreamMsg == "" {
-		return nil, fmt.Errorf("upstream error: %d", resp.StatusCode)
-	}
-	return nil, fmt.Errorf("upstream error: %d message=%s", resp.StatusCode, upstreamMsg)
+	return nil, openAIHTTPAttemptError(resp.StatusCode, body, upstreamMsg, "")
 }
 
 // compatErrorWriter is the signature for format-specific error writers used by
@@ -902,10 +899,7 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 		if upstreamMsg == "" {
 			upstreamMsg = errMsg
 		}
-		if upstreamMsg == "" {
-			return nil, fmt.Errorf("upstream error: %d (passthrough rule matched)", resp.StatusCode)
-		}
-		return nil, fmt.Errorf("upstream error: %d (passthrough rule matched) message=%s", resp.StatusCode, upstreamMsg)
+		return nil, openAIHTTPAttemptError(resp.StatusCode, body, upstreamMsg, " (passthrough rule matched)")
 	}
 
 	// Check custom error codes — if the account does not handle this status,
@@ -914,10 +908,7 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 		appendOpenAIUpstreamHTTPError(c, account, resp, body, "http_error", upstreamMsg, upstreamDetail)
 		MarkResponseCommitted(c)
 		writeError(c, http.StatusInternalServerError, "api_error", "Upstream gateway error")
-		if upstreamMsg == "" {
-			return nil, fmt.Errorf("upstream error: %d (not in custom error codes)", resp.StatusCode)
-		}
-		return nil, fmt.Errorf("upstream error: %d (not in custom error codes) message=%s", resp.StatusCode, upstreamMsg)
+		return nil, openAIHTTPAttemptError(resp.StatusCode, body, upstreamMsg, " (not in custom error codes)")
 	}
 
 	// Track rate limits and decide whether to trigger secondary failover.
@@ -957,7 +948,7 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 	}
 
 	writeError(c, resp.StatusCode, errType, upstreamMsg)
-	return nil, fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg)
+	return nil, openAIObservedError(fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg), resp.StatusCode, body, upstreamMsg)
 }
 
 func isOpenAIProxyChainFailure(statusCode int, headers http.Header) bool {

@@ -466,7 +466,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				}
 				if !sawTerminalEvent {
 					return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
-						fmt.Errorf("stream usage incomplete: missing terminal event")
+						errMissingStreamTerminal
 				}
 				return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime), nil
 			}
@@ -487,7 +487,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 					return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime), ev.err
 				}
 				return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
-					fmt.Errorf("stream read error: %w", ev.err)
+					&upstreamAttemptFailure{fmt.Errorf("stream read error: %w", ev.err)}
 			}
 
 			line := ev.line
@@ -542,7 +542,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				s.rateLimitService.HandleStreamTimeout(ctx, account, upstreamModel)
 			}
 			return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
-				fmt.Errorf("stream data interval timeout")
+				errUpstreamStreamIdle
 
 		case <-keepaliveCh:
 			if clientDisconnected {

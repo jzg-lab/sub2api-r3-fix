@@ -2076,6 +2076,8 @@ schedulingInvalid: 'Concurrency must be a positive integer and priority a non-ne
 recentStats: {
         title: 'Recent performance · 10 min',
         success: 'Success rate',
+        succeeded: 'Succeeded',
+        failed: 'Failed',
         cache: 'Cache hit rate',
         ttft: 'Avg. first token',
         fewSamples: 'Few samples',

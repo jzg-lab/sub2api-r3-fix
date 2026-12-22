@@ -2046,6 +2046,8 @@ schedulingInvalid: '并发数必须为正整数，优先级必须为非负整数
 recentStats: {
         title: '近期表现 · 10 分钟',
         success: '成功率',
+        succeeded: '成功',
+        failed: '失败',
         cache: '缓存命中率',
         ttft: '平均首字延迟',
         fewSamples: '样本较少',

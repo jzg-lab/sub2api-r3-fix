@@ -629,7 +629,7 @@ func (s *OpenAIGatewayService) handleAnthropicBufferedStreamingResponse(
 
 	if finalResponse == nil {
 		writeAnthropicError(c, http.StatusBadGateway, "api_error", "Upstream stream ended without a terminal response event")
-		return nil, fmt.Errorf("upstream stream ended without terminal event")
+		return nil, errMissingBufferedTerminal
 	}
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
@@ -1008,7 +1008,7 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminal(
 				zap.String("request_id", requestID),
 				zap.Duration("interval", streamInterval),
 			)
-			return nil, usage, acc, prior, fmt.Errorf("stream data interval timeout")
+			return nil, usage, acc, prior, errUpstreamStreamIdle
 		}
 	}
 }
@@ -1217,7 +1217,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 						c.Writer.Flush()
 					}
 				}
-				streamNonFailoverErr = fmt.Errorf("upstream response failed: %s", errMsg)
+				streamNonFailoverErr = openAIObservedError(fmt.Errorf("upstream response failed: %s", errMsg), 0, payloadBytes, message)
 				return true
 			}
 		}
@@ -1307,7 +1307,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		}
 		result := resultWithUsage()
 		if clientDisconnected || c.Request.Context().Err() != nil {
-			return result, fmt.Errorf("stream usage incomplete: missing terminal event")
+			return result, errMissingStreamTerminal
 		}
 		message := "OpenAI messages stream ended before a terminal event"
 		if !clientOutputStarted {
@@ -1315,7 +1315,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		}
 		s.recordOpenAIMessagesStreamUpstreamError(c, account, requestID, "stream_missing_terminal", message)
 		writeInterruptionError(nil)
-		return result, fmt.Errorf("stream usage incomplete: missing terminal event")
+		return result, errMissingStreamTerminal
 	}
 	processFrame := func(frame openAICompatSSEFrame) bool {
 		payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
@@ -1463,7 +1463,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 				zap.Duration("interval", streamInterval),
 			)
 			releaseHeld()
-			return resultWithUsage(), fmt.Errorf("stream data interval timeout")
+			return resultWithUsage(), errUpstreamStreamIdle
 
 		case <-keepaliveCh:
 			if clientDisconnected {

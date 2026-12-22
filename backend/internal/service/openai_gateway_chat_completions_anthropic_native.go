@@ -138,7 +138,7 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 			return nil, foErr
 		}
 		writeChatCompletionsError(c, mapUpstreamStatusCode(resp.StatusCode), "server_error", upstreamMsg)
-		return nil, fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg)
+		return nil, openAIObservedError(fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg), resp.StatusCode, respBody, upstreamMsg)
 	}
 
 	reasoningEffort := NormalizeClaudeOutputEffort(gjson.GetBytes(forwardedBody, "output_config.effort").String())
@@ -195,7 +195,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 			zap.Duration("interval", streamInterval),
 		)
 		writeChatCompletionsError(c, http.StatusBadGateway, "server_error", "Upstream stream data interval timeout")
-		return nil, fmt.Errorf("stream data interval timeout")
+		return nil, errUpstreamStreamIdle
 	}
 
 	for {
@@ -280,7 +280,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 
 	if finalResp == nil {
 		writeChatCompletionsError(c, http.StatusBadGateway, "server_error", "Upstream stream ended without a response")
-		return nil, fmt.Errorf("upstream stream ended without response")
+		return nil, errMissingStreamResponse
 	}
 
 	normalizeAnthropicEventUsageForResponses(&apicompat.AnthropicStreamEvent{Message: finalResp}, usage)
@@ -399,7 +399,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 				zap.Duration("interval", streamInterval),
 			)
 		}
-		return resultWithUsage(), fmt.Errorf("stream data interval timeout")
+		return resultWithUsage(), errUpstreamStreamIdle
 	}
 
 	writeChunk := func(chunk apicompat.ChatCompletionsChunk) bool {

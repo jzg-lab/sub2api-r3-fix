@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -16,9 +19,11 @@ import (
 type recentStatsTestCache struct {
 	GatewayCache
 	observations []AccountAttemptObservation
+	ids          []int64
 }
 
-func (c *recentStatsTestCache) RecordAccountAttempt(_ context.Context, _ int64, o AccountAttemptObservation, _ time.Time) error {
+func (c *recentStatsTestCache) RecordAccountAttempt(_ context.Context, id int64, o AccountAttemptObservation, _ time.Time) error {
+	c.ids = append(c.ids, id)
 	c.observations = append(c.observations, o)
 	return nil
 }
@@ -97,7 +102,7 @@ func TestRecentAccountCacheIgnoresBillingSubstitution(t *testing.T) {
 
 func TestRecentWSStatsDoNotReusePriorTurnFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, status := range []int{400, 429, 503} {
+	for _, status := range []int{400, 401, 429, 503} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			cache := &recentStatsTestCache{}
 			svc := &OpenAIGatewayService{cache: cache}
@@ -137,5 +142,114 @@ func TestRecentStatsExcludeSharedPluginFailureWithSSESnapshot(t *testing.T) {
 	svc.ObserveAccountAttempt(c, &Account{ID: 1}, nil, fmt.Errorf("forward: %w", errPluginRuntimeUnavailable))
 	require.Empty(t, cache.observations)
 	svc.ObserveAccountAttempt(c, &Account{ID: 1}, &OpenAIForwardResult{UpstreamTerminalEvent: "response.failed"}, nil)
+	require.Empty(t, cache.observations)
+}
+
+func TestRecentStatsOpenAIStreamOutcomes(t *testing.T) {
+	const partial = `data: {"type":"response.output_text.delta","delta":"partial","output_index":0}` + "\n\n"
+	const failed = `data: {"type":"response.failed","response":{"status":"failed","error":{"type":"server_error","message":"Upstream service temporarily unavailable"}}}` + "\n\n"
+	const blocked = `data: {"type":"response.failed","response":{"status":"failed","error":{"type":"invalid_request_error","message":"Content policy violation"}}}` + "\n\n"
+	for _, path := range []string{"chat", "messages", "responses", "passthrough"} {
+		for _, tc := range []struct {
+			name, body       string
+			buffered, ignore bool
+		}{
+			{"missing terminal", partial, false, false},
+			{"buffered missing terminal", partial, true, false},
+			{"failed after output", partial + failed, false, false},
+			{"request policy after output", partial + blocked, false, true},
+			{"buffered request policy", blocked, true, true},
+		} {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				cache := &recentStatsTestCache{}
+				svc := &OpenAIGatewayService{cache: cache, cfg: &config.Config{}}
+				account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+				resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(tc.body))}
+				var result *OpenAIForwardResult
+				var err error
+				switch path {
+				case "chat":
+					if tc.buffered {
+						result, err = svc.handleChatBufferedStreamingResponse(resp, c, account, "model", "model", "model", time.Now())
+					} else {
+						result, err = svc.handleChatStreamingResponse(resp, c, account, "model", "model", "model", time.Now(), 0)
+					}
+				case "messages":
+					if tc.buffered {
+						result, err = svc.handleAnthropicBufferedStreamingResponse(resp, c, account, "model", "model", "model", time.Now())
+					} else {
+						result, err = svc.handleAnthropicStreamingResponse(resp, c, account, "model", "model", "model", time.Now())
+					}
+				case "responses":
+					if tc.buffered {
+						_, err = svc.handleSSEToJSON(resp, c, account, []byte(tc.body), "model", "model")
+					} else {
+						_, err = svc.handleStreamingResponse(c.Request.Context(), resp, c, account, time.Now(), "model", "model")
+					}
+				case "passthrough":
+					if tc.buffered {
+						_, err = svc.handlePassthroughSSEToJSON(resp, c, account, []byte(tc.body), "model", "model")
+					} else {
+						_, err = svc.handleStreamingResponsePassthrough(c.Request.Context(), resp, c, account, time.Now(), "model", "model")
+					}
+				}
+				require.Error(t, err)
+				svc.ObserveAccountAttempt(c, account, result, err)
+				if tc.ignore {
+					require.Empty(t, cache.observations)
+					return
+				}
+				require.Len(t, cache.observations, 1, err.Error())
+				require.False(t, cache.observations[0].Success)
+			})
+		}
+	}
+}
+
+func TestRecentStatsCountEachAccountAttemptOnce(t *testing.T) {
+	cache := &recentStatsTestCache{}
+	svc := &OpenAIGatewayService{cache: cache}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	a, b, backup := &Account{ID: 1}, &Account{ID: 2}, &Account{ID: 3}
+	svc.ObserveAccountAttempt(c, a, nil, &UpstreamFailoverError{StatusCode: 502})
+	c.Set(OpsStreamErrorKey, OpsStreamError{AccountID: b.ID, IntendedStatus: 502})
+	svc.ObserveAccountAttempt(c, b, &OpenAIForwardResult{}, fmt.Errorf("partial: %w", errMissingStreamTerminal))
+	svc.ObserveAccountAttempt(c, backup, &OpenAIForwardResult{}, nil)
+	require.Equal(t, []int64{1, 2, 3}, cache.ids)
+	require.Equal(t, []AccountAttemptObservation{{}, {}, {Success: true}}, cache.observations)
+}
+
+func TestRecentStatsHTTPAndRequestScopedErrors(t *testing.T) {
+	cache := &recentStatsTestCache{}
+	svc := &OpenAIGatewayService{cache: cache}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	account := &Account{ID: 1, Platform: PlatformOpenAI}
+	for _, status := range []int{401, 429, 500, 502, 503, 504} {
+		err := openAIHTTPAttemptError(status, nil, "Upstream unavailable", "")
+		require.NotErrorAs(t, err, new(*UpstreamFailoverError))
+		svc.ObserveAccountAttempt(c, account, nil, err)
+	}
+	svc.ObserveAccountAttempt(c, account, nil, errUpstreamStreamIdle)
+	svc.ObserveAccountAttempt(c, account, nil, errAnthropicNativeStreamIdle)
+	svc.ObserveAccountAttempt(c, account, nil, errMissingStreamResponse)
+	svc.ObserveAccountAttempt(c, account, nil, fmt.Errorf("read: %w", ErrOpenAIUpstreamStreamTruncated))
+	require.Len(t, cache.observations, 10)
+	for _, o := range cache.observations {
+		require.False(t, o.Success)
+	}
+	cache.observations = nil
+	policy := []byte(`{"error":{"type":"invalid_request_error","message":"Content policy violation"}}`)
+	svc.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 502, ResponseBody: policy})
+	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(502, policy, "Content policy violation", ""))
+	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(400, nil, "Invalid request", ""))
+	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(503, nil, "Server is overloaded", ""))
+	svc.ObserveAccountAttempt(c, account, &OpenAIForwardResult{ClientDisconnect: true}, errMissingStreamTerminal)
+	MarkOpsStreamFailure(c, "upstream_error", "", "unavailable", 502)
+	svc.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 503, RequestScopedTransient: true})
+	svc.ObserveAccountAttempt(c, account, nil, context.Canceled)
 	require.Empty(t, cache.observations)
 }

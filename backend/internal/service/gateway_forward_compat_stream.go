@@ -198,13 +198,13 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 		}
 	case st.readErr != nil && !errors.Is(st.readErr, io.EOF):
 		return &anthropicCompatStreamFailure{
-			err:     fmt.Errorf("stream usage incomplete: %w", st.readErr),
+			err:     &upstreamAttemptFailure{fmt.Errorf("stream usage incomplete: %w", st.readErr)},
 			errType: "stream_read_error",
 			message: "upstream stream disconnected: " + sanitizeStreamError(st.readErr),
 		}
 	case st.sawMessageStart:
 		return &anthropicCompatStreamFailure{
-			err:     errors.New("stream usage incomplete: missing terminal event"),
+			err:     errMissingStreamTerminal,
 			errType: "stream_incomplete",
 			message: "upstream stream ended without a terminal event",
 		}

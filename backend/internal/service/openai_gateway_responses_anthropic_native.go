@@ -138,7 +138,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaNativeAnthropic(
 			return nil, foErr
 		}
 		writeResponsesError(c, mapUpstreamStatusCode(resp.StatusCode), "server_error", upstreamMsg)
-		return nil, fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg)
+		return nil, openAIObservedError(fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg), resp.StatusCode, respBody, upstreamMsg)
 	}
 
 	if clientStream {
@@ -193,7 +193,7 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 			zap.Duration("interval", streamInterval),
 		)
 		writeResponsesError(c, http.StatusBadGateway, "server_error", "Upstream stream data interval timeout")
-		return nil, fmt.Errorf("stream data interval timeout")
+		return nil, errUpstreamStreamIdle
 	}
 
 	for {
@@ -279,7 +279,7 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 
 	if finalResp == nil {
 		writeResponsesError(c, http.StatusBadGateway, "server_error", "Upstream stream ended without a response")
-		return nil, fmt.Errorf("upstream stream ended without response")
+		return nil, errMissingStreamResponse
 	}
 
 	normalizeAnthropicEventUsageForResponses(&apicompat.AnthropicStreamEvent{Message: finalResp}, usage)
@@ -400,7 +400,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			zap.String("request_id", requestID),
 			zap.Duration("interval", streamInterval),
 		)
-		return resultWithUsage(), fmt.Errorf("stream data interval timeout")
+		return resultWithUsage(), errUpstreamStreamIdle
 	}
 
 	// 与 CC 姊妹路径（handleCCStreamingFromNativeAnthropic.writeChunk）同语义：

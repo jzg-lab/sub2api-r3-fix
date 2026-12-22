@@ -5,7 +5,13 @@
   <div v-else class="min-w-36 space-y-1 text-xs tabular-nums">
     <div class="flex items-center justify-between gap-3">
       <span class="text-gray-500 dark:text-gray-400">{{ t('admin.accounts.recentStats.success') }}</span>
-      <span class="font-medium text-gray-900 dark:text-gray-100">{{ percent(stats.success_rate) }} <span class="font-normal text-gray-500">({{ stats.successes }}/{{ stats.attempts }})</span></span>
+      <span class="font-medium text-gray-900 dark:text-gray-100">{{ successPercent(stats) }}</span>
+    </div>
+    <div class="flex justify-between gap-2 whitespace-nowrap text-gray-600 dark:text-gray-300">
+      <span>{{ t('admin.accounts.recentStats.succeeded') }} {{ stats.successes }}</span>
+      <span :class="{ 'font-medium text-red-600 dark:text-red-400': stats.failures > 0 }">
+        {{ t('admin.accounts.recentStats.failed') }} {{ stats.failures }}
+      </span>
     </div>
     <div class="flex items-center justify-between gap-3">
       <span class="text-gray-500 dark:text-gray-400">{{ t('admin.accounts.recentStats.cache') }}</span>
@@ -26,4 +32,8 @@ import type { AccountRecentStats } from '@/api/admin/accounts'
 defineProps<{ stats?: AccountRecentStats | null; loading?: boolean; unavailable?: boolean }>()
 const { t } = useI18n()
 const percent = (value: number | null) => value == null ? '—' : `${(value * 100).toFixed(2)}%`
+const successPercent = (stats: AccountRecentStats) => {
+  const rate = percent(stats.success_rate)
+  return stats.failures > 0 && rate === '100.00%' ? '>99.99%' : rate
+}
 </script>

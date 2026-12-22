@@ -1004,7 +1004,7 @@ func (s *OpenAIGatewayService) handleErrorResponsePassthrough(
 		writeSanitizedOpenAIPassthroughError(c, resp.StatusCode, resp.Header)
 	}
 
-	return fmt.Errorf("upstream error: %d (client response sanitized)", resp.StatusCode)
+	return openAIObservedError(fmt.Errorf("upstream error: %d (client response sanitized)", resp.StatusCode), resp.StatusCode, body, upstreamMsg)
 }
 
 // isOpenAIPassthroughAllowedRequestHeader 透传 /responses 链路的客户端头放行判定。
@@ -2021,6 +2021,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	semanticOutputSeen := false
 	capacityFailoverSuppressedLogged := false
 	failedMessage := ""
+	var terminalErr error
 	clientOutputStarted := false
 	codexFailureTerminal := account != nil && account.Platform == PlatformOpenAI
 	failureDelivered := false
@@ -2170,6 +2171,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				bareErrorAccountSideEffectsPending = false
 				pendingFailureObservation = nil
 				failedMessage = ""
+				terminalErr = nil
 			}
 			if codexFailureTerminal && sawBareError && !sawResponseFailed && eventType != "response.failed" {
 				suppressCurrentEvent = true
@@ -2260,6 +2262,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				}
 				forceFlushFailedEvent = true
 				sawFailedEvent = true
+				terminalErr = openAIObservedError(fmt.Errorf("upstream response failed: %s", failedMessage), 0, dataBytes, failedMessage)
 				pendingFailureObservation = newOpenAIStreamFailureObservation(dataBytes, failedMessage, &outputStarted, eventType)
 			}
 			if trimmedData == "[DONE]" {
@@ -2359,7 +2362,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			return resultWithUsage(), nil
 		}
 		if sawFailedEvent {
-			return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
+			return resultWithUsage(), terminalErr
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", err)
@@ -2386,10 +2389,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			upstreamRequestID,
 			err,
 		)
-		return resultWithUsage(), fmt.Errorf("stream read error: %w", err)
+		return resultWithUsage(), &upstreamAttemptFailure{fmt.Errorf("stream read error: %w", err)}
 	}
 	if sawFailedEvent {
-		return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
+		return resultWithUsage(), terminalErr
 	}
 	if !clientDisconnected && !sawDone && !sawTerminalEvent && ctx.Err() == nil {
 		logger.FromContext(ctx).With(
@@ -2402,7 +2405,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				s.newOpenAIStreamFailoverError(c, account, true, upstreamRequestID, nil, "OpenAI stream ended before a terminal event")
 		}
 		s.recordOpenAIProxyStreamDisconnect(account, errors.New("stream ended before terminal event"), upstreamRequestID)
-		return resultWithUsage(), errors.New("stream usage incomplete: missing terminal event")
+		return resultWithUsage(), errMissingStreamTerminal
 	}
 	if (sawDone || sawTerminalEvent) && !sawFailedEvent {
 		s.clearOpenAIProxyStreamDisconnect(account)
@@ -2507,7 +2510,7 @@ func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c
 	bodyText := string(body)
 	completion, integrityErr := inspectOpenAIResponsesSSECompletion(bodyText)
 	if integrityErr != nil {
-		return nil, s.writeOpenAINonStreamingProtocolError(resp, c, integrityErr.Error())
+		return nil, &upstreamAttemptFailure{s.writeOpenAINonStreamingProtocolError(resp, c, integrityErr.Error())}
 	}
 	usage := s.parseSSEUsageFromBody(bodyText)
 	terminalType, terminalPayload := completion.eventType, completion.payload
@@ -2522,7 +2525,7 @@ func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c
 		if failoverErr := s.nonStreamingTerminalFailureFailover(c, resp, account, true, terminalType, terminalPayload, msg, mappedModel); failoverErr != nil {
 			return nil, stopOpenAIReplayAfterUsage(failoverErr, usage)
 		}
-		return nil, s.writeOpenAINonStreamingProtocolError(resp, c, msg)
+		return nil, openAIObservedError(s.writeOpenAINonStreamingProtocolError(resp, c, msg), 0, terminalPayload, msg)
 	}
 	finalResponse, ok := extractCodexFinalResponse(bodyText)
 	if !ok {

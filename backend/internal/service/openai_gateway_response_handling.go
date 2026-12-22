@@ -258,6 +258,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	responsesSemanticOutputSeen := false
 	capacityFailoverSuppressedLogged := false
 	failedMessage := ""
+	var terminalErr error
 	clientOutputStarted := false
 	codexFailureTerminal := account != nil && account.IsOpenAIOAuthLike()
 	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
@@ -422,10 +423,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if openAIStreamClientOutputStarted(c, clientOutputStarted) && !clientDisconnected {
 				s.recordOpenAIProxyStreamDisconnect(account, errors.New("stream ended before terminal event"), upstreamRequestID)
 			}
-			return resultWithUsage(), fmt.Errorf("stream usage incomplete: missing terminal event")
+			return resultWithUsage(), errMissingStreamTerminal
 		}
 		if sawFailedEvent {
-			return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
+			return resultWithUsage(), terminalErr
 		}
 		logOpenAISuccessMissingUsage(ctx, c, account, resp, usage, terminalEventType, clientDisconnected)
 		return resultWithUsage(), nil
@@ -554,6 +555,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				bareErrorAccountSideEffectsPending = false
 				pendingFailureObservation = nil
 				failedMessage = ""
+				terminalErr = nil
 			}
 			if codexFailureTerminal && sawBareError && !sawResponseFailed && eventType != "response.failed" {
 				suppressCurrentEvent = true
@@ -659,6 +661,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				}
 				forceFlushFailedEvent = true
 				sawFailedEvent = true
+				terminalErr = openAIObservedError(fmt.Errorf("upstream response failed: %s", failedMessage), 0, dataBytes, failedMessage)
 				pendingFailureObservation = newOpenAIStreamFailureObservation(dataBytes, failedMessage, &outputStarted, eventType)
 				terminalFailurePending = !codexFailureTerminal || eventType == "response.failed"
 			}
@@ -977,7 +980,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 
 		case <-intervalCh:
 			if failureDelivered {
-				return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
+				return resultWithUsage(), terminalErr
 			}
 			lastRead := time.Unix(0, atomic.LoadInt64(&lastReadAt))
 			if remaining := streamInterval - time.Since(lastRead); remaining > 0 {
@@ -1022,7 +1025,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				}
 			}
 			sendErrorEvent("stream_timeout")
-			return resultWithUsage(), fmt.Errorf("stream data interval timeout")
+			return resultWithUsage(), errUpstreamStreamIdle
 
 		case <-firstOutputCh:
 			if firstOutputProgressObserved {
@@ -1861,7 +1864,7 @@ func (s *OpenAIGatewayService) handleSSEToJSON(resp *http.Response, c *gin.Conte
 	bodyText := string(body)
 	completion, integrityErr := inspectOpenAIResponsesSSECompletion(bodyText)
 	if integrityErr != nil {
-		return nil, s.writeOpenAINonStreamingProtocolError(resp, c, integrityErr.Error())
+		return nil, &upstreamAttemptFailure{s.writeOpenAINonStreamingProtocolError(resp, c, integrityErr.Error())}
 	}
 	usage := s.parseSSEUsageFromBody(bodyText)
 	terminalType, terminalPayload := completion.eventType, completion.payload
@@ -1876,7 +1879,7 @@ func (s *OpenAIGatewayService) handleSSEToJSON(resp *http.Response, c *gin.Conte
 		if failoverErr := s.nonStreamingTerminalFailureFailover(c, resp, account, false, terminalType, terminalPayload, msg, mappedModel); failoverErr != nil {
 			return nil, stopOpenAIReplayAfterUsage(failoverErr, usage)
 		}
-		return nil, s.writeOpenAINonStreamingProtocolError(resp, c, msg)
+		return nil, openAIObservedError(s.writeOpenAINonStreamingProtocolError(resp, c, msg), 0, terminalPayload, msg)
 	}
 	finalResponse, ok := extractCodexFinalResponse(bodyText)
 	if !ok {

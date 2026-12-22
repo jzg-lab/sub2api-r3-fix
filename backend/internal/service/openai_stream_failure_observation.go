@@ -7,6 +7,18 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+// Use the original provider error before any client-facing rewrite. A stream
+// failure (status 0) may arrive after an HTTP 200 and cannot safely be retried.
+func openAIObservedError(err error, status int, payload []byte, message string) error {
+	if status != 0 && !accountFailureStatus(status) {
+		return err
+	}
+	if isOpenAIRequestScopedCapacityShed(message, payload) || !openAIErrorShouldFailover(payload, message, status) {
+		return err
+	}
+	return &upstreamAttemptFailure{err}
+}
+
 func openAIUsageHasWork(usage *OpenAIUsage) bool {
 	return usage != nil && (openAIUsageHasTokens(usage) || usage.ReasoningTokens > 0)
 }

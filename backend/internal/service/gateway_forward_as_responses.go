@@ -210,7 +210,7 @@ func (s *GatewayService) ForwardAsResponses(
 
 		// Non-failover error: return Responses-formatted error to client
 		writeResponsesError(c, mapUpstreamStatusCode(resp.StatusCode), "server_error", upstreamMsg)
-		return nil, fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg)
+		return nil, openAIObservedError(fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg), resp.StatusCode, respBody, upstreamMsg)
 	}
 
 	// 13. Handle normal response (convert Anthropic → Responses)
@@ -564,7 +564,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 
 	if finalResp == nil {
 		writeResponsesError(c, http.StatusBadGateway, "server_error", "Upstream stream ended without a response")
-		return nil, fmt.Errorf("upstream stream ended without response")
+		return nil, errMissingStreamResponse
 	}
 
 	// Update usage from accumulated delta

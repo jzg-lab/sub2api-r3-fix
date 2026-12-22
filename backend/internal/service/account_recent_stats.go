@@ -161,6 +161,24 @@ func orderLoadedAccountsByRecentQuality(ctx context.Context, accounts []accountW
 	return true
 }
 
+// upstreamAttemptFailure marks an upstream failure even when the response is
+// already committed. It must not trigger a replay or change the client error.
+type upstreamAttemptFailure struct{ cause error }
+
+func (e *upstreamAttemptFailure) Error() string { return e.cause.Error() }
+func (e *upstreamAttemptFailure) Unwrap() error { return e.cause }
+
+var (
+	errMissingStreamTerminal   = &upstreamAttemptFailure{errors.New("stream usage incomplete: missing terminal event")}
+	errMissingBufferedTerminal = &upstreamAttemptFailure{errors.New("upstream stream ended without terminal event")}
+	errMissingStreamResponse   = &upstreamAttemptFailure{errors.New("upstream stream ended without response")}
+	errUpstreamStreamIdle      = &upstreamAttemptFailure{errors.New("stream data interval timeout")}
+)
+
+func accountFailureStatus(status int) bool {
+	return status >= 500 || status == 429 || status == 401 || status == 403
+}
+
 func accountAttemptFailure(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, errPluginRuntimeUnavailable) {
 		return false
@@ -168,12 +186,14 @@ func accountAttemptFailure(err error) bool {
 	var failure *UpstreamFailoverError
 	if errors.As(err, &failure) {
 		return !failure.RequestScopedTransient && failure.Scope != GatewayFailureScopeRequest &&
-			(failure.StatusCode >= 500 || failure.StatusCode == 429 || failure.StatusCode == 401 || failure.StatusCode == 403 || failure.IsCredentialFailure() || failure.IsProxyChainFailure())
+			(accountFailureStatus(failure.StatusCode) || failure.IsCredentialFailure() || failure.IsProxyChainFailure())
 	}
+	var upstream *upstreamAttemptFailure
 	var network net.Error
 	var stream *openAIUpstreamStreamReadError
 	var sse *sseStreamErrorEventError
-	return errors.As(err, &network) || errors.As(err, &stream) || errors.As(err, &sse) || errors.Is(err, io.ErrUnexpectedEOF)
+	return errors.As(err, &upstream) || errors.Is(err, ErrOpenAIUpstreamStreamTruncated) || errors.Is(err, errAnthropicNativeStreamIdle) ||
+		errors.As(err, &network) || errors.As(err, &stream) || errors.As(err, &sse) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func recordAccountAttempt(c *gin.Context, cache GatewayCache, account *Account, observation AccountAttemptObservation, err error) {
@@ -181,19 +201,34 @@ func recordAccountAttempt(c *gin.Context, cache GatewayCache, account *Account, 
 	if !ok || account == nil || c == nil || c.Request.Context().Err() != nil || GetOpsCyberPolicy(c) != nil {
 		return
 	}
-	if errors.Is(err, errPluginRuntimeUnavailable) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, errPluginRuntimeUnavailable) {
 		return
+	}
+	// A request-level rejection can be wrapped in a provider 5xx. Classify
+	// this attempt only, never the accumulated errors from earlier accounts.
+	var failure *UpstreamFailoverError
+	if errors.As(err, &failure) {
+		if failure.RequestScopedTransient || failure.Scope == GatewayFailureScopeRequest {
+			return
+		}
+		if account.IsOpenAICompatible() && failure.StatusCode >= 500 && !failure.IsCredentialFailure() &&
+			len(failure.ResponseBody) > 0 && !openAIErrorShouldFailover(failure.ResponseBody, extractUpstreamErrorMessage(failure.ResponseBody), failure.StatusCode) {
+			return
+		}
 	}
 	streamErr, exists := GetOpsStreamError(c)
 	// Ops keeps historical WS failures; only the current turn describes this attempt.
 	if GetOpenAIClientTransport(c) == OpenAIClientTransportWS && streamErr.Turn != c.GetInt(OpsStreamTurnKey) {
 		exists = false
 	}
-	if exists && lastOpsUpstreamErrorIsPluginUnavailable(streamErr.UpstreamErrors) {
+	if exists && streamErr.AccountID > 0 && streamErr.AccountID != account.ID {
+		exists = false
+	}
+	if exists && (streamErr.RequestScoped || lastOpsUpstreamErrorIsPluginUnavailable(streamErr.UpstreamErrors)) {
 		return
 	}
 	if exists && streamErr.IntendedStatus >= 400 {
-		if streamErr.IntendedStatus < 500 && streamErr.IntendedStatus != 429 {
+		if !accountFailureStatus(streamErr.IntendedStatus) {
 			return
 		}
 		observation.Success = false
