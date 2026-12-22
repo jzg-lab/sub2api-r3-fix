@@ -71,6 +71,9 @@ describe('RedeemView refresh after redemption', () => {
       global: { stubs: { Icon: true, Teleport: true, Transition: false } },
     })
     await flushPromises()
+    const notice = wrapper.get('[data-testid="invoice-notice"]')
+    expect(notice.text()).toContain('payment.channels.invoiceNotice')
+    expect(wrapper.html().indexOf('invoice-notice')).toBeLessThan(wrapper.html().indexOf('open-code-shop'))
     await wrapper.get('input#code').setValue('DRAFT')
     await wrapper.get('[data-testid="open-code-shop"]').trigger('click')
     expect(wrapper.get('[role="dialog"] iframe').attributes('src')).toBe('https://shop.example.test')
@@ -92,6 +95,7 @@ describe('RedeemView refresh after redemption', () => {
 
       const wrapper = await submitCode()
 
+      expect(wrapper.find('[data-testid="invoice-notice"]').exists()).toBe(true)
       expect(redeem).toHaveBeenCalledWith('REDEEM-CODE')
       expect(showError).not.toHaveBeenCalled()
       expect(showWarning).toHaveBeenCalledWith('redeem.userRefreshFailed')

@@ -185,6 +185,13 @@ export interface SendVerifyCodeResponse {
   countdown: number
 }
 
+export interface RedeemShopSettings {
+  enabled: boolean
+  url: string
+  hide_open_button: boolean
+  legacy_menu_id?: string
+}
+
 export interface CustomMenuItem {
   id: string
   label: string
@@ -245,6 +252,7 @@ export interface PublicSettings {
   risk_control_enabled: boolean
   table_default_page_size: number
   table_page_size_options: number[]
+  redeem_shop?: RedeemShopSettings
   custom_menu_items: CustomMenuItem[]
   custom_endpoints: CustomEndpoint[]
   linuxdo_oauth_enabled: boolean

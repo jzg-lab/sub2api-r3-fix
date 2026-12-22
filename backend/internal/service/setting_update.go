@@ -361,6 +361,11 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 		return nil, fmt.Errorf("marshal table page size options: %w", err)
 	}
 	updates[SettingKeyTablePageSizeOptions] = string(tablePageSizeOptionsJSON)
+	shop, err := json.Marshal(settings.RedeemShop)
+	if err != nil {
+		return nil, fmt.Errorf("marshal redemption shop: %w", err)
+	}
+	updates[SettingKeyRedeemShop] = string(shop)
 	updates[SettingKeyCustomMenuItems] = settings.CustomMenuItems
 	updates[SettingKeyCustomEndpoints] = settings.CustomEndpoints
 

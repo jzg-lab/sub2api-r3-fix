@@ -86,6 +86,19 @@ describe('custom page open button', () => {
     expect(wrapper.get('iframe').attributes('src')).toContain('https://example.com/docs')
   })
 
+  it('keeps imported shop bookmarks after the menu is gone', () => {
+    const settings = appStore.cachedPublicSettings
+    settings.custom_menu_items = []
+    Object.assign(settings, { redeem_shop: { enabled: true, legacy_menu_id: 'docs', url: 'https://shop.example.test/new' } })
+    try {
+      const frame = mountPage().get('iframe')
+      expect(frame.attributes('src')).toBe('https://shop.example.test/new')
+      expect(frame.attributes('referrerpolicy')).toBe('no-referrer')
+    } finally {
+      Reflect.deleteProperty(settings, 'redeem_shop')
+    }
+  })
+
   it('opens old shop bookmarks without adding authentication or source parameters', () => {
     const item = appStore.cachedPublicSettings.custom_menu_items[0]
     Object.assign(item, { label: '兑换码购买', visibility: 'user' })
