@@ -5,13 +5,14 @@
     </label>
     <div
       data-testid="payment-method-grid"
-      class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+      class="grid gap-3" :class="stacked ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'"
     >
       <button
         v-for="method in sortedMethods"
         :key="method.type"
         type="button"
         :title="methodLabel(method)"
+        :aria-pressed="selected === method.type"
         :disabled="!method.available"
         :class="[
           'relative flex h-[60px] min-w-0 flex-col items-center justify-center rounded-lg border px-3 transition-all',
@@ -23,7 +24,7 @@
         ]"
         @click="method.available && emit('select', method.type)"
       >
-        <span class="flex w-full min-w-0 items-center justify-center gap-2">
+        <span class="flex w-full min-w-0 items-center gap-3" :class="{ 'justify-center': !stacked }">
           <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-7 w-7 shrink-0 object-contain" />
           <span class="flex min-w-0 flex-col items-start leading-none">
             <span data-testid="payment-method-label" class="block w-full truncate text-base font-semibold">
@@ -31,11 +32,13 @@
             </span>
             <span
               v-if="method.fee_rate > 0"
-              class="text-[10px] tracking-wide text-gray-500 dark:text-dark-400"
+              class="mt-1 text-[11px] tracking-wide text-gray-500 dark:text-dark-400"
             >
               {{ t('payment.fee') }} {{ method.fee_rate }}%
             </span>
           </span>
+          <span v-if="stacked" aria-hidden="true" class="ml-auto h-4 w-4 shrink-0 rounded-full"
+            :class="selected === method.type ? 'border-[5px] border-gray-900 dark:border-gray-100' : 'border border-gray-400'" />
         </span>
       </button>
     </div>
@@ -62,6 +65,7 @@ export interface PaymentMethodOption {
 const props = defineProps<{
   methods: PaymentMethodOption[]
   selected: string
+  stacked?: boolean
 }>()
 
 const emit = defineEmits<{

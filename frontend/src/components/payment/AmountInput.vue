@@ -1,23 +1,37 @@
 <template>
   <div class="space-y-4">
-    <!-- Quick Amount Buttons -->
     <div>
+      <label for="recharge-amount" class="mb-3 block text-sm font-semibold text-gray-800 dark:text-gray-200">
+        {{ t('payment.amountLabel') }}
+      </label>
+      <div class="relative">
+        <span class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-500 dark:text-gray-400">
+          {{ normalizePaymentCurrency(currency) }}
+        </span>
+        <input id="recharge-amount" type="text" inputmode="decimal" :value="customText"
+          :placeholder="placeholderText" class="input w-full py-3 pl-16 pr-4 text-xl font-medium tabular-nums"
+          @input="handleInput" />
+      </div>
+    </div>
+    <!-- Quick Amount Buttons -->
+    <div v-if="filteredAmounts.length">
       <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
         {{ t('payment.quickAmounts') }}
       </label>
-      <div class="grid grid-cols-3 gap-x-4 gap-y-4 pt-2">
+      <div class="grid grid-cols-3 gap-x-3" :class="showSecondLine ? 'gap-y-5 pt-3' : 'gap-y-3 pt-1'">
         <button
           v-for="amt in filteredAmounts"
           :key="amt"
           type="button"
           :class="[
-            'relative rounded-lg border-2 px-3 py-3 text-center font-medium transition-colors',
+            'relative rounded-lg border px-1 py-2.5 tabular-nums text-center font-medium transition-colors',
             modelValue === amt
               ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/40 dark:text-primary-300'
               : quoteFor(amt).percent > 0
                 ? 'border-red-200 bg-white text-gray-700 hover:border-red-300 dark:border-red-500/40 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-red-400/60'
                 : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
           ]"
+          :aria-pressed="modelValue === amt"
           :data-testid="`quick-amount-${amt}`"
           @click="selectAmount(amt)"
         >
@@ -48,25 +62,6 @@
       </div>
     </div>
 
-    <!-- Custom Amount Input -->
-    <div>
-      <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-        {{ t('payment.customAmount') }}
-      </label>
-      <div class="relative">
-        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500">
-          $
-        </span>
-        <input
-          type="text"
-          inputmode="decimal"
-          :value="customText"
-          :placeholder="placeholderText"
-          class="input w-full py-3 pl-8 pr-4"
-          @input="handleInput"
-        />
-      </div>
-    </div>
   </div>
 </template>
 
@@ -75,7 +70,7 @@ import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RechargeBonusTier } from '@/types/payment'
 import { formatRechargeBonusNumber, quoteRechargeBonus, type RechargeBonusMode } from '@/utils/rechargeBonus'
-import { formatPaymentAmount } from './currency'
+import { formatPaymentAmount, normalizePaymentCurrency } from './currency'
 
 const props = withDefaults(defineProps<{
   amounts?: number[]

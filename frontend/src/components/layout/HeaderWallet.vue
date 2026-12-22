@@ -3,7 +3,7 @@
     @focusout="onFocusOut">
     <button ref="trigger" type="button" class="wallet-ring ml-auto flex max-w-full items-center gap-2 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm font-semibold tabular-nums text-gray-900 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-100"
       :aria-label="t('common.availableBalance') + ' ' + walletMoney(auth.user?.balance)"
-      :aria-expanded="open" :aria-busy="wallet.busy" :data-sync="wallet.sync"
+      :aria-expanded="open" :data-spending="wallet.spending || undefined"
       :style="{ '--wallet-flash': FLASH_MS + 'ms' }"
       @click="toggle" @keydown.down.prevent="show">
       <svg class="h-4 w-4 shrink-0 text-gray-500 dark:text-dark-300" viewBox="0 0 24 24" fill="none"

@@ -159,7 +159,7 @@ export const useAuthStore = defineStore('auth', () => {
     scheduleProfileRefresh()
     if (document.hidden || !token.value || profileSync.value === 'loading') return
     if (lastRefresh && Date.now() - lastRefresh < REFRESH_COOLDOWN) return
-    void refreshUser().catch(() => { /* The wallet shows the stale state until the next sync. */ })
+    void refreshUser().catch(() => { /* Keep the last known profile. */ })
   }
 
   function startAutoRefresh(): void {

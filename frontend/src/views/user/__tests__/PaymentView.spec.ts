@@ -3,6 +3,8 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
+import RechargeMethods from '@/components/payment/RechargeMethods.vue'
+import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import en from '@/i18n/locales/en'
@@ -282,6 +284,90 @@ async function mountSubscriptionPlanList(planCount: number) {
   await flushPromises()
   return wrapper
 }
+
+describe('PaymentView recharge options', () => {
+  async function mountCheckout(usdtAvailable: boolean) {
+    routeState.path = '/purchase'
+    routeState.query = {}
+    window.localStorage.clear()
+    createOrder.mockReset()
+    const method = checkoutInfoFixture().data.methods.wxpay
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+      methods: {
+        wxpay: { ...method, currency: 'CNY', single_max: 1000 },
+        other: { ...method, display_name: 'USDT', currency: 'CNY', single_max: 1000 },
+        usdt_trc20: { ...method, currency: 'USD', display_name: 'USDT · TRC20', available: usdtAvailable, single_min: 10, single_max: 50 },
+        usdc: { ...method, available: true, currency: 'CNY', single_max: 1000 },
+        usdt_erc20: { ...method, available: false },
+      },
+    }))
+    const wrapper = shallowMount(PaymentView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true } },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('keeps USDT unavailable with only USDC and a misleading display name', async () => {
+    const wrapper = await mountCheckout(false)
+    const options = wrapper.getComponent(RechargeMethods)
+    expect(zh.payment.channels.usdt).toBe('USDT')
+    expect(en.payment.channels.usdt).toBe('USDT')
+    expect(options.props('usdtAvailable')).toBe(false)
+    expect(wrapper.getComponent(PaymentMethodSelector).props('methods').map(m => m.type)).toEqual(['wxpay', 'other', 'usdc'])
+    options.vm.$emit('update:modelValue', 'usdt')
+    await flushPromises()
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(false)
+    expect(wrapper.find('aside button').exists()).toBe(false)
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('isolates currency, limits, amounts, choices and the submitted gateway method by option', async () => {
+    const wrapper = await mountCheckout(true)
+    const options = wrapper.getComponent(RechargeMethods)
+    const change = async (method: 'online' | 'usdt' | 'redeem') => {
+      options.vm.$emit('update:modelValue', method)
+      await flushPromises()
+    }
+    const input = () => wrapper.getComponent(AmountInput)
+    const selector = () => wrapper.getComponent(PaymentMethodSelector)
+    expect(options.props('usdtAvailable')).toBe(true)
+    expect(input().props()).toMatchObject({ currency: 'CNY', max: 1000 })
+    selector().vm.$emit('select', 'other')
+    input().vm.$emit('update:modelValue', 100)
+    await flushPromises()
+    await change('usdt')
+    expect(input().props()).toMatchObject({ modelValue: null, currency: 'USD', min: 10, max: 50 })
+    expect(selector().props('methods')).toEqual([expect.objectContaining({ type: 'usdt_trc20', display_name: 'USDT · TRC20' })])
+    input().vm.$emit('update:modelValue', 100)
+    await flushPromises()
+    expect(wrapper.get('aside button').attributes('disabled')).toBeDefined()
+    input().vm.$emit('update:modelValue', 20)
+    await flushPromises()
+    await change('redeem')
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(false)
+    await change('online')
+    expect(input().props('modelValue')).toBe(100)
+    expect(selector().props('selected')).toBe('other')
+    await change('usdt')
+    expect(input().props('modelValue')).toBe(20)
+    expect(selector().props('selected')).toBe('usdt_trc20')
+    expect(createOrder).not.toHaveBeenCalled()
+    createOrder.mockResolvedValueOnce({
+      order_id: 201, amount: 20, pay_amount: 20, payment_type: 'usdt_trc20',
+      qr_code: 'mock-checkout', expires_at: '2099-01-01T00:10:00.000Z',
+    })
+    await wrapper.get('aside button').trigger('click')
+    await flushPromises()
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
+      order_type: 'balance', payment_type: 'usdt_trc20', amount: 20,
+    }))
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+    window.localStorage.clear()
+  })
+})
 
 describe('PaymentView help text', () => {
   beforeEach(() => {

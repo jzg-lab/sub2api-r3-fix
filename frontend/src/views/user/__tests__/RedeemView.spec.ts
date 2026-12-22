@@ -14,6 +14,8 @@ const { redeem, getHistory, refreshUser, fetchActiveSubscriptions, showError, sh
 
 vi.mock('@/features/teams/TeamLinks.vue', () => ({ default: { template: '<div />' } }))
 
+vi.mock('@/components/user/DailyGiftBoxes.vue', () => ({ default: { template: '<div data-testid="gift-boxes" />' } }))
+
 vi.mock('@/api', () => ({
   redeemAPI: { redeem, getHistory },
   authAPI: { getPublicSettings: vi.fn().mockResolvedValue({}) },
@@ -24,8 +26,14 @@ vi.mock('@/stores/auth', () => ({
 vi.mock('@/stores/subscriptions', () => ({
   useSubscriptionStore: () => ({ fetchActiveSubscriptions }),
 }))
+vi.mock('@/stores/membership', () => ({ useMembershipStore: () => ({ visible: () => true }) }))
 vi.mock('@/stores/app', () => ({
-  useAppStore: () => ({ showError, showWarning, showSuccess }),
+  useAppStore: () => ({
+    showError, showWarning, showSuccess,
+    cachedPublicSettings: {
+      custom_menu_items: [{ id: 'test', label: '兑换码购买', visibility: 'user', url: 'https://shop.example.test' }],
+    },
+  }),
 }))
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -57,6 +65,23 @@ describe('RedeemView refresh after redemption', () => {
     vi.restoreAllMocks()
   })
 
+  it('keeps a draft on the same page while opening and closing the shop', async () => {
+    const wrapper = mount(RedeemView, {
+      props: { embedded: true },
+      global: { stubs: { Icon: true, Teleport: true, Transition: false } },
+    })
+    await flushPromises()
+    await wrapper.get('input#code').setValue('DRAFT')
+    await wrapper.get('[data-testid="open-code-shop"]').trigger('click')
+    expect(wrapper.get('[role="dialog"] iframe').attributes('src')).toBe('https://shop.example.test')
+    await wrapper.get('.modal-footer button').trigger('click')
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe('DRAFT')
+    expect(getHistory).toHaveBeenCalledTimes(1)
+    expect(redeem).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it.each(['balance', 'concurrency', 'subscription'])(
     'keeps a successful %s redemption when profile refresh fails', async (type) => {
       redeem.mockResolvedValue({ type, value: 20, message: 'Code applied' })
@@ -71,7 +96,8 @@ describe('RedeemView refresh after redemption', () => {
       expect(showError).not.toHaveBeenCalled()
       expect(showWarning).toHaveBeenCalledWith('redeem.userRefreshFailed')
       expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
-      expect(wrapper.text()).toContain('Code applied')
+      expect(wrapper.get('[role="status"]').text()).toContain('Code applied')
+      expect(wrapper.find('[data-testid="gift-boxes"]').exists()).toBe(type === 'balance')
       expect(wrapper.text()).not.toContain('redeem.failedToRedeem')
       expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe('')
       expect((wrapper.get('input#code').element as HTMLInputElement).disabled).toBe(false)

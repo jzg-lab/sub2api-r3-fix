@@ -1,8 +1,9 @@
+import { codeShop } from './recharge'
 import { nativeTools } from './nativeTools'
 import { menuGroups, type MenuGroup, type MenuRule } from '@/api/membership'
 import type { PublicSettings } from '@/types'
 import { FeatureFlags, resolveFeatureFlag, type RegisteredFeatureFlag } from '@/utils/featureFlags'
-import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
+import { hasOnlineRecharge, resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
 export interface UserMenuEntry {
   path: string
@@ -33,12 +34,14 @@ export function userMenu(settings: Partial<PublicSettings> | null, simple: boole
   add('billing', '/purchase', purchase, true, 'payment')
   add('billing', '/subscriptions', 'nav.mySubscriptions', true, 'subscription')
   add('billing', '/orders', 'nav.myOrders', true, 'payment')
+  if (!hasOnlineRecharge(settings)) add('billing', '/redeem', 'nav.redeem', true)
   add('benefits', '/vip', 'membership.title')
-  add('benefits', '/redeem', 'nav.redeem', true)
   add('benefits', '/activities/checkin', 'dashboard.checkin.title')
   add('benefits', '/affiliate', 'nav.affiliate', true, 'affiliate')
   const custom = (settings?.custom_menu_items ?? []).filter(i => i.visibility === 'user').sort((a,b) => a.sort_order - b.sort_order)
+  const shop = !simple && codeShop(settings)
   for (const item of custom) {
+    if (item === shop) continue
     if (nativeTools.some(tool => tool.previous === '/custom/' + item.id)) continue
     items.push({ path: '/custom/' + item.id, label: item.label, iconSvg: item.icon_svg,
       group: item.label.trim() === '兑换码购买' ? 'billing' : 'tools' })

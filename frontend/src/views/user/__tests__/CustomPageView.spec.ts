@@ -86,6 +86,15 @@ describe('custom page open button', () => {
     expect(wrapper.get('iframe').attributes('src')).toContain('https://example.com/docs')
   })
 
+  it('opens old shop bookmarks without adding authentication or source parameters', () => {
+    const item = appStore.cachedPublicSettings.custom_menu_items[0]
+    Object.assign(item, { label: '兑换码购买', visibility: 'user' })
+    const wrapper = mountPage()
+    expect(wrapper.get('iframe').attributes('src')).toBe(item.url)
+    expect(wrapper.get('iframe').attributes('referrerpolicy')).toBe('no-referrer')
+    expect(wrapper.get('a').attributes('href')).toBe(item.url)
+  })
+
   it('preserves the embedded URL, secure link attributes, and normal clicks with small pointer movements', async () => {
     const { wrapper, button } = mountEmbed()
     expect(button.href).toBe(wrapper.get('iframe').attributes('src'))

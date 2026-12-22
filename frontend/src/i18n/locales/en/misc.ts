@@ -291,6 +291,23 @@ checkFailed: 'Unable to check for updates',
 
   // Payment System
   payment: {
+    channels: {
+      title: 'Top-up options',
+      current: 'Current',
+      online: 'Online payment',
+      onlineHint: 'Choose an amount and pay',
+      redeem: 'Codes',
+      redeemOnlyHint: 'Redeem an existing code',
+      redeemHint: 'Buy or redeem a code',
+      usdt: 'USDT',
+      usdtHint: 'Choose a USDT payment method',
+      closed: 'Unavailable',
+      needCode: 'Need a code?',
+      shopHint: 'Buy a code from the external store, then paste it below to redeem it.',
+      buy: 'Buy a code',
+      openHere: 'Open here',
+      returnToRedeem: 'Back to redeem',
+    },
     title: 'Recharge / Subscription',
     amountLabel: 'Amount',
     paymentAmount: 'Payment Amount',

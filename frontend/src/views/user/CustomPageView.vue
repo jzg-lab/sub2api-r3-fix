@@ -116,6 +116,7 @@
           </a>
           <iframe
             :src="embeddedUrl"
+            :referrerpolicy="menuItem && isCodeShop(menuItem) ? 'no-referrer' : undefined"
             class="custom-embed-frame"
             allowfullscreen
           ></iframe>
@@ -126,6 +127,7 @@
 </template>
 
 <script setup lang="ts">
+import { isCodeShop } from '@/utils/recharge'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useResizeObserver } from '@vueuse/core'
@@ -244,6 +246,8 @@ const isMarkdownMode = computed(() => !!markdownSlug.value)
 
 const embeddedUrl = computed(() => {
   if (!menuItem.value || isMarkdownMode.value) return ''
+  // A shop bookmark opens the same public URL as the recharge page.
+  if (isCodeShop(menuItem.value)) return menuItem.value.url
   return buildEmbeddedUrl(
     menuItem.value.url,
     authStore.user?.id,

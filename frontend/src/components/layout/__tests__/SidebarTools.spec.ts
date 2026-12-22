@@ -9,7 +9,7 @@ const app = {
   cachedPublicSettings: {
     custom_menu_items: [
       ...nativeTools.map(tool => ({ id: tool.previous.split('/')[2], label: 'legacy' })),
-      { id: 'store', label: '兑换码购买' }, { id: 'other', label: 'Extra tool' }
+      { id: 'store', label: '兑换码购买', url: 'https://store.example.test' }, { id: 'other', label: 'Extra tool' }
     ].map((item, sort_order) => ({ ...item, visibility: 'user', sort_order }))
   }
 }
@@ -60,7 +60,9 @@ it('keeps the admin guide with the native tools, separate from billing and benef
   expect(tools.findAll('a[to^="/connect/"]').map(a => a.attributes('to'))).toEqual(guides.map(g => g.path))
   await toggle.trigger('click')
   expect(tools.findAll('a[to^="/connect/"]')).toHaveLength(0)
-  expect(sections[2].find('a[to="/custom/store"]').exists()).toBe(true)
+  expect(sections[2].find('a[to="/purchase"]').exists()).toBe(true)
+  expect(view.find('a[to="/custom/store"]').exists()).toBe(false)
+  expect(view.find('a[to="/redeem"]').exists()).toBe(false)
   expect(view.findAll('a[to="/profile"]')).toHaveLength(1)
   expect(view.find('a[to="/dashboard"]').exists()).toBe(false)
   view.unmount()

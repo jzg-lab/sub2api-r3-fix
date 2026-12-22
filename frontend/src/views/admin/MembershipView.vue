@@ -105,6 +105,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import MemberCrest from '@/components/user/MemberCrest.vue'
 import { membershipAPI, menuGroups, type MemberList, type Rules, type MenuRule, type MenuGroup } from '@/api/membership'
+import { codeShop } from '@/utils/recharge'
 import { menuRules, userMenu } from '@/utils/memberMenu'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useMembershipStore } from '@/stores/membership'
@@ -130,7 +131,9 @@ function reset() {
   const {config, revision} = data.value
   const menu = menuRules(entries.value, config.menu)
   // Do not erase an existing preference when a site feature is temporarily disabled.
-  const inactive = config.menu.filter(m => !labels.value.has(m.path) && !m.path.startsWith('/custom/') && m.path !== '/batch-image')
+  const shop = codeShop(app.cachedPublicSettings)
+  const inactive = config.menu.filter(m => !labels.value.has(m.path) && m.path !== '/batch-image'
+    && (!m.path.startsWith('/custom/') || (shop && m.path === '/custom/' + shop.id)))
   draft.value = JSON.parse(JSON.stringify({config: {...config, menu: [...menu, ...inactive]}, revision}))
 }
 async function load(target = 1, discard = false) {
