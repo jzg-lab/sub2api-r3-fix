@@ -10,7 +10,7 @@ export function useCodeShop() {
   const membership = useMembershipStore()
   return computed(() => {
     const item = codeShop(app.cachedPublicSettings)
-    if (!item || auth.isSimpleMode || (!auth.isAdmin && !membership.visible('/custom/' + item.id))) return
+    if (!item || auth.isSimpleMode || (item.id && !auth.isAdmin && !membership.visible('/custom/' + item.id))) return
     return item
   })
 }

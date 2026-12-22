@@ -7,17 +7,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// CustomMenuItem represents a user-configured custom menu entry.
-type CustomMenuItem struct {
-	ID             string `json:"id"`
-	Label          string `json:"label"`
-	IconSVG        string `json:"icon_svg"`
-	URL            string `json:"url"`
-	PageSlug       string `json:"page_slug,omitempty"`
-	Visibility     string `json:"visibility"` // "user" or "admin"
-	SortOrder      int    `json:"sort_order"`
-	HideOpenButton bool   `json:"hide_open_button,omitempty"`
-}
+// CustomMenuItem is shared with the site settings reader.
+type CustomMenuItem = service.CustomMenuItem
 
 // CustomEndpoint represents an admin-configured API endpoint for quick copy.
 type CustomEndpoint struct {
@@ -164,6 +155,8 @@ type SystemSettings struct {
 	TablePageSizeOptions        []int            `json:"table_page_size_options"`
 	CustomMenuItems             []CustomMenuItem `json:"custom_menu_items"`
 	CustomEndpoints             []CustomEndpoint `json:"custom_endpoints"`
+
+	RedeemShop service.RedeemShopSettings `json:"redeem_shop"`
 
 	DefaultConcurrency           int                          `json:"default_concurrency"`
 	DefaultBalance               float64                      `json:"default_balance"`
@@ -407,19 +400,21 @@ type PublicSettings struct {
 	TablePageSizeOptions                []int                    `json:"table_page_size_options"`
 	CustomMenuItems                     []CustomMenuItem         `json:"custom_menu_items"`
 	CustomEndpoints                     []CustomEndpoint         `json:"custom_endpoints"`
-	DingTalkOAuthEnabled                bool                     `json:"dingtalk_oauth_enabled"`
-	LinuxDoOAuthEnabled                 bool                     `json:"linuxdo_oauth_enabled"`
-	WeChatOAuthEnabled                  bool                     `json:"wechat_oauth_enabled"`
-	WeChatOAuthOpenEnabled              bool                     `json:"wechat_oauth_open_enabled"`
-	WeChatOAuthMPEnabled                bool                     `json:"wechat_oauth_mp_enabled"`
-	WeChatOAuthMobileEnabled            bool                     `json:"wechat_oauth_mobile_enabled"`
-	OIDCOAuthEnabled                    bool                     `json:"oidc_oauth_enabled"`
-	OIDCOAuthProviderName               string                   `json:"oidc_oauth_provider_name"`
-	GitHubOAuthEnabled                  bool                     `json:"github_oauth_enabled"`
-	GoogleOAuthEnabled                  bool                     `json:"google_oauth_enabled"`
-	BackendModeEnabled                  bool                     `json:"backend_mode_enabled"`
-	MCPEnabled                          bool                     `json:"mcp_enabled"`
-	PaymentEnabled                      bool                     `json:"payment_enabled"`
+
+	RedeemShop               service.RedeemShopSettings `json:"redeem_shop"`
+	DingTalkOAuthEnabled     bool                       `json:"dingtalk_oauth_enabled"`
+	LinuxDoOAuthEnabled      bool                       `json:"linuxdo_oauth_enabled"`
+	WeChatOAuthEnabled       bool                       `json:"wechat_oauth_enabled"`
+	WeChatOAuthOpenEnabled   bool                       `json:"wechat_oauth_open_enabled"`
+	WeChatOAuthMPEnabled     bool                       `json:"wechat_oauth_mp_enabled"`
+	WeChatOAuthMobileEnabled bool                       `json:"wechat_oauth_mobile_enabled"`
+	OIDCOAuthEnabled         bool                       `json:"oidc_oauth_enabled"`
+	OIDCOAuthProviderName    string                     `json:"oidc_oauth_provider_name"`
+	GitHubOAuthEnabled       bool                       `json:"github_oauth_enabled"`
+	GoogleOAuthEnabled       bool                       `json:"google_oauth_enabled"`
+	BackendModeEnabled       bool                       `json:"backend_mode_enabled"`
+	MCPEnabled               bool                       `json:"mcp_enabled"`
+	PaymentEnabled           bool                       `json:"payment_enabled"`
 	// PaymentBalanceDisabled mirrors the payment-config BALANCE_PAYMENT_DISABLED switch so the
 	// user shell can derive the site billing mode (recharge & subscription / recharge only /
 	// subscription only) before any authenticated checkout call.

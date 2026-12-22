@@ -6717,6 +6717,32 @@
             </div>
           </div>
 
+          <section class="card p-6" aria-labelledby="redeem-shop-heading">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <h2 id="redeem-shop-heading" class="text-lg font-semibold text-gray-900 dark:text-white">
+                  {{ t("admin.settings.redeemShop.title") }}
+                </h2>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.redeemShop.hint") }}
+                </p>
+              </div>
+              <Toggle v-model="form.redeem_shop.enabled" :aria-label="t('admin.settings.redeemShop.title')" data-testid="redeem-shop-enabled" />
+            </div>
+            <div v-if="form.redeem_shop.enabled" class="mt-5 space-y-4 border-t border-gray-100 pt-4 dark:border-dark-700">
+              <div>
+                <label class="input-label" for="redeem-shop-url">{{ t("admin.settings.redeemShop.url") }}</label>
+                <input id="redeem-shop-url" v-model.trim="form.redeem_shop.url" type="url" maxlength="2048"
+                  class="input" placeholder="https://shop.example.com" autocomplete="off" />
+                <p class="input-hint">{{ t("admin.settings.redeemShop.urlHint") }}</p>
+              </div>
+              <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                <input v-model="form.redeem_shop.hide_open_button" type="checkbox" class="checkbox" data-testid="redeem-shop-hide-open" />
+                {{ t("admin.settings.customMenu.hideOpenButton") }}
+              </label>
+            </div>
+          </section>
+
           <!-- Custom Menu Items -->
           <div class="card">
             <div
@@ -8939,6 +8965,7 @@
 </template>
 
 <script setup lang="ts">
+import { isShopUrl } from "@/utils/recharge";
 import { ref, reactive, computed, onMounted, watch } from "vue";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
@@ -9684,6 +9711,7 @@ type SettingsForm = Omit<
   | "wechat_connect_mobile_enabled"
   | "openai_oauth_scheduling_rate_multiplier"
 > & {
+  redeem_shop: NonNullable<SystemSettings["redeem_shop"]>;
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
@@ -9815,6 +9843,7 @@ const form = reactive<SettingsForm>({
   payment_alipay_mobile_precreate_deep_link: false,
   table_default_page_size: tablePageSizeDefault,
   table_page_size_options: [10, 20, 50, 100],
+  redeem_shop: { enabled: false, url: "", hide_open_button: false },
   custom_menu_items: [] as Array<{
     id: string;
     label: string;
@@ -11284,6 +11313,11 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  if (form.redeem_shop.enabled && !isShopUrl(form.redeem_shop.url)) {
+    activeTab.value = "general";
+    appStore.showError(t("admin.settings.redeemShop.invalid"));
+    return;
+  }
   saving.value = true;
   try {
     const normalizedTableDefaultPageSize = Math.floor(
@@ -11492,6 +11526,7 @@ async function saveSettings() {
       hide_ccs_import_button: form.hide_ccs_import_button,
       table_default_page_size: form.table_default_page_size,
       table_page_size_options: form.table_page_size_options,
+      redeem_shop: form.redeem_shop,
       custom_menu_items: form.custom_menu_items,
       custom_endpoints: form.custom_endpoints,
       frontend_url: form.frontend_url,

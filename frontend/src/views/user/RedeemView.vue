@@ -2,6 +2,11 @@
   <component :is="embedded ? 'div' : AppLayout">
     <div class="mx-auto space-y-4" :class="{ 'max-w-5xl': !embedded }">
       <TeamLinks v-if="!embedded" tab="billing" />
+      <p role="note" data-testid="invoice-notice"
+        class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium leading-6 text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
+        <Icon name="infoCircle" size="sm" class="mt-1 shrink-0" aria-hidden="true" />
+        {{ t('payment.channels.invoiceNotice') }}
+      </p>
       <CodeShopGuide :disabled="submitting" />
       <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,32%)]">
         <div class="min-w-0 space-y-4">

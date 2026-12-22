@@ -203,3 +203,26 @@ func TestUpdateSettingsSubscriptionEnabledIsWritableAndKeptWhenOmitted(t *testin
 	require.Equal(t, "false", repo.values[service.SettingKeySubscriptionEnabled],
 		"a payload without subscription_enabled must not flip the stored value back to true")
 }
+
+func TestUpdateSettingsMovesRedeemShopAndKeepsItIndependent(t *testing.T) {
+	old := map[string]any{"id": "former", "label": "兑换码购买", "visibility": "user", "url": "https://store.test/start", "hide_open_button": true}
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingKeyCustomMenuItems: `[{"id":"former","label":"兑换码购买","visibility":"user","url":"https://store.test/start","hide_open_button":true}]`,
+	})
+	rec := doUpdateSettings(t, h, map[string]any{"custom_menu_items": []any{}}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `[]`, repo.values[service.SettingKeyCustomMenuItems])
+	require.JSONEq(t, `{"enabled":true,"url":"https://store.test/start","hide_open_button":true,"legacy_menu_id":"former"}`, repo.values[service.SettingKeyRedeemShop])
+	rec = doUpdateSettings(t, h, map[string]any{"redeem_shop": map[string]any{"enabled": false, "url": " https://other.test/new ", "legacy_menu_id": "forged"}}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	rec = doUpdateSettings(t, h, map[string]any{"custom_menu_items": []any{old}}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `[]`, repo.values[service.SettingKeyCustomMenuItems])
+	saved := repo.values[service.SettingKeyRedeemShop]
+	require.JSONEq(t, `{"enabled":false,"url":"https://other.test/new","hide_open_button":false,"legacy_menu_id":"former"}`, saved)
+	for _, bad := range []string{"", "javascript:alert(1)", "//example.com", "https://user:pass@example.com", "https://example.com\nfoo", "https://:1234/path"} {
+		rec = doUpdateSettings(t, h, map[string]any{"redeem_shop": map[string]any{"enabled": true, "url": bad}}, nil)
+		require.Equal(t, http.StatusBadRequest, rec.Code, bad)
+		require.Equal(t, saved, repo.values[service.SettingKeyRedeemShop])
+	}
+}

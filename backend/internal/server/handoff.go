@@ -273,6 +273,12 @@ func (h *Handoff) Handler(next http.Handler) http.Handler {
 		if handoffConfigurationWrite(r) {
 			release, allowed := h.configuration.Enter()
 			if !allowed {
+				// Issuing the short-lived UI URL is read-only. Keep the normal
+				// authentication chain, and only serve it from the active owner.
+				if phase, _ := h.phase.Load().(string); phase == "active" && pluginUIRequest(r) {
+					next.ServeHTTP(w, r)
+					return
+				}
 				w.Header().Set("Retry-After", "2")
 				http.Error(w, "configuration is paused during deployment", http.StatusServiceUnavailable)
 				return
@@ -281,6 +287,15 @@ func (h *Handoff) Handler(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func pluginUIRequest(r *http.Request) bool {
+	path, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/plugins/")
+	if !ok || r.Method != http.MethodPost {
+		return false
+	}
+	id, action, ok := strings.Cut(path, "/")
+	return ok && action == "ui-session" && id != "" && strings.Trim(id, "0123456789") == ""
 }
 
 func handoffConfigurationWrite(r *http.Request) bool {

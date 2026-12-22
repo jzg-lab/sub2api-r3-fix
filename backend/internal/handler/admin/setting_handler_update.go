@@ -169,6 +169,8 @@ type UpdateSettingsRequest struct {
 	CustomMenuItems             *[]dto.CustomMenuItem `json:"custom_menu_items"`
 	CustomEndpoints             *[]dto.CustomEndpoint `json:"custom_endpoints"`
 
+	RedeemShop *service.RedeemShopSettings `json:"redeem_shop"`
+
 	// 默认配置
 	DefaultConcurrency                        int                               `json:"default_concurrency"`
 	DefaultBalance                            float64                           `json:"default_balance"`
@@ -1282,9 +1284,34 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		maxMenuItemIDLen      = 32
 	)
 
+	redeemShop := previousSettings.RedeemShop
+	if req.RedeemShop != nil {
+		redeemShop.Enabled = req.RedeemShop.Enabled
+		redeemShop.URL = strings.TrimSpace(req.RedeemShop.URL)
+		redeemShop.HideOpenButton = req.RedeemShop.HideOpenButton
+		if !redeemShop.Valid() {
+			response.BadRequest(c, "Redemption shop requires a valid HTTP(S) URL without credentials")
+			return
+		}
+	}
 	customMenuJSON := previousSettings.CustomMenuItems
 	if req.CustomMenuItems != nil {
 		items := *req.CustomMenuItems
+		// A stale settings page may still post the imported menu entry.
+		if redeemShop.LegacyMenuID != "" {
+			kept := make([]dto.CustomMenuItem, 0, len(items))
+			for _, item := range items {
+				if item.ID != redeemShop.LegacyMenuID {
+					kept = append(kept, item)
+					continue
+				}
+				if item.Visibility != "user" || strings.TrimSpace(item.Label) != "兑换码购买" || item.PageSlug != "" {
+					response.BadRequest(c, "Menu ID reserved for the redemption shop bookmark")
+					return
+				}
+			}
+			items = kept
+		}
 		if len(items) > maxCustomMenuItems {
 			response.BadRequest(c, "Too many custom menu items (max 20)")
 			return
@@ -1661,6 +1688,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PurchaseSubscriptionURL:                purchaseURL,
 		TableDefaultPageSize:                   req.TableDefaultPageSize,
 		TablePageSizeOptions:                   req.TablePageSizeOptions,
+		RedeemShop:                             redeemShop,
 		CustomMenuItems:                        customMenuJSON,
 		CustomEndpoints:                        customEndpointsJSON,
 		DefaultConcurrency:                     req.DefaultConcurrency,
@@ -2334,6 +2362,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PurchaseSubscriptionURL:                                updatedSettings.PurchaseSubscriptionURL,
 		TableDefaultPageSize:                                   updatedSettings.TableDefaultPageSize,
 		TablePageSizeOptions:                                   updatedSettings.TablePageSizeOptions,
+		RedeemShop:                                             updatedSettings.RedeemShop,
 		CustomMenuItems:                                        dto.ParseCustomMenuItems(updatedSettings.CustomMenuItems),
 		CustomEndpoints:                                        dto.ParseCustomEndpoints(updatedSettings.CustomEndpoints),
 		DefaultConcurrency:                                     updatedSettings.DefaultConcurrency,

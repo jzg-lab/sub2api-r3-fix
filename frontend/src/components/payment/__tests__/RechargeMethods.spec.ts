@@ -63,6 +63,30 @@ function mountShop() {
   return mount(CodeShopGuide, { global: { stubs: { Teleport: true, Transition: false } } })
 }
 
+it('uses the separate setting, respects legacy visibility and never restores the link when switched off', async () => {
+  const store = { enabled: true, url: 'https://new.example.test/', hide_open_button: false, legacy_menu_id: 'code' }
+  const config = Object.assign(settings, { redeem_shop: store })
+  const wrapper = mountShop()
+  try {
+    expect(wrapper.get('a').attributes('href')).toBe(store.url)
+    hidden.add('/custom/code')
+    await nextTick()
+    expect(wrapper.find('a').exists()).toBe(false)
+    hidden.clear()
+    config.custom_menu_items = []
+    await nextTick()
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.get('iframe').attributes('src')).toBe(store.url)
+    config.custom_menu_items = [item]
+    config.redeem_shop.enabled = false
+    await nextTick()
+    expect(wrapper.find('section').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+    Reflect.deleteProperty(settings, 'redeem_shop')
+  }
+})
+
 it('loads the shop only when opened and omits session and referring page data', async () => {
   const wrapper = mountShop()
   expect(wrapper.find('iframe').exists()).toBe(false)

@@ -725,6 +725,30 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("manages the store separately and rejects URLs with login credentials", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, custom_menu_items: [],
+      redeem_shop: { enabled: true, url: "https://shop.example.com", hide_open_button: false } });
+    const wrapper = mountView();
+    await flushPromises();
+    const url = wrapper.get<HTMLInputElement>("#redeem-shop-url");
+    expect(url.element.value).toBe("https://shop.example.com");
+    await url.setValue("https://user:pwd@shop.example.com");
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(showError).toHaveBeenCalled();
+    expect(updateSettings).not.toHaveBeenCalled();
+    await url.setValue("https://shop.example.com/new");
+    await wrapper.get('[data-testid="redeem-shop-hide-open"]').setValue(true);
+    await wrapper.get('[data-testid="redeem-shop-enabled"]').setValue(false);
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      custom_menu_items: [],
+      redeem_shop: { enabled: false, url: "https://shop.example.com/new", hide_open_button: true },
+    }));
+    wrapper.unmount();
+  });
+
   it("loads and saves the open button visibility for each custom menu", async () => {
     const menuItems = [
       { id: "docs", label: "Docs", url: "https://example.com/docs", icon_svg: "", visibility: "user", sort_order: 0 },

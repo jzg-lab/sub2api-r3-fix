@@ -19,6 +19,7 @@ export default {
 
   // Version Badge
   deployment: {
+    configurationPaused: '版本切换中，旧请求仍在处理。配置暂时无法修改，请在部署收尾后重试。',
     showRecentCandidates: '展开近三个版本', collapseCandidates: '收起版本列表',
     currentTask: '当前任务', candidates: '可用版本', source: '源码提交', taskId: '任务编号',
     channels: { ordinary: '普通更新', special: '专项更新' },
@@ -373,6 +374,7 @@ subscriptionDescription: '通过内嵌页面完成订阅',
       usdtHint: '选择 USDT 支付渠道',
       closed: '暂未开放',
       needCode: '还没有兑换码？',
+      invoiceNotice: '如需开票，请勿使用兑换码充值，请在付款前联系管理员。',
       shopHint: '在外部商店购买后，将兑换码粘贴到下方。',
       buy: '购买兑换码',
       openHere: '页内打开',

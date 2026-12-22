@@ -753,6 +753,13 @@ policy: {
         integrationDoc: 'Payment Integration Docs',
         integrationDocHint: 'Covers endpoint specs, idempotency semantics, and code samples'
       },
+      redeemShop: {
+        title: 'Redemption code store',
+        hint: 'Show a store link under Top up → Redemption code. Users can still redeem codes when this is off.',
+        url: 'Store URL',
+        urlHint: 'Enter a public store URL. Customers can shop here or in a new tab.',
+        invalid: 'Enter a valid HTTP or HTTPS store URL without login credentials.',
+      },
       customMenu: {
         title: 'Custom Menu Pages',
         description: 'Add custom iframe pages to the sidebar navigation. Each page can be visible to regular users or administrators.',

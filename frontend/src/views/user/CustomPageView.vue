@@ -127,7 +127,7 @@
 </template>
 
 <script setup lang="ts">
-import { isCodeShop } from '@/utils/recharge'
+import { codeShop, isCodeShop } from '@/utils/recharge'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useResizeObserver } from '@vueuse/core'
@@ -225,6 +225,8 @@ const menuItemId = computed(() => route.params.id as string)
 
 const menuItem = computed(() => {
   const id = menuItemId.value
+  const shop = codeShop(appStore.cachedPublicSettings)
+  if (shop?.id && shop.id === id) return shop
   const publicItems = appStore.cachedPublicSettings?.custom_menu_items ?? []
   const found = publicItems.find((item) => item.id === id) ?? null
   if (found) return found

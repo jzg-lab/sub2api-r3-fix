@@ -334,3 +334,42 @@ func TestSettingService_GetPublicSettings_MCPEnabledFollowsExplicitPublicURL(t *
 		require.Contains(t, string(encoded), fmt.Sprintf(`"mcp_enabled":%t`, tc.want))
 	}
 }
+
+func TestRedeemShopPublicSettingsAndFrameOrigins(t *testing.T) {
+	values := map[string]string{SettingKeyCustomMenuItems: `[{"id":"old","visibility":"user","label":"兑换码购买","url":"https://store.test/go","hide_open_button":true},{"id":"other","visibility":"user","label":"Help","url":"https://help.test/"}]`}
+	svc := NewSettingService(&settingPublicRepoStub{values: values}, &config.Config{})
+	ctx := t.Context()
+	public, err := svc.GetPublicSettings(ctx)
+	require.NoError(t, err)
+	require.Equal(t, RedeemShopSettings{Enabled: true, URL: "https://store.test/go", LegacyMenuID: "old", HideOpenButton: true}, public.RedeemShop)
+	require.JSONEq(t, `[{"id":"other","visibility":"user","label":"Help","url":"https://help.test/"}]`, public.CustomMenuItems)
+	require.NotContains(t, values, SettingKeyRedeemShop, "reads must not change settings")
+	values[SettingKeyCustomMenuItems] = public.CustomMenuItems
+	values[SettingKeyRedeemShop] = `{"enabled":true,"url":"https://new.test/buy?campaign=x","legacy_menu_id":"old"}`
+	origins, err := svc.GetFrameSrcOrigins(ctx)
+	require.NoError(t, err)
+	require.Contains(t, origins, "https://new.test")
+	require.Contains(t, origins, "https://help.test")
+	require.NotContains(t, origins, "https://store.test")
+	for _, raw := range []string{`{"enabled":false,"url":"https://new.test/buy"}`, `{"enabled":true,"url":"https://user:password@new.test"}`, `broken`} {
+		values[SettingKeyRedeemShop] = raw
+		payload, err := svc.GetPublicSettingsForInjection(ctx)
+		require.NoError(t, err)
+		require.Equal(t, RedeemShopSettings{}, payload.(*PublicSettingsInjectionPayload).RedeemShop)
+		origins, err = svc.GetFrameSrcOrigins(ctx)
+		require.NoError(t, err)
+		require.NotContains(t, origins, "https://new.test")
+	}
+}
+
+func TestRedeemShopImportsOnlyFirstEligibleMenu(t *testing.T) {
+	shop, menus := resolveRedeemShop(map[string]string{SettingKeyCustomMenuItems: `[
+     {"label":"兑换码购买","visibility":"admin","url":"https://admin.test"},
+     {"label":"兑换码购买","visibility":"user","url":"https://markdown.test","page_slug":"guide"},
+     {"label":"兑换码购买","visibility":"user","url":"https://second.test","sort_order":2},
+     {"label":"兑换码购买","visibility":"user","url":"https://first.test","sort_order":1}]`})
+	require.Equal(t, "https://first.test", shop.URL)
+	for _, other := range []string{"admin.test", "markdown.test", "second.test"} {
+		require.Contains(t, menus, other)
+	}
+}

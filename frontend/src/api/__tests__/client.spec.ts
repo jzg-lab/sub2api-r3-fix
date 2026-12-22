@@ -4,6 +4,7 @@ import type { AxiosInstance } from 'axios'
 
 // 需要在导入 client 之前设置 mock
 vi.mock('@/i18n', () => ({
+  i18n: { global: { t: (key: string) => key } },
   getLocale: () => 'zh-CN',
 }))
 
@@ -23,6 +24,19 @@ describe('API Client', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
+  })
+
+  it('explains a deployment freeze without retrying or masking unrelated 503s', async () => {
+    const adapter = vi.fn()
+    apiClient.defaults.adapter = adapter
+    for (const [data, message] of [
+      ['configuration is paused during deployment\n', 'deployment.configurationPaused'],
+      ['Service Unavailable', 'HTTP 503']
+    ]) {
+      adapter.mockRejectedValueOnce({ message: 'HTTP 503', response: { status: 503, data } })
+      await expect(apiClient.put('/admin/settings', {})).rejects.toMatchObject({ status: 503, message })
+    }
+    expect(adapter).toHaveBeenCalledTimes(2)
   })
 
   // --- 请求拦截器 ---

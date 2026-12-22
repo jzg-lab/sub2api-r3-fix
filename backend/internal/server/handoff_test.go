@@ -247,6 +247,15 @@ func TestHandoffConfigurationFreezeKeepsCustomerAndEmergencyPaths(t *testing.T) 
 		method, path string
 		status       int
 	}{
+		{"POST", "/api/v1/admin/plugins/19/ui-session", 204},
+		{"POST", "/api/v1/admin/plugins/19/disable", 503},
+		{"POST", "/api/v1/admin/plugins/19/enable", 503},
+		{"POST", "/api/v1/admin/plugins/19/test", 503},
+		{"POST", "/api/v1/admin/plugins/19/config/ui-session", 503},
+		{"POST", "/api/v1/admin/plugins/19/ui-session/disable", 503},
+		{"POST", "/api/v1/admin/plugins/other/ui-session", 503},
+		{"DELETE", "/api/v1/admin/plugins/19/ui-session", 503},
+		{"PUT", "/api/v1/admin/settings", 503},
 		{"PUT", "/api/v1/admin/plugins/1/config", 503},
 		{"PUT", "/api/v1/admin/backups/schedule", 503},
 		{"POST", "/api/v1/admin/scheduled-test-plans", 503},
@@ -268,6 +277,26 @@ func TestHandoffConfigurationFreezeKeepsCustomerAndEmergencyPaths(t *testing.T) 
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest("PUT", "/api/v1/admin/settings", nil))
 	require.Equal(t, 503, w.Code)
+}
+
+func TestPluginUIRequiresActiveOwnerDuringHandoff(t *testing.T) {
+	lock := filepath.Join(t.TempDir(), "owner.lock")
+	require.NoError(t, os.WriteFile(lock, nil, 0600))
+	h := NewHandoff(lock, "test", &handoffPluginStub{}, func(context.Context) bool { return true }, func(context.Context) error { return nil })
+	h.background = &deployment.Gate{}
+	ctx := t.Context()
+	handler := h.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	for _, step := range []struct {
+		action string
+		code   int
+	}{
+		{"serve", 503}, {"resume", 401}, {"unfreeze", 401}, {"freeze", 401}, {"release", 503}, {"pause", 503},
+	} {
+		require.NoError(t, h.transition(ctx, step.action))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/admin/plugins/11/ui-session", nil))
+		require.Equal(t, step.code, w.Code, step.action)
+	}
 }
 
 func TestHandoffControlRejectsStaleOrTrailingCommand(t *testing.T) {

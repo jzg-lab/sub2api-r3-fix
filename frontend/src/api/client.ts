@@ -11,7 +11,7 @@ declare module 'axios' {
   }
 }
 import type { ApiResponse } from '@/types'
-import { getLocale } from '@/i18n'
+import { getLocale, i18n } from '@/i18n'
 import {
   ADMIN_UI_REQUEST_HEADER,
   USER_UI_REQUEST_HEADER,
@@ -117,7 +117,7 @@ apiClient.interceptors.response.use(
     }
     return response
   },
-  async (error: AxiosError<ApiResponse<unknown>>) => {
+  async (error: AxiosError<ApiResponse<unknown> | string>) => {
     if (error.config?.sensitiveNoReplay) {
       error.config.data = undefined
       // Interactive login input must never be replayed by a session refresh
@@ -139,6 +139,15 @@ apiClient.interceptors.response.use(
 
       // Validate `data` shape to avoid HTML error pages breaking our error handling.
       const apiData = (typeof data === 'object' && data !== null ? data : {}) as Record<string, any>
+
+      // The handoff gate responds before the normal JSON middleware runs.
+      if (status === 503 && typeof data === 'string' && data.trim() === 'configuration is paused during deployment') {
+        return Promise.reject({
+          status,
+          reason: 'DEPLOYMENT_CONFIGURATION_PAUSED',
+          message: i18n.global.t('deployment.configurationPaused'),
+        })
+      }
 
       // Ops monitoring disabled: treat as feature-flagged 404, and proactively redirect away
       // from ops pages to avoid broken UI states.

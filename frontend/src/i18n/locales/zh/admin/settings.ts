@@ -748,6 +748,13 @@ policy: {
         integrationDoc: '支付集成文档',
         integrationDocHint: '包含接口说明、幂等语义及示例代码'
       },
+      redeemShop: {
+        title: '兑换码商店',
+        hint: '在「充值 → 兑换码」显示购买入口。关闭后仍可兑换已有兑换码。',
+        url: '商店网址',
+        urlHint: '填写商店的完整公开链接。支持页内购买或在新窗口打开。',
+        invalid: '请填写有效的 HTTP 或 HTTPS 商店网址，不能包含登录凭据。',
+      },
       customMenu: {
         title: '自定义菜单页面',
         description: '添加自定义 iframe 页面到侧边栏导航。每个页面可以设置为普通用户或管理员可见。',
