@@ -1,22 +1,22 @@
 {
   "status": "approved",
   "channel": "special",
-  "source": "0b9105eab906ca76097f7a688937335c255dadeb",
-  "previous_source": "dc3e0841dde49fe089ab3438524c23d467bed5ac",
+  "source": "d537554e3e45eaaeaeef5c018c7d6e6712f0f6f6",
+  "previous_source": "40da5f09a85623770346345b2bf60f7f66120933",
   "official_version": "0.2.30",
   "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
   "integration_source": "407a6e011592367c4f120483c0652f1619308cbf",
-  "official_evidence": "本项目沿用已整合的官方 v0.2.30，详见 docs/upstream-sync-state.md。本次在 r17.40 基线上按用户要求修改个人钱包与充值入口，无新上游合入。",
-  "reviewed_by": "Codex 核对生产绿槽 r17.40 至主线合并提交的完整差异，用户明确授权合并、推送及检查通过后部署。",
-  "summary": "个人钱包仅在实际消费时闪动。充值页统一在线支付、兑换码和 USDT。支持页内购买兑换码，未配置 USDT 时入口暂未开放。",
-  "evidence": "从生产 r17.40 至本次源码全量核对。唯一专项路径 backend/internal/pkg/deployment/gate.go 增加暂停通知，交接时只结束可重连的钱包提示流。保留后台单活、在途模型请求和计费续作。钱包提示只在个人实际扣款后发送，不带金额或密钥。支付、团队计费和数据库结构未改，无新增迁移、依赖、插件或生产配置调整。前端 3800 项、ESLint、类型检查、生产构建、内嵌资源测试、后端六包 unit 通过。两个公网入口切换前 36 项通过。",
+  "official_evidence": "沿用官方 v0.2.30 的既有整合，详见 docs/upstream-sync-state.md。此次仅本地修订，无新上游。",
+  "reviewed_by": "Codex 核对生产蓝槽 r17.41 至主线合并提交的改动。用户授权合并推送及准备上线，切流由用户在后台确认。",
+  "summary": "旧请求收尾期间可打开插件管理页，配置写入暂停时显示原因。兑换码商店单独配置，保留原购买网址，购买和兑换前提示开票用户联系管理员。",
+  "evidence": "核对 r17.41 以来全量差异。交接处理仅允许当前 active 实例在配置冻结时按原鉴权签发只读插件页面链接。保留真实写入冻结、后台单活及旧请求自然收尾。新增可选设置 redeem_shop，仅读取时接管原购买菜单，首次保存系统设置时与菜单清理一起写入。不改部署配置、迁移、插件包、支付或计费。前端 3804 项、类型检查、ESLint、生产构建、内嵌资源、后端六包 unit、交接定向 race、Go 增量检查通过。生产基线两个域名 36 项复核通过。",
   "compatibility": {
-    "data": "unchanged",
-    "config": "unchanged",
+    "data": "reviewed_change",
+    "config": "reviewed_change",
     "plugins": "unchanged",
     "runtime": "unchanged",
-    "rollback": "compatible"
+    "rollback": "conditional"
   },
-  "special_plan": "专项 CI 生成固定候选。按完整差异审核暂停信号，使用现有部署控制器和生产运行层。先核对原签名插件、迁移账本、新旧宿主交接及备份，再按协议 3 将新请求切至蓝槽，旧请求自然收尾。无工具安装、迁移、收款配置或插件变更。",
-  "rollback_plan": "准备失败保留绿槽。切流异常按协议 3 保留在途请求并核验身份、配置、备份、数据库账本和插件单活。兼容回退目标仅为支持团队计费的绿槽 r17.40，保留生产数据，禁止退至不识别团队密钥的旧程序。"
+  "special_plan": "使用原生产运行层和部署工具，锁定专项 CI 版本。复核签名双插件、交接、配置冻结、资源、迁移账本和新备份。只准备绿槽，由用户从后台确认上线。准备阶段不修改线上商店设置。",
+  "rollback_plan": "准备失败保留蓝槽 r17.41。切流异常按协议 3 反向交接，保留在途请求、计费和数据，验证插件单活、配置和账本。首次保存商店后如需回退，旧版无法读取独立商店设置，按当时开关及网址复核并恢复原购买菜单，勿覆盖其他配置。"
 }
