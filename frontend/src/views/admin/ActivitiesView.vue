@@ -10,7 +10,7 @@
         <div class="flex gap-2">
           <button v-if="draft" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('activities.back') }}</button>
           <template v-else>
-            <button type="button" class="btn btn-secondary" :disabled="busy" @click="load">
+            <button type="button" class="btn btn-secondary" :disabled="busy || compliance.shouldShow" @click="load">
               <Icon name="refresh" size="sm" />{{ t('activities.refresh') }}
             </button>
             <button class="btn btn-primary" :disabled="busy || !template" @click="open()">
@@ -24,7 +24,7 @@
       <p v-if="problem && !draft" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ problem }}</p>
       <template v-if="!draft">
         <div v-if="!items.length && !problem" class="card px-6 py-12 text-center">
-          <p v-if="busy">{{ t('activities.loading') }}</p>
+          <p v-if="busy || compliance.shouldShow">{{ t('activities.loading') }}</p>
           <template v-else>
             <Icon class="mx-auto text-primary-500" name="gift" size="xl" />
             <p class="my-4 text-gray-600 dark:text-dark-300">{{ t('activities.noCampaigns') }}</p>
@@ -134,7 +134,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -146,9 +146,11 @@ import ActivityReport from '@/features/activities/ActivityReport.vue'
 import RewardRules from '@/features/activities/RewardRules.vue'
 import { activityAPI, type Action, type ActivityConfig, type Activity } from '@/api/activities'
 import { getAll } from '@/api/admin/groups'
+import { useAdminComplianceStore } from '@/stores/adminCompliance'
 import { beijing, copySettings, currentPhase, displayTime, fromBeijing, tokens, total } from '@/features/activities/format'
 
 const { t, locale } = useI18n()
+const compliance = useAdminComplianceStore()
 const items = ref<Activity[]>([])
 const groups = ref<{ id: number; name: string }[]>([])
 const template = ref<ActivityConfig>()
@@ -175,6 +177,7 @@ const preview = computed<Activity | undefined>(() => {
 })
 
 async function load() {
+  if (busy.value || compliance.shouldShow) return
   busy.value = true
   problem.value = ''
   try {
@@ -182,8 +185,9 @@ async function load() {
     items.value = data.items
     template.value = data.template
     groups.value = all.filter(g => g.platform !== 'composite' && String(g.platform) !== 'subscription' && g.subscription_type === 'standard')
-  } catch { problem.value = t('activities.loadError') }
-  finally { busy.value = false }
+  } catch {
+    if (!compliance.shouldShow) problem.value = t('activities.loadError')
+  } finally { busy.value = false }
 }
 function open(item?: Activity, copy = false) {
   const base = item ?? template.value
@@ -238,6 +242,10 @@ async function change(item: Activity | undefined, action: Action, cfg?: Activity
     problem.value = reason === 'ACTIVITY_STALE' ? t('activities.stale') : err.message || t('activities.invalid')
   } finally { busy.value = false }
 }
+// 确认后只恢复列表读取。退出登录也会关闭弹窗，此时不能再请求后台。
+watch(() => compliance.shouldShow, pending => {
+  if (!pending && compliance.initialized && !draft.value && !reportItem.value) void load()
+})
 onMounted(load)
 </script>
 

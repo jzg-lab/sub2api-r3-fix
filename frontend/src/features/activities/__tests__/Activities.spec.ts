@@ -1,10 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Activity, ActivityConfig, ActivityProgress, ActivityReport } from '@/api/activities'
 import RewardProgress from '../RewardProgress.vue'
 import { activityAPI } from '@/api/activities'
+import adminComplianceAPI from '@/api/admin/compliance'
 import { getAll } from '@/api/admin/groups'
+import { useAdminComplianceStore } from '@/stores/adminCompliance'
 import Activities from '@/views/user/ActivitiesView.vue'
 import Admin from '@/views/admin/ActivitiesView.vue'
 import activities from '@/i18n/locales/zh/activities'
@@ -35,9 +38,10 @@ const global = {
 }
 const draft: Activity = { ...item, id: 12, state: 'draft', phase: 'draft', title: '内部草稿' }
 beforeEach(() => {
+  setActivePinia(createPinia())
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   vi.spyOn(activityAPI, 'admin').mockResolvedValue({ items: [item, draft], template: copySettings(item), now })
-  vi.mocked(getAll).mockResolvedValue([
+  vi.mocked(getAll).mockClear().mockResolvedValue([
     { id: 1, name: '专属线路', platform: 'openai', subscription_type: 'standard' },
     { id: 2, name: '组合线路', platform: 'composite', subscription_type: 'standard' }
   ] as Awaited<ReturnType<typeof getAll>>)
@@ -132,6 +136,85 @@ it('keeps the claim result when a background read completes late', async () => {
   } finally { wrapper.unmount() }
 })
 
+async function acknowledge() {
+  const compliance = useAdminComplianceStore()
+  vi.spyOn(adminComplianceAPI, 'accept').mockResolvedValue({ ...compliance.status!, required: false })
+  await compliance.accept('test')
+  await flushPromises()
+}
+
+it('waits for admin acknowledgement and opens the activity list once without a manual refresh', async () => {
+  const compliance = useAdminComplianceStore()
+  compliance.requireAcknowledgement()
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  expect(activityAPI.admin).not.toHaveBeenCalled()
+  expect(getAll).not.toHaveBeenCalled()
+  expect(wrapper.text()).not.toContain(activities.noCampaigns)
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  vi.spyOn(adminComplianceAPI, 'accept').mockRejectedValueOnce(new Error('failed'))
+  await expect(compliance.accept('test')).rejects.toThrow('failed')
+  await flushPromises()
+  expect(activityAPI.admin).not.toHaveBeenCalled()
+  await acknowledge()
+  expect(activityAPI.admin).toHaveBeenCalledOnce()
+  expect(getAll).toHaveBeenCalledOnce()
+  expect(wrapper.text()).toContain(item.title)
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('recovers from a compliance challenge during a read, but never loads on logout', async () => {
+  const compliance = useAdminComplianceStore()
+  vi.mocked(getAll).mockImplementationOnce(async () => {
+    compliance.requireAcknowledgement()
+    throw { status: 423, code: 'ADMIN_COMPLIANCE_ACK_REQUIRED' }
+  })
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  await acknowledge()
+  expect(getAll).toHaveBeenCalledTimes(2)
+  expect(wrapper.text()).toContain(item.title)
+  compliance.requireAcknowledgement()
+  await flushPromises()
+  compliance.reset()
+  await flushPromises()
+  expect(activityAPI.admin).toHaveBeenCalledTimes(2)
+  wrapper.unmount()
+})
+
+it('keeps a manual retry for unrelated errors while loading activities', async () => {
+  vi.mocked(activityAPI.admin).mockRejectedValueOnce(new Error('network'))
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain(activities.loadError)
+  await wrapper.findAll('button').find(b => b.text() === activities.refresh)!.trigger('click')
+  await flushPromises()
+  expect(activityAPI.admin).toHaveBeenCalledTimes(2)
+  expect(wrapper.text()).toContain(item.title)
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('preserves the draft and never replays a blocked save after acknowledgement', async () => {
+  const change = vi.spyOn(activityAPI, 'change').mockImplementationOnce(async () => {
+    useAdminComplianceStore().requireAcknowledgement()
+    throw { status: 423, code: 'ADMIN_COMPLIANCE_ACK_REQUIRED' }
+  })
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === activities.create)!.trigger('click')
+  await wrapper.get('input[maxlength="60"]').setValue('未提交的活动')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  await acknowledge()
+  expect(change).toHaveBeenCalledOnce()
+  expect(activityAPI.admin).toHaveBeenCalledOnce()
+  expect(wrapper.get<HTMLInputElement>('input[maxlength="60"]').element.value).toBe('未提交的活动')
+  wrapper.unmount()
+})
+
 it('duplicates as a fresh draft, separates settings and filters ineligible groups', async () => {
   const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
   const wrapper = mount(Admin, { global })
@@ -210,8 +293,20 @@ it('requires a written exception before the admin can approve a duplicated devic
   await dialog.get('form').trigger('submit')
   expect(decide).not.toHaveBeenCalled()
   await dialog.get('textarea').setValue('已核验使用人')
+  decide.mockImplementationOnce(async () => {
+    useAdminComplianceStore().requireAcknowledgement()
+    throw { status: 423, code: 'ADMIN_COMPLIANCE_ACK_REQUIRED' }
+  })
   await dialog.get('form').trigger('submit')
   await flushPromises()
+  await acknowledge()
+  expect(decide).toHaveBeenCalledOnce()
+  expect(activityAPI.admin).toHaveBeenCalledOnce()
+  expect(activityAPI.report).toHaveBeenCalledOnce()
+  expect(dialog.get<HTMLTextAreaElement>('textarea').element.value).toBe('已核验使用人')
+  await dialog.get('form').trigger('submit')
+  await flushPromises()
+  expect(decide).toHaveBeenCalledTimes(2)
   expect(decide).toHaveBeenCalledWith(11, expect.objectContaining({ user_id: 3, decision: 'approve', reason: '已核验使用人' }))
   expect(wrapper.text()).toContain('操作已记录')
   wrapper.unmount()
