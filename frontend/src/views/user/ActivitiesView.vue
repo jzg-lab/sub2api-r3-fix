@@ -102,21 +102,24 @@ function close() {
   selected.value = undefined
   progress.value = undefined
 }
-async function open(item: Activity, name: Panel) {
+async function open(item: Activity, name: Panel, refresh = false) {
   const seq = ++request
   selected.value = item.id
   panel.value = name
-  progress.value = undefined
+  // Keep an in-progress verification challenge mounted during background reads.
+  if (!refresh) progress.value = undefined
   problem.value = ''
   if (name === 'view') return
   try {
     const data = await (name === 'share' ? activityAPI.share(item.id) : activityAPI.progress(item.id))
-    if (seq === request) progress.value = data
+    if (mounted && seq === request) progress.value = data
   } catch (e) {
-    if (seq === request) problem.value = (e as { message?: string }).message || t('activities.loadError')
+    if (mounted && seq === request && !refresh) problem.value = (e as { message?: string }).message || t('activities.loadError')
   }
 }
 function onUpdate(data: ActivityProgress) {
+  // A successful claim supersedes an older status request.
+  request++
   progress.value = data
   void load()
 }
@@ -146,7 +149,11 @@ async function load() {
   } finally { loading.value = false }
 }
 function onVisible() {
-  if (!document.hidden) void load()
+  if (document.hidden) return
+  void load()
+  if (detail.value && panel.value === 'progress' && progress.value) {
+    void open(detail.value, 'progress', true)
+  }
 }
 onMounted(() => {
   mounted = true

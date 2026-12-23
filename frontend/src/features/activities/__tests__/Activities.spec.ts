@@ -72,6 +72,66 @@ it('filters, shows the real reward table and keeps both daily shortcuts', async 
   wrapper.unmount()
 })
 
+it('refreshes an open reward after an admin review and ignores stale responses after switching panels', async () => {
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({ items: [item], now })
+  const pending: ActivityProgress = { state: 'review', newcomer: true, invited: 0, pending: 0, deadline: item.ends_at, can_unlock: false, grants: [] }
+  const granted: ActivityProgress = { ...pending, state: 'approved', grants: [
+    { id: 9, kind: 'newcomer', tokens: 10_000_000, hours: 24, used: 0, held: 0, state: 'active', granted_at: now, expires_at: item.ends_at }
+  ] }
+  const progress = vi.spyOn(activityAPI, 'progress').mockResolvedValueOnce(pending).mockResolvedValue(granted)
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    await wrapper.get('.detail-link').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('人工复核中'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(progress).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role=dialog]').text()).toContain('创建分组 Key')
+    let resolve!: (value: ActivityProgress) => void
+    progress.mockImplementationOnce(() => new Promise(r => { resolve = r }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    await wrapper.get('[role=dialog]').findAll('button').find(button => button.text() === '查看活动规则')!.trigger('click')
+    resolve(pending)
+    await flushPromises()
+    expect(wrapper.get('[role=dialog]').text()).toContain('专属线路')
+    expect(wrapper.get('[role=dialog]').text()).not.toContain('人工复核中')
+  } finally { wrapper.unmount() }
+})
+
+it('keeps the claim result when a background read completes late', async () => {
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({ items: [item], now })
+  const pending: ActivityProgress = { state: 'pending', newcomer: true, invited: 0, pending: 0, deadline: item.ends_at, can_unlock: true, grants: [] }
+  const progress = vi.spyOn(activityAPI, 'progress').mockResolvedValueOnce({ ...pending, can_unlock: false }).mockResolvedValue(pending)
+  const claim = vi.spyOn(activityAPI, 'unlock').mockResolvedValue({ ...pending, state: 'review', can_unlock: false })
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    await wrapper.get('.detail-link').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('待验证'))
+    expect(wrapper.text()).not.toContain('申请人工核验')
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(progress).toHaveBeenCalledTimes(1)
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    const button = wrapper.get('[role=dialog]').findAll('button').find(b => b.text() === '申请人工核验')!
+    expect(button.attributes('disabled')).toBeUndefined()
+    let resolve!: (value: ActivityProgress) => void
+    progress.mockImplementationOnce(() => new Promise(r => { resolve = r }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    await button.trigger('click')
+    await flushPromises()
+    expect(claim).toHaveBeenCalledOnce()
+    resolve(pending)
+    await flushPromises()
+    expect(wrapper.get('[role=dialog]').text()).toContain('人工复核中')
+  } finally { wrapper.unmount() }
+})
+
 it('duplicates as a fresh draft, separates settings and filters ineligible groups', async () => {
   const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
   const wrapper = mount(Admin, { global })
@@ -188,6 +248,12 @@ it('creates a group key once, reuses the retry ID and links to the existing keys
   expect(create.mock.calls[1]).toEqual(create.mock.calls[0])
   expect(wrapper.get('a').attributes('href')).toBe('/keys')
   expect(wrapper.find(selector).exists()).toBe(false)
+  await wrapper.setProps({ progress: { ...progress, key_count: 1 } })
+  expect(wrapper.text()).toContain('本期已创建 1 把 Key')
+  expect(wrapper.get(selector).text()).toContain('再创建一把')
+  await wrapper.get(selector).trigger('click')
+  await flushPromises()
+  expect(create.mock.calls[2][1]).not.toBe(create.mock.calls[1][1])
   wrapper.unmount()
   for (const state of ['waiting', 'frozen', 'expired', 'spent', 'revoked', 'lapsed'] as const) {
     const inactive = mount(RewardProgress, { props: { item, progress: { ...progress, grants: [{ ...grant, state }] } }, global })

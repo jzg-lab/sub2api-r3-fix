@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
 import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
@@ -95,6 +95,12 @@ const addedKeys = ref(0)
 const keyCount = computed(() => (props.progress.key_count ?? 0) + addedKeys.value)
 const keyError = ref('')
 let operation = ''
+watch(() => props.progress, () => {
+  if (!addedKeys.value) return
+  // The refreshed server count now replaces the local creation confirmation.
+  addedKeys.value = 0
+  operation = ''
+})
 async function createKey() {
   if (creating.value || addedKeys.value || totals.value.usable <= 0) return
   creating.value = true
@@ -123,11 +129,11 @@ function challengeError() {
   token.value = ''
   problem.value = t('activities.evidenceError')
 }
-onMounted(async () => {
-  if (!props.progress.can_unlock) return
+watch(() => props.progress.can_unlock, async canUnlock => {
+  if (!canUnlock || settings.value) return
   try { settings.value = await app.fetchPublicSettings() } catch { challengeError() }
   if (!settings.value) challengeError()
-})
+}, { immediate: true })
 async function unlock() {
   if (busy.value || !settings.value) return
   busy.value = true

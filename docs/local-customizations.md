@@ -1159,6 +1159,7 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 - 管理端「发放与风控」支持按状态、用户 ID 检索、关联数量、审核和最近 50 条操作。`GET /api/v1/admin/activities/:id/monitor` 对授予 `activities.monitor.read` 的受限管理密钥开放，提供脱敏汇总与最近操作类型。完整成员报告、操作理由和写入只对交互式管理员开放。未创建实际监控密钥或开启巡检。`used` 是福利实际抵扣，`logged_tokens` 来自留存的用量日志，`zero_token_requests` 记录未回传 Token 的请求数。`estimated_cost_usd` 按站内账号统计倍率估算，未留存日志时为空，采用标准费用回退的笔数见 `price_fallbacks`。日志异步写入、清理和并发尾差都可能导致二者不同。
 
 - 待审账号被停用或注销后，管理员仍能写明理由拒绝该申请并释放预留。该账号不能自行解锁，管理员也不能通过其申请。
+- 「我的奖励」弹窗打开时，切回标签页会同步审核结果、活动 Key 数量和福利包余量。进行中的验证会保留，提交成功后的状态不被更早发起的进度查询覆盖。
 - 个人和管理端的使用记录均可按「活动福利」筛选。独立的 `/key-usage` 查询页将本期共享余量显示为 Token，额度为零时显示暂无可用奖励。
 
 回归入口为 `TestActivity*`（service、handler、server/routes 单测及 repository 隔离数据库集成）、`features/activities/__tests__/Activities.spec.ts`、`KeysView.spec.ts`、`KeyUsageView.spec.ts`、`views/user/__tests__/UsageView.spec.ts`、`AdminAccessKeysSettings.i18n.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。
