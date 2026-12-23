@@ -10,12 +10,17 @@ import { getAll } from '@/api/admin/groups'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
 import Activities from '@/views/user/ActivitiesView.vue'
 import Admin from '@/views/admin/ActivitiesView.vue'
+import Invitation from '@/views/ActivityInvitationView.vue'
 import activities from '@/i18n/locales/zh/activities'
 import { activityInvite, available, beijing, copySettings, currentPhase, fromBeijing, inviteURL, tokens, total } from '../format'
 
 vi.mock('@/api/client', () => ({ apiClient: {} }))
-vi.mock('@/stores', () => ({ useAppStore: () => ({ fetchPublicSettings: async () => ({}) }) }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+vi.mock('@/stores', () => ({
+  useAppStore: () => ({ fetchPublicSettings: async () => ({ registration_enabled: true, email_verify_enabled: true }) }),
+  useAuthStore: () => ({ isAuthenticated: false })
+}))
+const route = vi.hoisted(() => ({ query: {} as Record<string, string>, params: { id: '11', code: '123456ABCDEF' } }))
+vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn() }))
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -28,7 +33,7 @@ const item: Activity = {
   title: '新年派对', description: '限时活动', theme: 'midnight',
   starts_at: '2027-01-01T00:00:00.000Z', ends_at: '2027-01-07T16:00:00.000Z', budget: 10_000_000_000,
   rules: { newcomer: { tokens: 10_000_000, hours: 24 }, inviter: [{ tokens: 10_000_000, hours: 24 }, { tokens: 90_000_000, hours: 72 }] },
-  id: 11, group_id: 1, group_name: '专属线路', state: 'published', issued: 0, reserved: 0, revision: 3, phase: 'active'
+  id: 11, group_id: 1, group_name: '专属线路', state: 'published', hidden: false, issued: 0, reserved: 0, revision: 3, phase: 'active'
 }
 const global = {
   plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: {
@@ -36,8 +41,9 @@ const global = {
   } } })],
   stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot/></a>' } }
 }
-const draft: Activity = { ...item, id: 12, state: 'draft', phase: 'draft', title: '内部草稿' }
+const draft: Activity = { ...item, id: 12, state: 'draft', hidden: true, phase: 'draft', title: '内部草稿' }
 beforeEach(() => {
+  route.query = {}
   setActivePinia(createPinia())
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   vi.spyOn(activityAPI, 'admin').mockResolvedValue({ items: [item, draft], template: copySettings(item), now })
@@ -73,6 +79,94 @@ it('filters, shows the real reward table and keeps both daily shortcuts', async 
   await wrapper.get('.rules-link').trigger('click')
   expect(wrapper.get('[role="dialog"]').text()).toContain('72 小时')
   expect(wrapper.get('[role="dialog"]').text()).toContain('专属线路')
+  wrapper.unmount()
+})
+
+it('removes an open public invitation on return if the campaign was hidden', async () => {
+  const landing = vi.spyOn(activityAPI, 'landing').mockResolvedValueOnce({ item, valid: true })
+    .mockRejectedValueOnce({ reason: 'ACTIVITY_MISSING' })
+  const wrapper = mount(Invitation, { global })
+  try {
+    await flushPromises()
+    expect(wrapper.text()).toContain(activities.join)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(landing).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain(activities.badInvite)
+    expect(wrapper.text()).not.toContain(item.title)
+    expect(wrapper.find('.accept').exists()).toBe(false)
+  } finally { wrapper.unmount() }
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(landing).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the upcoming campaign link read-only until the server opens invitations', async () => {
+  route.query = { campaign: String(item.id) }
+  const upcoming: Activity = { ...item, phase: 'upcoming', starts_at: '2027-01-03T00:00:02Z' }
+  const list = vi.spyOn(activityAPI, 'list').mockResolvedValueOnce({ items: [upcoming], now })
+    .mockResolvedValue({ items: [{ ...upcoming, phase: 'active' }], now: upcoming.starts_at })
+  const progress = vi.spyOn(activityAPI, 'progress')
+  const share = vi.spyOn(activityAPI, 'share')
+  vi.useFakeTimers()
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    expect(wrapper.get('.invitation').text()).toContain(activities.phase.upcoming)
+    expect(wrapper.get('.invitation').findAll('button')).toHaveLength(1)
+    expect(wrapper.get('[role=dialog]').text()).toContain(item.group_name)
+    expect(wrapper.find('.invite-link').exists()).toBe(false)
+    expect(progress).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2200)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('.invite-link').text()).toContain(activities.share)
+    expect(wrapper.get('[role=dialog]').text()).toContain(activities.share)
+    expect(share).not.toHaveBeenCalled()
+  } finally { wrapper.unmount(); vi.useRealTimers() }
+})
+
+it('removes the card and an open invitation but keeps the participant’s reward entry', async () => {
+  const reward = { id: item.id, title: item.title, group_name: item.group_name, phase: item.phase, ends_at: item.ends_at }
+  const progress: ActivityProgress = { state: 'review', newcomer: true, invited: 0, pending: 0, deadline: item.ends_at, can_unlock: false, grants: [] }
+  vi.spyOn(activityAPI, 'list').mockResolvedValueOnce({ items: [item], rewards: [reward], now })
+    .mockResolvedValue({ items: [], rewards: [reward], now })
+  vi.spyOn(activityAPI, 'progress').mockResolvedValue(progress)
+  const share = vi.spyOn(activityAPI, 'share').mockResolvedValue({ ...progress, code: '123456ABCDEF' })
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    await wrapper.get('.invite-link').trigger('click')
+    await flushPromises()
+    expect(share).toHaveBeenCalledOnce()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain(activities.closedInvitations))
+    expect(wrapper.find('.invitation').exists()).toBe(false)
+    expect(wrapper.get('[role=dialog]').text()).not.toContain(activities.share)
+    expect(wrapper.get('[role=dialog]').text()).not.toContain(activities.view)
+    expect(wrapper.get('[role=dialog]').text()).toContain(activities.pendingReview)
+    expect(wrapper.text()).not.toContain('继续分享')
+    expect(share).toHaveBeenCalledOnce()
+  } finally { wrapper.unmount() }
+  route.query = { tab: 'rewards' }
+  const mine = mount(Activities, { global })
+  await flushPromises()
+  expect(mine.text()).toContain(item.title)
+  expect(mine.find('.invitation').exists()).toBe(false)
+  await mine.findAll('button').find(b => b.text() === activities.previousReward)!.trigger('click')
+  await flushPromises()
+  expect(mine.get('[role=dialog]').text()).toContain(activities.closedInvitations)
+  mine.unmount()
+})
+
+it('does not expose private campaigns to visitors or reopen them from an old query', async () => {
+  route.query = { campaign: String(item.id) }
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({ items: [draft, { ...item, hidden: true }], now })
+  const progress = vi.spyOn(activityAPI, 'progress')
+  const wrapper = mount(Activities, { global })
+  await flushPromises()
+  expect(wrapper.text()).not.toContain(item.title)
+  expect(wrapper.text()).not.toContain(draft.title)
+  expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  expect(progress).not.toHaveBeenCalled()
   wrapper.unmount()
 })
 
@@ -248,7 +342,7 @@ it('locks published fields, submits the revision and keeps edits on a conflict',
 })
 
 it('requires confirmation before publishing and can pause a live activity', async () => {
-  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue({ ...draft, state: 'published', phase: 'active' })
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue({ ...draft, state: 'published', hidden: false, phase: 'active' })
   const wrapper = mount(Admin, { global })
   await flushPromises()
   await wrapper.findAll('button').find(b => b.text() === '编辑与发布')!.trigger('click')
@@ -260,6 +354,88 @@ it('requires confirmation before publishing and can pause a live activity', asyn
   await wrapper.findAll('button').find(b => b.text() === '暂停')!.trigger('click')
   await flushPromises()
   expect(change).toHaveBeenLastCalledWith(12, 3, 'pause', undefined)
+  wrapper.unmount()
+})
+
+it('previews a draft in private and publishes it hidden in a single write', async () => {
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue({ ...draft, state: 'published', phase: 'active' })
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  const row = wrapper.findAll('article')[1]
+  expect(row.text()).toContain(activities.onlyAdmin)
+  expect(row.text()).not.toContain(activities.show)
+  await row.findAll('button').find(b => b.text() === activities.preview)!.trigger('click')
+  expect(wrapper.get('[role=dialog] .invitation').text()).toContain(draft.title)
+  expect(wrapper.get('[role=dialog]').text()).toContain(draft.group_name)
+  expect(change).not.toHaveBeenCalled()
+  wrapper.unmount()
+  const editor = mount(Admin, { global })
+  await flushPromises()
+  await editor.findAll('button').find(b => b.text() === activities.editPublish)!.trigger('click')
+  await editor.findAll('button').find(b => b.text() === activities.publish)!.trigger('click')
+  const dialog = editor.get('[role=dialog]')
+  await dialog.findAll('input[type=radio]')[1].setValue()
+  expect(dialog.text()).toContain(activities.hiddenHint)
+  await dialog.get('.btn-primary').trigger('click')
+  await flushPromises()
+  expect(change).toHaveBeenCalledOnce()
+  expect(change).toHaveBeenCalledWith(draft.id, draft.revision, 'publish_hidden', copySettings(draft))
+  expect(editor.findAll('article')[0].text()).toContain(activities.hidden)
+  editor.unmount()
+})
+
+it('confirms visibility independently of the schedule and pause state', async () => {
+  const change = vi.spyOn(activityAPI, 'change')
+    .mockResolvedValueOnce({ ...item, hidden: true, revision: 4 })
+    .mockResolvedValueOnce({ ...item, hidden: false, revision: 5 })
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  for (const [label, action, revision] of [[activities.hide, 'hide', 3], [activities.show, 'show', 4]] as const) {
+    await wrapper.findAll('button').find(b => b.text() === label)!.trigger('click')
+    expect(wrapper.get('[role=dialog]').text()).toContain(item.title)
+    await wrapper.get('[role=dialog] .btn-primary').trigger('click')
+    await flushPromises()
+    expect(change).toHaveBeenLastCalledWith(item.id, revision, action, undefined)
+    expect(wrapper.findAll('article')[0].text()).toContain(activities.phase.active)
+  }
+  expect(change).toHaveBeenCalledTimes(2)
+  wrapper.unmount()
+})
+
+it('previews the new deadline, rejects backdating and requires confirmation to end early', async () => {
+  const end = '2027-01-04T04:30:00.000Z'
+  const change = vi.spyOn(activityAPI, 'change')
+    .mockResolvedValueOnce({ ...item, ends_at: end, revision: 4 })
+    .mockResolvedValueOnce({ ...item, ends_at: now, phase: 'ended', revision: 5 })
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  const begin = () => wrapper.findAll('button').find(b => b.text() === activities.endEarly)!.trigger('click')
+  await begin()
+  const dialog = wrapper.get('[role=dialog]')
+  const date = dialog.get('input[type=datetime-local]')
+  const confirm = dialog.get('.btn-danger')
+  for (const dateTime of ['2027-01-02T08:00', '2027-01-08T00:00', '2027-01-08T10:00']) {
+    await date.setValue(dateTime)
+    expect(confirm.attributes('disabled')).toBeDefined()
+    expect(dialog.get('[role=alert]').text()).toContain(activities.invalidEnd)
+  }
+  await date.setValue('2027-01-04T12:30')
+  expect(dialog.text()).toContain('2027-01-06 12:30')
+  expect(change).not.toHaveBeenCalled()
+  await confirm.trigger('click')
+  await flushPromises()
+  expect(change).toHaveBeenCalledWith(item.id, 3, 'shorten', { ...copySettings(item), ends_at: end })
+  await begin()
+  await wrapper.get('[role=dialog] .btn-secondary').trigger('click')
+  expect(change).toHaveBeenCalledOnce()
+  await begin()
+  await wrapper.findAll('[role=dialog] input[type=radio]')[1].setValue()
+  expect(wrapper.get('.btn-danger').text()).toBe(activities.confirmNow)
+  await wrapper.get('.btn-danger').trigger('click')
+  await flushPromises()
+  expect(change).toHaveBeenLastCalledWith(item.id, 4, 'end_now', undefined)
+  expect(wrapper.findAll('article')[0].text()).toContain(activities.phase.ended)
+  expect(wrapper.findAll('article')[0].text()).not.toContain(activities.endEarly)
   wrapper.unmount()
 })
 

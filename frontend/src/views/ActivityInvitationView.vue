@@ -8,7 +8,7 @@
         </RouterLink>
         <span class="tracking-wider">{{ t('activities.invitation') }}</span>
       </header>
-      <p v-if="failed" role="alert" class="card p-6">{{ t('activities.loadError') }} <button class="underline" @click="load">{{ t('activities.retry') }}</button></p>
+      <p v-if="failed" role="alert" class="card p-6">{{ t('activities.loadError') }} <button class="underline" @click="load()">{{ t('activities.retry') }}</button></p>
       <p v-else-if="loading" class="py-24 text-center" role="status">{{ t('activities.loading') }}</p>
       <p v-else-if="!item || !valid" class="card p-6">{{ t('activities.badInvite') }}</p>
       <template v-else>
@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore } from '@/stores'
@@ -50,28 +50,48 @@ const ready = ref(false)
 const failed = ref(false)
 const loading = ref(false)
 let version = 0
+let timer: ReturnType<typeof setTimeout>
 
-async function load() {
+async function load(refresh = false) {
+  clearTimeout(timer)
   const request = ++version
   const details = invite.value
-  item.value = undefined
-  failed.value = valid.value = loading.value = false
+  if (!refresh) {
+    item.value = undefined
+    failed.value = valid.value = loading.value = false
+  }
   if (!details) return
-  loading.value = true
+  loading.value = !refresh
   try {
     const [data, settings] = await Promise.all([
       activityAPI.landing(details.activity_id, details.activity_code), app.fetchPublicSettings()
     ])
     if (request !== version) return
-    item.value = data.item
-    valid.value = data.valid
+    valid.value = data.valid && !data.item.hidden && data.item.state !== 'draft'
+    item.value = valid.value ? data.item : undefined
+    failed.value = false
     ready.value = !!(settings?.registration_enabled && settings?.email_verify_enabled)
+    if (valid.value) {
+      const transition = Date.parse(data.item.phase === 'upcoming' ? data.item.starts_at : data.item.ends_at) - Date.now()
+      timer = setTimeout(onVisible, transition > 0 ? Math.min(60_000, transition + 150) : 60_000)
+    }
   } catch (error) {
     if (request !== version) return
+    item.value = undefined
+    valid.value = false
     failed.value = (error as { reason?: string }).reason !== 'ACTIVITY_MISSING'
   } finally { if (request === version) loading.value = false }
 }
-watch(invite, load, { immediate: true })
+function onVisible() {
+  if (!document.hidden && !loading.value) void load(!!item.value)
+}
+watch(invite, () => load(), { immediate: true })
+onMounted(() => document.addEventListener('visibilitychange', onVisible))
+onBeforeUnmount(() => {
+  version++
+  clearTimeout(timer)
+  document.removeEventListener('visibilitychange', onVisible)
+})
 </script>
 
 <style scoped>

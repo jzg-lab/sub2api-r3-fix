@@ -27,6 +27,7 @@ func TestActivityCampaignPublication(t *testing.T) {
 	draft, err := svc.Change(ctx, actor.ID, 0, service.ActivityChange{Action: "save", Config: cfg})
 	require.NoError(t, err)
 	require.Equal(t, "draft", draft.Phase)
+	require.True(t, draft.Hidden)
 	t.Cleanup(func() {
 		for _, q := range []string{"DELETE FROM activity_revisions WHERE campaign_id=$1", "DELETE FROM activity_campaigns WHERE id=$1"} {
 			_, err := db.Exec(q, draft.ID)
@@ -37,13 +38,13 @@ func TestActivityCampaignPublication(t *testing.T) {
 		_, err = db.Exec("DELETE FROM users WHERE id=$1", actor.ID)
 		require.NoError(t, err)
 	})
-	list, err := svc.List(ctx, false)
+	list, err := svc.List(ctx, actor.ID, false)
 	require.NoError(t, err)
 	require.Nil(t, list.Template)
 	for _, v := range list.Items {
 		require.NotEqual(t, draft.ID, v.ID)
 	}
-	admin, err := svc.List(ctx, true)
+	admin, err := svc.List(ctx, actor.ID, true)
 	require.NoError(t, err)
 	require.NotNil(t, admin.Template)
 	require.NotEmpty(t, admin.Items)
@@ -66,7 +67,7 @@ func TestActivityCampaignPublication(t *testing.T) {
 	}
 	wg.Wait()
 	require.ElementsMatch(t, []error{nil, service.ErrActivityStale}, errs[:])
-	list, err = svc.List(ctx, false)
+	list, err = svc.List(ctx, actor.ID, false)
 	require.NoError(t, err)
 	var current service.Activity
 	for _, v := range list.Items {
@@ -75,6 +76,7 @@ func TestActivityCampaignPublication(t *testing.T) {
 		}
 	}
 	require.Equal(t, "active", current.Phase)
+	require.False(t, current.Hidden)
 	require.Equal(t, g.Name, current.GroupName)
 	require.Equal(t, cfg.Rules, current.Rules)
 	cfg.EndsAt = cfg.EndsAt.Add(time.Hour)
@@ -85,4 +87,55 @@ func TestActivityCampaignPublication(t *testing.T) {
 	var count int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM activity_revisions WHERE campaign_id=$1 AND changed_by=$2", draft.ID, actor.ID).Scan(&count))
 	require.Equal(t, 3, count)
+}
+
+func TestActivityHiddenPublicationAndPreview(t *testing.T) {
+	f := newActivityFixture(t, false, 0)
+	ctx := t.Context()
+	c := service.ActivityTemplate()
+	c.GroupID = f.group
+	c.StartsAt, c.EndsAt = time.Now().Add(time.Hour), time.Now().Add(72*time.Hour)
+	a, err := f.Change(ctx, f.actor, 0, service.ActivityChange{Action: "save", Config: c})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := integrationDB.Exec("DELETE FROM activity_revisions WHERE campaign_id=$1", a.ID)
+		require.NoError(t, err)
+		_, err = integrationDB.Exec("DELETE FROM activity_campaigns WHERE id=$1", a.ID)
+		require.NoError(t, err)
+	})
+	run := func(action string) {
+		t.Helper()
+		next, err := f.Change(ctx, f.actor, a.ID, service.ActivityChange{Action: action, Revision: a.Revision, Config: c})
+		require.NoError(t, err)
+		a = next
+	}
+	run("publish_hidden")
+	require.True(t, a.Hidden)
+	require.Equal(t, "upcoming", a.Phase)
+	_, err = f.Public(ctx, a.ID)
+	require.ErrorIs(t, err, service.ErrActivityMissing)
+	require.ErrorIs(t, f.Join(ctx, a.ID, f.inviter, activityBrowser(1)), service.ErrActivityMissing)
+	run("show")
+	pub, err := f.Public(ctx, a.ID)
+	require.NoError(t, err)
+	require.Equal(t, "upcoming", pub.Phase)
+	require.False(t, pub.Hidden)
+	require.ErrorIs(t, f.Join(ctx, a.ID, f.inviter, activityBrowser(1)), service.ErrActivityUnavailable)
+	run("hide")
+	_, err = f.Change(ctx, f.actor, a.ID, service.ActivityChange{Action: "show", Revision: a.Revision - 1})
+	require.ErrorIs(t, err, service.ErrActivityStale)
+	c.Budget++
+	run("save")
+	require.True(t, a.Hidden)
+	var hidden []bool
+	rows, err := integrationDB.Query(`SELECT (snapshot->>'hidden')::boolean FROM activity_revisions WHERE campaign_id=$1 ORDER BY revision`, a.ID)
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var value bool
+		require.NoError(t, rows.Scan(&value))
+		hidden = append(hidden, value)
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, []bool{true, true, false, true, true}, hidden)
 }

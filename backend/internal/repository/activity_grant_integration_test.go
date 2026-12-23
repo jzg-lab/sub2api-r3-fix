@@ -288,6 +288,41 @@ func (f *activityFixture) endedAgo(hours int) {
 	require.NoError(f.t, err)
 }
 
+func TestActivityEarlyEndKeepsGraceReviewsAndExpiry(t *testing.T) {
+	f := newActivityFixture(t, false, 0)
+	ctx := t.Context()
+	paid, review, unclaimed := f.register(activityBrowser(2)), f.register(activityBrowser(3)), f.register(activityBrowser(4))
+	require.NoError(t, f.Unlock(ctx, f.id, paid, activityBrowser(2), true))
+	require.NoError(t, f.Unlock(ctx, f.id, review, activityBrowser(3), false))
+	lot := f.progress(paid).Grants[0]
+	f.budget(10_000_000, 35_000_000)
+	early := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	scheduled, err := f.Change(ctx, f.actor, f.id, service.ActivityChange{Revision: 2, Action: "shorten", Config: service.ActivityConfig{EndsAt: early}})
+	require.NoError(t, err)
+	require.True(t, f.progress(f.inviter).Deadline.Equal(early.Add(48*time.Hour)))
+	require.Equal(t, "active", scheduled.Phase)
+	hidden, err := f.Change(ctx, f.actor, f.id, service.ActivityChange{Revision: scheduled.Revision, Action: "hide"})
+	require.NoError(t, err)
+	paused, err := f.Change(ctx, f.actor, f.id, service.ActivityChange{Revision: hidden.Revision, Action: "pause"})
+	require.NoError(t, err)
+	ended, err := f.Change(ctx, f.actor, f.id, service.ActivityChange{Revision: paused.Revision, Action: "end_now"})
+	require.NoError(t, err)
+	require.Equal(t, "ended", ended.Phase)
+	require.True(t, ended.Hidden)
+	require.WithinDuration(t, time.Now(), ended.EndsAt, 2*time.Second)
+	require.Equal(t, lot, f.progress(paid).Grants[0])
+	require.False(t, f.progress(unclaimed).CanUnlock)
+	require.ErrorIs(t, f.Unlock(ctx, f.id, unclaimed, activityBrowser(4), true), service.ErrActivityUnavailable)
+	p := f.progress(f.inviter)
+	require.True(t, p.CanUnlock)
+	require.True(t, p.Deadline.Equal(ended.EndsAt.Add(48*time.Hour)))
+	require.NoError(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), false))
+	require.NoError(t, f.decide(review, "approve"))
+	require.NoError(t, f.decide(f.inviter, "approve"))
+	f.budget(45_000_000, 0)
+	require.Equal(t, lot, f.progress(paid).Grants[0])
+}
+
 func TestActivityInviterGrace(t *testing.T) {
 	for _, hours := range []int{47, 48} {
 		t.Run(fmt.Sprint(hours), func(t *testing.T) {

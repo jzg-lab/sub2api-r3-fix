@@ -56,6 +56,7 @@ type Activity struct {
 	Revision  int64  `json:"revision"`
 	State     string `json:"state"`
 	Phase     string `json:"phase"`
+	Hidden    bool   `json:"hidden"`
 	GroupName string `json:"group_name"`
 	Issued    int64  `json:"issued"`
 	Reserved  int64  `json:"reserved"`
@@ -126,7 +127,7 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 	if a.Revision != change.Revision {
 		return ErrActivityStale
 	}
-	if a.phaseAt(now) == "ended" {
+	if a.phaseAt(now) == "ended" && change.Action != "hide" && change.Action != "show" {
 		return ErrActivityLocked
 	}
 	c := change.Config
@@ -136,14 +137,14 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 	c.StartsAt = c.StartsAt.UTC().Truncate(time.Microsecond)
 	c.EndsAt = c.EndsAt.UTC().Truncate(time.Microsecond)
 	switch change.Action {
-	case "save", "publish":
+	case "save", "publish", "publish_hidden":
 		if a.State != "draft" && (change.Action != "save" || !c.sameCore(a.ActivityConfig) || c.EndsAt.Before(a.EndsAt) || c.Budget < a.Budget) {
 			return ErrActivityLocked
 		}
 		if err := c.validate(); err != nil {
 			return err
 		}
-		if change.Action == "publish" {
+		if change.Action != "save" {
 			if c.GroupID == 0 {
 				return ErrActivityGroup
 			}
@@ -151,8 +152,33 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 				return ErrActivityInvalid
 			}
 			a.State = "published"
+			a.Hidden = change.Action == "publish_hidden"
+		} else if a.State == "draft" {
+			a.Hidden = true
 		}
 		a.ActivityConfig = c
+	case "hide", "show":
+		hidden := change.Action == "hide"
+		if a.State == "draft" || a.Hidden == hidden {
+			return ErrActivityLocked
+		}
+		a.Hidden = hidden
+	case "shorten", "end_now":
+		if a.State == "draft" {
+			return ErrActivityLocked
+		}
+		// Never backdate a closure. The 48-hour grace period only starts when
+		// the campaign actually closes, even if an admin's clock is slow.
+		end := c.EndsAt
+		if change.Action == "end_now" {
+			end = now.UTC().Truncate(time.Microsecond)
+		} else if !end.After(now) {
+			return ErrActivityInvalid
+		}
+		if !end.After(a.StartsAt) || !end.Before(a.EndsAt) {
+			return ErrActivityInvalid
+		}
+		a.EndsAt = end
 	case "pause":
 		if a.State != "published" {
 			return ErrActivityLocked
@@ -171,13 +197,15 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 	return nil
 }
 
-const activitySelect = `SELECT c.id,c.revision,c.state,COALESCE(c.group_id,0),COALESCE(g.name,''),c.starts_at,c.ends_at,c.budget,c.issued,c.reserved,c.settings
- FROM activity_campaigns c LEFT JOIN groups g ON g.id=c.group_id`
+const activityColumns = `SELECT c.id,c.revision,c.state,c.hidden,COALESCE(c.group_id,0),COALESCE(g.name,''),c.starts_at,c.ends_at,c.budget,c.issued,c.reserved,c.settings`
+const activityFrom = ` FROM activity_campaigns c LEFT JOIN groups g ON g.id=c.group_id`
+const activitySelect = activityColumns + activityFrom
 
-func readActivity(row interface{ Scan(...any) error }, now time.Time) (Activity, error) {
+func readActivity(row interface{ Scan(...any) error }, now time.Time, extra ...any) (Activity, error) {
 	var a Activity
 	var data []byte
-	err := row.Scan(&a.ID, &a.Revision, &a.State, &a.GroupID, &a.GroupName, &a.StartsAt, &a.EndsAt, &a.Budget, &a.Issued, &a.Reserved, &data)
+	fields := []any{&a.ID, &a.Revision, &a.State, &a.Hidden, &a.GroupID, &a.GroupName, &a.StartsAt, &a.EndsAt, &a.Budget, &a.Issued, &a.Reserved, &data}
+	err := row.Scan(append(fields, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrActivityMissing
 	}
@@ -191,32 +219,54 @@ func readActivity(row interface{ Scan(...any) error }, now time.Time) (Activity,
 	return a, nil
 }
 
-type ActivityList struct {
-	Items    []Activity      `json:"items"`
-	Now      time.Time       `json:"now"`
-	Template *ActivityConfig `json:"template,omitempty"`
+// A hidden campaign is never a public card. Its own participants only need
+// enough information to identify and use their existing rewards.
+type ActivityRewardEntry struct {
+	ID        int64     `json:"id"`
+	Title     string    `json:"title"`
+	GroupName string    `json:"group_name"`
+	Phase     string    `json:"phase"`
+	EndsAt    time.Time `json:"ends_at"`
 }
 
-func (s *ActivityService) List(ctx context.Context, admin bool) (ActivityList, error) {
+type ActivityList struct {
+	Items    []Activity            `json:"items"`
+	Rewards  []ActivityRewardEntry `json:"rewards,omitempty"`
+	Now      time.Time             `json:"now"`
+	Template *ActivityConfig       `json:"template,omitempty"`
+}
+
+func (s *ActivityService) List(ctx context.Context, uid int64, admin bool) (ActivityList, error) {
 	out := ActivityList{Now: time.Now().UTC(), Items: []Activity{}}
-	if !s.Enabled() {
+	if !s.Enabled() || uid <= 0 {
 		return out, ErrActivityForbidden
 	}
 	if admin {
 		template := ActivityTemplate()
 		out.Template = &template
 	}
-	rows, err := s.db.QueryContext(ctx, activitySelect+` WHERE ($1 OR c.state<>'draft') ORDER BY c.starts_at DESC,c.id DESC`, admin)
+	rows, err := s.db.QueryContext(ctx, activityColumns+`,m.user_id IS NOT NULL`+activityFrom+`
+    LEFT JOIN activity_members m ON m.campaign_id=c.id AND m.user_id=$2
+    WHERE $1 OR (c.state<>'draft' AND (NOT c.hidden OR m.user_id IS NOT NULL))
+    ORDER BY c.starts_at DESC,c.id DESC`, admin, uid)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		a, err := readActivity(rows, out.Now)
+		var joined bool
+		a, err := readActivity(rows, out.Now, &joined)
 		if err != nil {
 			return out, err
 		}
-		out.Items = append(out.Items, a)
+		if !admin && joined {
+			out.Rewards = append(out.Rewards, ActivityRewardEntry{
+				ID: a.ID, Title: a.Title, GroupName: a.GroupName, Phase: a.Phase, EndsAt: a.EndsAt,
+			})
+		}
+		if admin || !a.Hidden {
+			out.Items = append(out.Items, a)
+		}
 	}
 	return out, rows.Err()
 }
@@ -244,7 +294,8 @@ func (s *ActivityService) Change(ctx context.Context, actor, id int64, change Ac
 	if err = a.apply(change, time.Now()); err != nil {
 		return a, err
 	}
-	if a.GroupID != 0 && change.Action != "pause" {
+	checkGroup := slices.Contains([]string{"save", "publish", "publish_hidden", "resume", "show"}, change.Action)
+	if a.GroupID != 0 && checkGroup && a.Phase != "ended" {
 		err = tx.QueryRowContext(ctx, `SELECT name FROM groups WHERE id=$1 AND deleted_at IS NULL
    AND status='active' AND platform NOT IN ('composite','subscription') AND subscription_type='standard' FOR SHARE`, a.GroupID).Scan(&a.GroupName)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -260,13 +311,13 @@ func (s *ActivityService) Change(ctx context.Context, actor, id int64, change Ac
 	if err != nil {
 		return a, err
 	}
-	args := []any{a.Revision, a.State, a.GroupID, a.StartsAt, a.EndsAt, a.Budget, string(data)}
+	args := []any{a.Revision, a.State, a.GroupID, a.StartsAt, a.EndsAt, a.Budget, string(data), a.Hidden}
 	if id == 0 {
-		err = tx.QueryRowContext(ctx, `INSERT INTO activity_campaigns(revision,state,group_id,starts_at,ends_at,budget,settings)
-    VALUES($1,$2,NULLIF($3::bigint,0),$4,$5,$6,$7) RETURNING id`, args...).Scan(&a.ID)
+		err = tx.QueryRowContext(ctx, `INSERT INTO activity_campaigns(revision,state,group_id,starts_at,ends_at,budget,settings,hidden)
+    VALUES($1,$2,NULLIF($3::bigint,0),$4,$5,$6,$7,$8) RETURNING id`, args...).Scan(&a.ID)
 	} else {
 		_, err = tx.ExecContext(ctx, `UPDATE activity_campaigns SET revision=$1,state=$2,group_id=NULLIF($3::bigint,0),
-    starts_at=$4,ends_at=$5,budget=$6,settings=$7,updated_at=now() WHERE id=$8`, append(args, id)...)
+    starts_at=$4,ends_at=$5,budget=$6,settings=$7,hidden=$8,updated_at=now() WHERE id=$9`, append(args, id)...)
 	}
 	if err != nil {
 		return a, err

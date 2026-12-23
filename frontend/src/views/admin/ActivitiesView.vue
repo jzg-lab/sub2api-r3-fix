@@ -31,19 +31,30 @@
             <button class="btn btn-primary" @click="open()">{{ t('activities.useTemplate') }}</button>
           </template>
         </div>
-        <article v-for="item of items" :key="item.id" class="card flex flex-wrap items-center justify-between gap-5 p-5">
-          <div class="flex min-w-0 flex-1 items-start gap-4">
+        <article v-for="item of scheduledItems" :key="item.id" class="card grid items-center gap-4 p-5 xl:grid-cols-[minmax(0,1fr)_auto]">
+          <div class="flex min-w-0 items-start gap-4">
             <div class="mini hidden shrink-0 rounded-lg sm:block" :data-theme="item.theme" />
             <div class="min-w-0 space-y-1.5">
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="break-words text-lg font-semibold">{{ item.title }}</h2>
                 <span class="badge" :class="item.phase === 'active' ? 'badge-success' : 'badge-gray'">{{ t('activities.phase.' + item.phase) }}</span>
+                <span class="inline-flex items-center gap-1 text-xs font-medium" :class="item.hidden ? 'text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-dark-300'">
+                  <Icon :name="item.hidden ? 'eyeOff' : 'eye'" size="xs" />
+                  {{ t('activities.' + (item.state === 'draft' ? 'onlyAdmin' : item.hidden ? 'hidden' : 'visible')) }}
+                </span>
               </div>
-              <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.window', { start: displayTime(item.starts_at), end: displayTime(item.ends_at) }) }}</p>
-              <p class="break-words text-sm">{{ item.group_name || t('activities.noGroup') }} · {{ t('activities.issued', { amount: tokens(item.issued, locale), budget: tokens(item.budget, locale) }) }}</p>
+              <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.window', { start: displayTime(item.starts_at), end: displayTime(item.ends_at) }) }}
+                <button v-if="item.state !== 'draft' && item.phase !== 'ended'" class="ml-1 text-red-600 hover:underline dark:text-red-300" :disabled="busy" @click="prepareEarlyEnd(item)">{{ t('activities.endEarly') }}</button>
+              </p>
+              <p class="break-words text-sm">{{ item.group_name || t('activities.noGroup') }} · {{ t('activities.issued', { amount: tokens(item.issued, locale), budget: tokens(item.budget, locale) }) }}
+                <button class="ml-2 text-primary-700 hover:underline dark:text-primary-300" :disabled="busy" @click="previewItem = item">{{ t('activities.preview') }}</button>
+              </p>
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button v-if="item.state !== 'draft'" class="btn btn-secondary btn-sm" :disabled="busy" @click="visibilityItem = item">
+              <Icon :name="item.hidden ? 'eye' : 'eyeOff'" size="sm" />{{ t('activities.' + (item.hidden ? 'show' : 'hide')) }}
+            </button>
             <button v-if="item.state !== 'draft'" class="btn btn-secondary btn-sm" :disabled="busy" @click="reportItem = item">{{ t('activities.report') }}</button>
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="open(item, true)"><Icon name="copy" size="sm" />{{ t('activities.copy') }}</button>
             <template v-if="item.phase !== 'ended'">
@@ -52,6 +63,20 @@
             </template>
           </div>
         </article>
+        <EarlyEndDialog v-if="ending" :item="ending" :now="now" @close="ending = undefined" @confirm="endEarly" />
+        <BaseDialog :show="!!previewItem" :title="t('activities.previewTitle')" width="wide" @close="previewItem = undefined">
+          <div v-if="memberPreview" class="space-y-5">
+            <ActivityCard :item="memberPreview" />
+            <RewardRules :item="memberPreview" />
+          </div>
+        </BaseDialog>
+        <BaseDialog :show="!!visibilityItem" :title="t('activities.' + (visibilityItem?.hidden ? 'show' : 'hide'))" width="narrow" @close="visibilityItem = undefined">
+          <p v-if="visibilityItem" class="text-sm leading-6">{{ t('activities.' + (visibilityItem.hidden ? 'showConfirm' : 'hideConfirm'), { title: visibilityItem.title }) }}</p>
+          <template #footer>
+            <button type="button" class="btn btn-secondary" @click="visibilityItem = undefined">{{ t('activities.back') }}</button>
+            <button v-if="visibilityItem" type="button" class="btn btn-primary" :disabled="busy" @click="changeVisibility(visibilityItem)">{{ t('activities.' + (visibilityItem.hidden ? 'show' : 'hide')) }}</button>
+          </template>
+        </BaseDialog>
       </template>
       <form v-else class="grid items-start gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" @submit.prevent="save('save')">
         <fieldset :disabled="busy" class="min-w-0 space-y-4">
@@ -107,6 +132,7 @@
         </fieldset>
         <aside v-if="preview" class="min-w-0 space-y-4 xl:sticky xl:top-24">
           <h2>{{ t('activities.preview') }}</h2>
+          <p v-if="!locked" class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.privatePreview') }}</p>
           <ActivityCard :item="preview" />
           <button type="button" class="btn btn-secondary w-full" @click="showRules = true">{{ t('activities.view') }}</button>
         </aside>
@@ -121,10 +147,20 @@
         </BaseDialog>
         <BaseDialog :show="publishing" :title="t('activities.confirm')" width="narrow" @close="publishing = false">
           <p class="text-sm leading-6">{{ t('activities.confirmText', { title: draft.title, date: displayTime(draft.starts_at), budget: tokens(draft.budget, locale) }) }}</p>
+          <fieldset class="my-4 space-y-2 text-sm">
+            <legend class="font-semibold">{{ t('activities.visibility') }}</legend>
+            <div class="flex flex-wrap gap-4">
+              <label v-for="hidden in [false, true]" :key="String(hidden)" class="cursor-pointer">
+                <input v-model="publishHidden" type="radio" name="visibility" :value="hidden" />
+                {{ t('activities.' + (hidden ? 'publishHidden' : 'publishVisible')) }}
+              </label>
+            </div>
+            <p class="rounded-lg bg-gray-50 p-3 leading-6 dark:bg-dark-800">{{ t('activities.' + (publishHidden ? 'hiddenHint' : 'visibleHint')) }}</p>
+          </fieldset>
           <p class="mt-2 text-sm leading-6">{{ t('activities.locked') }}</p>
           <template #footer>
             <button type="button" class="btn btn-secondary" @click="publishing = false">{{ t('activities.back') }}</button>
-            <button type="button" class="btn btn-primary" :disabled="busy" @click="save('publish')">{{ t('activities.publish') }}</button>
+            <button type="button" class="btn btn-primary" :disabled="busy" @click="save(publishHidden ? 'publish_hidden' : 'publish')">{{ t('activities.publish') }}</button>
           </template>
         </BaseDialog>
       </form>
@@ -134,7 +170,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -143,6 +179,7 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
 import ActivityCard from '@/features/activities/ActivityCard.vue'
 import ActivityReport from '@/features/activities/ActivityReport.vue'
+import EarlyEndDialog from '@/features/activities/EarlyEndDialog.vue'
 import RewardRules from '@/features/activities/RewardRules.vue'
 import { activityAPI, type Action, type ActivityConfig, type Activity } from '@/api/activities'
 import { getAll } from '@/api/admin/groups'
@@ -157,6 +194,29 @@ const template = ref<ActivityConfig>()
 const draft = ref<ActivityConfig>()
 const source = ref<Activity>()
 const reportItem = ref<Activity>()
+const previewItem = ref<Activity>()
+const visibilityItem = ref<Activity>()
+const ending = ref<Activity>()
+const publishHidden = ref(false)
+const now = ref(Date.now())
+let clockOffset = 0
+let timer: ReturnType<typeof setTimeout>
+const scheduledItems = computed(() => items.value.map(item => ({ ...item, phase: currentPhase(item, now.value) })))
+const memberPreview = computed(() => {
+  if (!previewItem.value) return
+  const item = { ...previewItem.value, hidden: false }
+  if (item.state === 'draft') item.state = 'published'
+  item.phase = currentPhase(item, now.value)
+  return item
+})
+function syncClock() {
+  clearTimeout(timer)
+  now.value = Date.now() + clockOffset
+  const times = items.value.flatMap(item => [Date.parse(item.starts_at), Date.parse(item.ends_at)])
+  const next = Math.min(...times.filter(time => time > now.value))
+  if (Number.isFinite(next)) timer = setTimeout(syncClock, Math.min(next - now.value + 50, 86_400_000))
+}
+onBeforeUnmount(() => clearTimeout(timer))
 const themes = ['midnight', 'ruby', 'jade']
 const busy = ref(false)
 const showRules = ref(false)
@@ -168,11 +228,11 @@ const locked = computed(() => !!source.value && source.value.state !== 'draft')
 const preview = computed<Activity | undefined>(() => {
   if (!draft.value) return
   const result: Activity = {
-    ...draft.value, reserved: source.value?.reserved ?? 0, state: source.value?.state === 'paused' ? 'paused' : 'published',
+    ...draft.value, hidden: false, reserved: source.value?.reserved ?? 0, state: source.value?.state === 'paused' ? 'paused' : 'published',
     group_name: groups.value.find(group => group.id === draft.value?.group_id)?.name ?? '',
     revision: source.value?.revision ?? 0, id: source.value?.id ?? 0, issued: source.value?.issued ?? 0, phase: 'active'
   }
-  result.phase = currentPhase(result, Date.now())
+  result.phase = currentPhase(result, now.value)
   return result
 })
 
@@ -183,6 +243,8 @@ async function load() {
   try {
     const [data, all] = await Promise.all([activityAPI.admin(), getAll()])
     items.value = data.items
+    clockOffset = Date.parse(data.now) - Date.now()
+    syncClock()
     template.value = data.template
     groups.value = all.filter(g => g.platform !== 'composite' && String(g.platform) !== 'subscription' && g.subscription_type === 'standard')
   } catch {
@@ -193,6 +255,7 @@ function open(item?: Activity, copy = false) {
   const base = item ?? template.value
   if (!base) return
   source.value = copy ? undefined : item
+  publishHidden.value = false
   draft.value = copySettings(base)
   if (!source.value) {
     const start = Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000
@@ -221,7 +284,22 @@ function confirmPublish(event: MouseEvent) {
 function toggle(item: Activity) {
   void change(item, item.state === 'paused' ? 'resume' : 'pause')
 }
-function save(action: 'publish' | 'save') {
+function changeVisibility(item: Activity) {
+  visibilityItem.value = undefined
+  void change(item, item.hidden ? 'show' : 'hide')
+}
+function prepareEarlyEnd(item: Activity) {
+  syncClock()
+  ending.value = item
+}
+function endEarly(end: string | null) {
+  const item = ending.value
+  if (!item) return
+  ending.value = undefined
+  if (end === null) void change(item, 'end_now')
+  else void change(item, 'shorten', { ...copySettings(item), ends_at: end })
+}
+function save(action: 'publish' | 'publish_hidden' | 'save') {
   publishing.value = false
   if (draft.value) void change(source.value, action, copySettings(draft.value))
 }
@@ -232,8 +310,12 @@ async function change(item: Activity | undefined, action: Action, cfg?: Activity
   try {
     const result = await stepUp.run(() => activityAPI.change(item?.id ?? 0, item?.revision ?? 0, action, cfg))
     items.value = [result, ...items.value.filter(i => i.id !== result.id)]
+    syncClock()
     close()
-    notice.value = t('activities.' + (result.state === 'draft' ? 'draftSaved' : 'saved'))
+    const message = action === 'hide' || action === 'publish_hidden' ? 'hiddenNotice'
+      : action === 'show' || action === 'publish' ? 'visibleNotice'
+      : result.state === 'draft' ? 'draftSaved' : 'saved'
+    notice.value = t('activities.' + message)
     window.scrollTo({ top: 0 })
   } catch (e) {
     if (isStepUpCancelled(e)) return

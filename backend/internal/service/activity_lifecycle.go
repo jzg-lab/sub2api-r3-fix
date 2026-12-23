@@ -33,6 +33,7 @@ func (s *ActivityService) ValidInvite(ctx context.Context, id int64, code string
 	}
 	var valid bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM activity_members m
+ JOIN activity_campaigns c ON c.id=m.campaign_id AND c.state<>'draft' AND NOT c.hidden
  JOIN users u ON u.id=m.user_id AND u.status='active' AND u.deleted_at IS NULL
  WHERE m.campaign_id=$1 AND m.invite_code=$2)`, id, code).Scan(&valid)
 	return valid, err

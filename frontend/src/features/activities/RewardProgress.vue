@@ -7,13 +7,14 @@
       </div>
       <span class="badge" :class="progress.state === 'approved' ? 'badge-success' : 'badge-gray'">{{ t('activities.member.' + progress.state) }}</span>
     </div>
-    <div>
+    <div v-if="'rules' in item">
       <div class="flex gap-1">
         <span v-for="(_, i) of item.rules.inviter" :key="i" class="h-1.5 flex-1 rounded-full"
           :class="i < progress.invited ? 'bg-emerald-500' : 'bg-gray-200 dark:bg-dark-600'" />
       </div>
-      <p v-if="item.phase === 'active'" class="mt-2 text-xs text-gray-500 dark:text-dark-300">{{ next ? t('activities.nextTier', { amount: tokens(next.tokens, locale), hours: next.hours }) : t('activities.capped') }}</p>
+      <p v-if="canShare" class="mt-2 text-xs text-gray-500 dark:text-dark-300">{{ next ? t('activities.nextTier', { amount: tokens(next.tokens, locale), hours: next.hours }) : t('activities.capped') }}</p>
     </div>
+    <p v-else class="text-gray-500 dark:text-dark-300">{{ t('activities.closedInvitations') }}</p>
     <p v-if="progress.state === 'none'" class="rounded-xl bg-amber-50 p-4 leading-relaxed text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">{{ t('activities.noEntry') }}</p>
     <div class="grid grid-cols-3 gap-3 rounded-xl bg-slate-50 p-4 dark:bg-dark-800">
       <div v-for="(value, key) of totals" :key="key">
@@ -36,7 +37,7 @@
       <p v-if="keyError" role="alert" class="text-red-600 dark:text-red-300">{{ keyError }}</p>
     </div>
     <div v-if="progress.can_unlock" class="space-y-3">
-      <p class="leading-relaxed">{{ t('activities.pendingHint') }}</p>
+      <p class="leading-relaxed">{{ t(canShare ? 'activities.pendingHint' : 'activities.pendingReward') }}</p>
       <p v-if="progress.newcomer" class="font-medium text-amber-800 dark:text-amber-300">
         {{ item.phase === 'ended' ? t('activities.newcomerClosed') : t('activities.newcomerUntil', { time: displayTime(item.ends_at) }) }}
       </p>
@@ -55,7 +56,7 @@
       <p class="text-xs leading-relaxed text-gray-500 dark:text-dark-300">{{ t('activities.claimUntil', { time: displayTime(progress.deadline) }) }}</p>
       <p v-if="problem" role="alert" class="text-red-600 dark:text-red-300">{{ problem }}</p>
     </div>
-    <p v-else-if="progress.state === 'review'" class="rounded-xl bg-amber-50 p-4 leading-relaxed text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">{{ t('activities.reviewHint') }}</p>
+    <p v-else-if="progress.state === 'review'" class="rounded-xl bg-amber-50 p-4 leading-relaxed text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">{{ t(canShare ? 'activities.reviewHint' : 'activities.pendingReview') }}</p>
     <div v-if="progress.grants.length">
       <p class="mb-1 text-xs text-gray-500 dark:text-dark-300">{{ t('activities.timeZone') }}</p>
       <div v-for="lot in progress.grants" :key="lot.id" class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 py-3 dark:border-dark-700">
@@ -78,11 +79,11 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
 import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { activityAPI, type Activity, type ActivityProgress } from '@/api/activities'
+import { activityAPI, type Activity, type ActivityProgress, type ActivityRewardEntry } from '@/api/activities'
 import type { ActionCaptchaRequestProof, PublicSettings } from '@/types'
 import { displayTime, tokens } from './format'
 
-const props = defineProps<{ item: Activity; progress: ActivityProgress }>()
+const props = defineProps<{ item: Activity | ActivityRewardEntry; progress: ActivityProgress }>()
 const emit = defineEmits<{ updated: [data: ActivityProgress] }>()
 const { t, locale } = useI18n()
 const app = useAppStore()
@@ -116,7 +117,8 @@ async function createKey() {
   }
 }
 const problem = ref('')
-const next = computed(() => props.item.rules.inviter[props.progress.invited])
+const canShare = computed(() => 'rules' in props.item && props.item.phase === 'active' && !props.item.hidden)
+const next = computed(() => 'rules' in props.item ? props.item.rules.inviter[props.progress.invited] : undefined)
 const hasCaptcha = computed(() => !!(settings.value?.turnstile_enabled || settings.value?.tencent_captcha_enabled || settings.value?.aliyun_captcha_enabled))
 const totals = computed(() => props.progress.grants.reduce((result, lot) => {
   if (lot.state === 'active') result.usable += lot.tokens - lot.used - lot.held

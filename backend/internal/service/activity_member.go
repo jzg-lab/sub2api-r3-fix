@@ -65,7 +65,7 @@ func (s *ActivityService) Public(ctx context.Context, id int64) (Activity, error
 	if !s.Enabled() || id <= 0 {
 		return Activity{}, ErrActivityMissing
 	}
-	return readActivity(s.db.QueryRowContext(ctx, activitySelect+` WHERE c.id=$1 AND c.state<>'draft'`, id), time.Now())
+	return readActivity(s.db.QueryRowContext(ctx, activitySelect+` WHERE c.id=$1 AND c.state<>'draft' AND NOT c.hidden`, id), time.Now())
 }
 
 // The campaign row serializes eligibility decisions, changes to the available
@@ -98,6 +98,11 @@ func (s *ActivityService) withCampaign(ctx context.Context, id int64, fn func(*a
 }
 
 func (tx *activityTx) open() error {
+	// Only new joins and signup attribution use open. Existing claims and
+	// granted keys keep their own deadlines even when the campaign is hidden.
+	if tx.Hidden {
+		return ErrActivityMissing
+	}
 	if tx.Phase == "exhausted" {
 		return ErrActivityEmpty
 	}

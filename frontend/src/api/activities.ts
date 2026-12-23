@@ -18,12 +18,14 @@ export interface Activity extends ActivityConfig {
   revision: number
   phase: Phase
   state: 'draft' | 'published' | 'paused'
+  hidden: boolean
   issued: number
   reserved: number
   group_name: string
 }
-export type Action = 'save' | 'publish' | 'pause' | 'resume'
-export interface ActivityList { items: Activity[]; now: string; template?: ActivityConfig }
+export type Action = 'save' | 'publish' | 'publish_hidden' | 'hide' | 'show' | 'pause' | 'resume' | 'shorten' | 'end_now'
+export type ActivityRewardEntry = Pick<Activity, 'id' | 'title' | 'group_name' | 'ends_at' | 'phase'>
+export interface ActivityList { items: Activity[]; rewards?: ActivityRewardEntry[]; now: string; template?: ActivityConfig }
 export interface ActivityInvite { activity_id: number; activity_code: string }
 export interface ActivityLot extends Step {
   id: number

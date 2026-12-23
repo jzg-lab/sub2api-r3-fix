@@ -44,10 +44,11 @@ func (h *ActivityHandler) actor(c *gin.Context, admin bool) (int64, bool) {
 
 func (h *ActivityHandler) List(admin bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if _, ok := h.actor(c, admin); !ok {
+		uid, ok := h.actor(c, admin)
+		if !ok {
 			return
 		}
-		result, err := h.activities.List(c.Request.Context(), admin)
+		result, err := h.activities.List(c.Request.Context(), uid, admin)
 		if !response.ErrorFrom(c, err) {
 			response.Success(c, result)
 		}

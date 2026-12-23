@@ -91,6 +91,76 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 	require.ErrorIs(t, a.apply(ActivityChange{Revision: 5, Action: "save", Config: cfg}, cfg.EndsAt), ErrActivityLocked)
 }
 
+func TestActivityVisibilityIndependentOfPublicationAndClock(t *testing.T) {
+	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := ActivityTemplate()
+	c.GroupID, c.StartsAt, c.EndsAt = 123, start, start.Add(24*time.Hour)
+	a := Activity{State: "draft"}
+	change := func(action string, now time.Time) error {
+		return a.apply(ActivityChange{Action: action, Config: c, Revision: a.Revision}, now)
+	}
+	before := start.Add(-time.Minute)
+	require.NoError(t, change("save", before))
+	require.True(t, a.Hidden)
+	require.ErrorIs(t, change("show", before), ErrActivityLocked)
+	require.NoError(t, change("publish_hidden", before))
+	require.True(t, a.Hidden)
+	require.Equal(t, "upcoming", a.Phase)
+	require.NoError(t, change("show", before))
+	require.False(t, a.Hidden)
+	require.Equal(t, "upcoming", a.Phase)
+	require.ErrorIs(t, change("show", before), ErrActivityLocked)
+	require.NoError(t, change("hide", before))
+	require.Equal(t, "active", a.phaseAt(start))
+	require.True(t, a.Hidden)
+	require.ErrorIs(t, change("publish", start), ErrActivityLocked)
+	c.Title = "cannot edit while hidden"
+	require.ErrorIs(t, change("save", start), ErrActivityLocked)
+	require.NoError(t, change("pause", start))
+	require.NoError(t, change("show", start))
+	require.Equal(t, "paused", a.Phase)
+	require.NoError(t, change("hide", start))
+	require.NoError(t, change("resume", start))
+	require.True(t, a.Hidden)
+	require.NoError(t, change("show", c.EndsAt))
+	require.Equal(t, "ended", a.Phase)
+	require.Equal(t, ActivityTemplate().Title, a.Title)
+	require.ErrorIs(t, change("resume", c.EndsAt), ErrActivityLocked)
+}
+
+func TestActivityEarlyClosureNeedsAnExplicitAction(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := ActivityTemplate()
+	c.GroupID, c.StartsAt, c.EndsAt = 123, now.Add(-time.Hour), now.Add(24*time.Hour)
+	a := Activity{State: "published", Hidden: true, ActivityConfig: c, Revision: 7}
+	shorten := func(at time.Time) error {
+		return a.apply(ActivityChange{Action: "shorten", Revision: a.Revision, Config: ActivityConfig{EndsAt: at}}, now)
+	}
+	for _, invalid := range []time.Time{now.Add(-time.Minute), now, c.EndsAt, c.EndsAt.Add(time.Hour)} {
+		require.ErrorIs(t, shorten(invalid), ErrActivityInvalid)
+	}
+	require.Equal(t, int64(7), a.Revision)
+	require.NoError(t, shorten(now.Add(time.Hour)))
+	require.Equal(t, "active", a.Phase)
+	require.Equal(t, "ended", a.phaseAt(now.Add(time.Hour)))
+	require.True(t, a.Hidden)
+	require.True(t, a.sameCore(c))
+	require.ErrorIs(t, a.apply(ActivityChange{Action: "end_now", Revision: 7}, now), ErrActivityStale)
+	require.NoError(t, a.apply(ActivityChange{Action: "end_now", Revision: 8}, now))
+	require.Equal(t, "ended", a.Phase)
+	require.True(t, a.EndsAt.Equal(now))
+	require.True(t, a.Hidden)
+	require.ErrorIs(t, a.apply(ActivityChange{Action: "save", Config: c, Revision: 9}, now), ErrActivityLocked)
+	require.ErrorIs(t, shorten(now.Add(time.Hour)), ErrActivityLocked)
+	a = Activity{State: "draft", ActivityConfig: c}
+	require.ErrorIs(t, shorten(now.Add(time.Hour)), ErrActivityLocked)
+	a.State, a.StartsAt = "published", now.Add(time.Hour)
+	require.ErrorIs(t, shorten(a.StartsAt), ErrActivityInvalid)
+	require.ErrorIs(t, a.apply(ActivityChange{Action: "end_now"}, now), ErrActivityInvalid)
+	require.NoError(t, shorten(now.Add(2*time.Hour)))
+	require.Equal(t, "upcoming", a.Phase)
+}
+
 func TestActivityRejectsUnusableSettings(t *testing.T) {
 	for _, mutate := range []func(*ActivityConfig){
 		func(c *ActivityConfig) { c.Title = "  " },

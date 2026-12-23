@@ -46,7 +46,7 @@ func (s *ActivityService) Progress(ctx context.Context, id, uid int64) (Activity
 		return p, ErrActivityForbidden
 	}
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(m.state,'none'),COALESCE(m.invite_code,''),m.inviter_id IS NOT NULL,
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(m.state,'none'),CASE WHEN c.hidden THEN '' ELSE COALESCE(m.invite_code,'') END,m.inviter_id IS NOT NULL,
  (SELECT count(*) FROM activity_members WHERE campaign_id=$1 AND inviter_id=$2 AND ordinal IS NOT NULL),
  (SELECT count(*) FROM activity_members WHERE campaign_id=$1 AND inviter_id=$2 AND state IN ('pending','review')),
  c.ends_at+interval '48 hours',
@@ -57,7 +57,7 @@ func (s *ActivityService) Progress(ctx context.Context, id, uid int64) (Activity
  (SELECT count(*) FROM api_keys WHERE activity_campaign_id=$1 AND user_id=$2 AND deleted_at IS NULL),
  COALESCE((SELECT json_agg(lot) FROM (`+activityLotSelect+`) lot),'[]')
  FROM activity_campaigns c LEFT JOIN activity_members m ON c.id=m.campaign_id AND m.user_id=$2
- WHERE c.id=$1 AND c.state<>'draft'`, id, uid).Scan(&p.State, &p.Code, &p.Newcomer, &p.Invited, &p.Pending, &p.Deadline, &p.CanUnlock, &p.KeyCount, &raw)
+ WHERE c.id=$1 AND c.state<>'draft' AND (NOT c.hidden OR m.user_id IS NOT NULL)`, id, uid).Scan(&p.State, &p.Code, &p.Newcomer, &p.Invited, &p.Pending, &p.Deadline, &p.CanUnlock, &p.KeyCount, &raw)
 	if err == sql.ErrNoRows {
 		return p, ErrActivityMissing
 	}
@@ -75,6 +75,7 @@ func (s *ActivityService) Progress(ctx context.Context, id, uid int64) (Activity
 type ActivityMetrics struct {
 	CampaignID        int64           `json:"campaign_id"`
 	Phase             string          `json:"phase"`
+	Hidden            bool            `json:"hidden"`
 	Budget            int64           `json:"budget"`
 	Issued            int64           `json:"issued"`
 	Reserved          int64           `json:"reserved"`
@@ -120,6 +121,7 @@ func activityMetrics(ctx context.Context, tx *sql.Tx, id int64) (ActivityMetrics
 		return out, err
 	}
 	out.CampaignID, out.Phase, out.Budget, out.Issued, out.Reserved = a.ID, a.Phase, a.Budget, a.Issued, a.Reserved
+	out.Hidden = a.Hidden
 	out.Available = a.Budget - a.Issued - a.Reserved
 	err = tx.QueryRowContext(ctx, `SELECT count(*),count(inviter_id),count(ordinal),count(*) FILTER(WHERE state='review'),
  min(applied_at) FILTER(WHERE state='review'),count(*) FILTER(WHERE state='rejected')

@@ -116,6 +116,71 @@ func TestActivityKeyEligibilityAndIsolation(t *testing.T) {
 	}
 }
 
+func TestActivityHideBlocksNewInvitesAndKeepsExistingAwards(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	existing := f.earn(2)
+	key := f.create(existing)
+	waiting := f.register(activityBrowser(3))
+	outsider := f.user(service.User{Email: "@qq.com"})
+	hide, err := f.Change(ctx, f.actor, f.id, service.ActivityChange{Revision: 2, Action: "hide"})
+	require.NoError(t, err)
+	require.True(t, hide.Hidden)
+	require.Equal(t, "active", hide.Phase)
+	require.True(t, f.budget(20_000_000, 0).Hidden)
+	for _, uid := range []int64{outsider, existing, waiting} {
+		list, err := f.List(ctx, uid, false)
+		require.NoError(t, err)
+		for _, item := range list.Items {
+			require.NotEqual(t, f.id, item.ID)
+		}
+		if uid == outsider {
+			require.Empty(t, list.Rewards)
+		} else {
+			require.Len(t, list.Rewards, 1)
+			require.Equal(t, f.id, list.Rewards[0].ID)
+		}
+	}
+	admin, err := f.List(ctx, f.actor, true)
+	require.NoError(t, err)
+	require.Contains(t, admin.Items, hide)
+	require.Empty(t, admin.Rewards)
+	_, err = f.Public(ctx, f.id)
+	require.ErrorIs(t, err, service.ErrActivityMissing)
+	valid, err := f.ValidInvite(ctx, f.id, f.code)
+	require.NoError(t, err)
+	require.False(t, valid)
+	_, err = f.Progress(ctx, f.id, outsider)
+	require.ErrorIs(t, err, service.ErrActivityMissing)
+	require.ErrorIs(t, f.Join(ctx, f.id, outsider, activityBrowser(4)), service.ErrActivityMissing)
+	require.ErrorIs(t, f.Join(ctx, f.id, existing, activityBrowser(2)), service.ErrActivityMissing)
+	require.ErrorIs(t, f.RecordSignup(ctx, service.ActivitySignup{CampaignID: f.id, Code: f.code, Client: activityBrowser(4)}, outsider, true), service.ErrActivityMissing)
+	require.Empty(t, f.progress(f.inviter).Code)
+	require.True(t, f.progress(waiting).CanUnlock)
+	require.NoError(t, f.Unlock(ctx, f.id, waiting, activityBrowser(3), false))
+	require.Equal(t, "review", f.progress(waiting).State)
+	require.NoError(t, f.decide(waiting, "approve"))
+	require.Equal(t, int64(10_000_000), f.create(waiting).Activity.Remaining)
+	charge, err := f.usage.Apply(ctx, activityCmd(key, 144))
+	require.NoError(t, err)
+	require.Equal(t, int64(144), charge.ActivityTokensDebited)
+	require.Equal(t, int64(144), f.progress(existing).Grants[0].Used)
+	f.budget(45_000_000, 0)
+	show, err := f.Change(ctx, f.actor, f.id, service.ActivityChange{Revision: hide.Revision, Action: "show"})
+	require.NoError(t, err)
+	require.False(t, show.Hidden)
+	shown, err := f.List(ctx, waiting, false)
+	require.NoError(t, err)
+	require.Len(t, shown.Rewards, 1)
+	require.Equal(t, f.id, shown.Rewards[0].ID)
+	require.Contains(t, shown.Items, show)
+	valid, err = f.ValidInvite(ctx, f.id, f.code)
+	require.NoError(t, err)
+	require.True(t, valid)
+	require.Equal(t, f.code, f.progress(f.inviter).Code)
+	require.NoError(t, f.Join(ctx, f.id, outsider, activityBrowser(4)))
+}
+
 func TestActivityKeyBillingOrderAndDedup(t *testing.T) {
 	f := newActivityKeyFixture(t)
 	ctx := t.Context()
