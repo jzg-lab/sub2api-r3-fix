@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="680" viewBox="0 0 240 680" fill="none">
+  <defs>
+    <path id="spark" fill="#8796ec" d="M0-7Q.5-.6 6 0Q.5.6 0 7Q-.5.6-6 0Q-.5-.6 0-7"/>
+    <g id="stars" fill="#97a7e5">
+      <circle cx="12" cy="32" r="1.2"/><circle cx="33" cy="79" r=".9"/>
+      <circle cx="62" cy="20" r=".8"/><circle cx="93" cy="89" r="1.5"/>
+      <circle cx="71" cy="113" r="1"/><circle cx="25" cy="129" r=".8"/>
+      <circle cx="58" cy="175" r="1.2"/><circle cx="16" cy="205" r="1"/>
+      <circle cx="107" cy="185" r=".9"/><circle cx="20" cy="270" r="1.2"/>
+    </g>
+  </defs>
+  <g stroke="#909ee0" stroke-width=".9">
+    <path opacity=".42" d="M-20 82Q48 199 234 217M-12 477Q74 323 231 280M-22 492Q39 376 196 300"/>
+    <path opacity=".44" stroke-dasharray="2 6" d="M-20 98Q54 218 234 232M-16 512Q63 339 245 305"/>
+    <path opacity=".6" d="m-9 319 31-28 16-47 45 16 56-47M22 291l61-31M-5 545l43 33 44-68 86 44"/>
+    <circle cx="-99" cy="546" r="135" opacity=".34"/>
+    <circle cx="-99" cy="546" r="145" opacity=".42" stroke-dasharray="1 4"/>
+  </g>
+  <use href="#stars"/><use href="#stars" x="98" y="64"/>
+  <use href="#stars" y="298"/><use href="#stars" y="450" x="12"/>
+  <use href="#spark" x="41" y="54"/><use href="#spark" x="22" y="291"/>
+  <use href="#spark" x="38" y="578"/><use href="#spark" x="91" y="438"/>
+  <g fill="#8596ea">
+    <circle cx="38" cy="244" r="2.4"/><circle cx="83" cy="260" r="2"/>
+    <circle cx="82" cy="510" r="2.2"/><circle cx="30" cy="506" r="3"/>
+    <circle cx="22" cy="135" r="2.6"/><circle cx="35" cy="412" r="2.4"/>
+  </g>
+</svg>

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"time"
 )
@@ -13,12 +14,13 @@ type TokenRank struct {
 }
 
 type TokenRanking struct {
-	Start   time.Time   `json:"start"`
-	End     time.Time   `json:"end"`
-	Updated time.Time   `json:"updated_at"`
-	Top     []TokenRank `json:"top"`
-	Me      *TokenRank  `json:"me"`
-	Gap     int64       `json:"gap"`
+	Start        time.Time   `json:"start"`
+	End          time.Time   `json:"end"`
+	Updated      time.Time   `json:"updated_at"`
+	Top          []TokenRank `json:"top"`
+	Me           *TokenRank  `json:"me"`
+	Gap          int64       `json:"gap"`
+	AheadPercent float64     `json:"ahead_percent"`
 }
 
 // Only the aggregate is shared. Never cache the caller-specific API response.
@@ -57,6 +59,10 @@ func (s *UsageService) TokenRanking(ctx context.Context, uid int64, weekly bool)
 	board := &TokenRanking{Start: start, End: end, Updated: cache.updated, Top: cache.ranks[:min(50, len(cache.ranks))]}
 	if i, ok := cache.positions[uid]; ok {
 		board.Me = &cache.ranks[i]
+		// Count only strictly lower totals. Truncate to one decimal so the leader never rounds up to 100%.
+		n := len(cache.ranks)
+		lower := sort.Search(n, func(j int) bool { return cache.ranks[j].Tokens < board.Me.Tokens })
+		board.AheadPercent = float64((n-lower)*1000/n) / 10
 		if i > 0 {
 			board.Gap = cache.ranks[i-1].Tokens - board.Me.Tokens
 		}
