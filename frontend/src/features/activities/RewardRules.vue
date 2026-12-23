@@ -1,6 +1,10 @@
 <template>
   <div class="space-y-5 text-sm text-gray-700 dark:text-dark-200">
     <p class="font-medium">{{ t('activities.window', { start: displayTime(item.starts_at), end: displayTime(item.ends_at) }) }}</p>
+    <template v-if="showOverview">
+      <p v-if="item.description" class="break-words">{{ item.description }}</p>
+      <p>{{ t('activities.pool', { amount: tokens(available(item), locale), budget: tokens(item.budget, locale) }) }}</p>
+    </template>
     <p>{{ t('activities.both', { newbie: tokens(item.rules.newcomer.tokens, locale), hours: item.rules.newcomer.hours, count: item.rules.inviter.length }) }}</p>
     <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-dark-700">
       <table class="w-full text-center tabular-nums">
@@ -39,9 +43,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { Activity } from '@/api/activities'
-import { displayTime, tokens, total } from './format'
+import { available, displayTime, tokens, total } from './format'
 
-defineProps<{ item: Activity }>()
+defineProps<{ item: Activity; showOverview?: boolean }>()
 const { t, locale } = useI18n()
 </script>
 

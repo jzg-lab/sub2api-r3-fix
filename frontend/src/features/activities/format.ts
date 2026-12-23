@@ -1,4 +1,4 @@
-import type { Activity, ActivityConfig, ActivityInvite, Phase, Step } from '@/api/activities'
+import type { Activity, ActivityConfig, ActivityInvite, ActivityProgress, Phase, Step } from '@/api/activities'
 
 export function activityInvite(id: unknown, code: unknown): ActivityInvite | undefined {
   if ((typeof id !== 'number' && typeof id !== 'string') || !/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id))) return
@@ -42,6 +42,11 @@ export function fromBeijing(value: string) {
 
 export function displayTime(date: string) {
   return beijing(date).replace('T', ' ')
+}
+
+export function verificationLabel(progress: Pick<ActivityProgress, 'state' | 'can_unlock'>, phase: Phase) {
+  if (progress.state === 'pending' && !progress.can_unlock && phase === 'ended') return 'activities.claimClosed'
+  return 'activities.member.' + progress.state
 }
 
 export function currentPhase(item: Activity, now: number): Phase {

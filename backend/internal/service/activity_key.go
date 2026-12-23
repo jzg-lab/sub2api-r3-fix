@@ -33,9 +33,10 @@ func (k *APIKey) ActivityGroupAllowed() bool {
 		k.BillingSubscriptionID == nil && len(k.RouteGroupIDs) == 0 && k.Group.SubscriptionType == SubscriptionTypeStandard && k.Group.Platform != PlatformComposite
 }
 
+// Keep the campaign list, key list and authorization on the same usable lots.
+const activityUsableGrant = `g.state='active' AND g.granted_at<=now() AND g.expires_at>now() AND g.used+g.held<g.tokens`
 const activityRemaining = `SELECT COALESCE(sum(g.tokens-g.used-g.held),0)
- FROM activity_grants g WHERE g.campaign_id=m.campaign_id AND g.user_id=m.user_id AND g.state='active'
- AND g.granted_at<=now() AND g.expires_at>now() AND g.used+g.held<g.tokens`
+ FROM activity_grants g WHERE g.campaign_id=m.campaign_id AND g.user_id=m.user_id AND ` + activityUsableGrant
 
 // This only grants access to the campaign key. Never add a permanent group
 // entitlement to the user or change the funding source of another key.
@@ -121,7 +122,7 @@ func (s *APIKeyService) fillActivityKeySummaries(ctx context.Context, uid int64,
 	}
 	rows, err := s.activities.db.QueryContext(ctx, `SELECT k.id,k.activity_campaign_id,COALESCE(sum(g.tokens-g.used-g.held),0),min(g.expires_at)
  FROM api_keys k LEFT JOIN activity_grants g ON g.campaign_id=k.activity_campaign_id AND g.user_id=k.user_id
- AND g.state='active' AND g.granted_at<=now() AND g.expires_at>now() AND g.used+g.held<g.tokens
+ AND `+activityUsableGrant+`
  WHERE k.user_id=$1 AND k.activity_campaign_id IS NOT NULL AND k.deleted_at IS NULL
  GROUP BY k.id,k.activity_campaign_id`, uid)
 	if err != nil {

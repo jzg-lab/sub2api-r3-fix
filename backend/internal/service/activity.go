@@ -222,12 +222,37 @@ func readActivity(row interface{ Scan(...any) error }, now time.Time, extra ...a
 // A hidden campaign is never a public card. Its own participants only need
 // enough information to identify and use their existing rewards.
 type ActivityRewardEntry struct {
-	ID        int64     `json:"id"`
-	Title     string    `json:"title"`
-	GroupName string    `json:"group_name"`
-	Phase     string    `json:"phase"`
-	EndsAt    time.Time `json:"ends_at"`
+	ID        int64                 `json:"id"`
+	Title     string                `json:"title"`
+	GroupName string                `json:"group_name"`
+	Phase     string                `json:"phase"`
+	EndsAt    time.Time             `json:"ends_at"`
+	Summary   ActivityRewardSummary `json:"summary"`
 }
+
+type ActivityRewardSummary struct {
+	ActivityParticipation
+	Usable     int64      `json:"usable"`
+	Waiting    int64      `json:"waiting"`
+	Used       int64      `json:"used"`
+	Granted    int64      `json:"granted"`
+	NextExpiry *time.Time `json:"next_expiry"`
+}
+
+// One snapshot per page. Aggregate friends and grants separately so multiple
+// referrals never multiply a user's balances, even on a hidden campaign.
+const activityMemberList = activityColumns + `,` + activityParticipationColumns + `,
+ lots.usable,lots.waiting,lots.used,lots.granted,lots.next_expiry` + activityFrom + `
+ LEFT JOIN activity_members m ON m.campaign_id=c.id AND m.user_id=$1` + activityInviteCounts + `
+ CROSS JOIN LATERAL (
+  SELECT COALESCE(sum(g.tokens-g.used-g.held) FILTER (WHERE ` + activityUsableGrant + `),0) AS usable,
+   COALESCE(sum(g.tokens) FILTER (WHERE g.state='waiting' AND NOT (` + activityLapsedGrant + `)),0) AS waiting,
+   COALESCE(sum(g.used),0) AS used,
+   COALESCE(sum(g.tokens) FILTER (WHERE g.granted_at IS NOT NULL),0) AS granted,
+   min(g.expires_at) FILTER (WHERE ` + activityUsableGrant + `) AS next_expiry
+  FROM activity_grants g WHERE g.campaign_id=m.campaign_id AND g.user_id=m.user_id
+ ) lots
+ WHERE c.state<>'draft' AND (NOT c.hidden OR m.user_id IS NOT NULL)`
 
 type ActivityList struct {
 	Items    []Activity            `json:"items"`
@@ -241,27 +266,31 @@ func (s *ActivityService) List(ctx context.Context, uid int64, admin bool) (Acti
 	if !s.Enabled() || uid <= 0 {
 		return out, ErrActivityForbidden
 	}
+	query := activityMemberList
+	args := []any{uid}
 	if admin {
 		template := ActivityTemplate()
 		out.Template = &template
+		query, args = activitySelect, nil
 	}
-	rows, err := s.db.QueryContext(ctx, activityColumns+`,m.user_id IS NOT NULL`+activityFrom+`
-    LEFT JOIN activity_members m ON m.campaign_id=c.id AND m.user_id=$2
-    WHERE $1 OR (c.state<>'draft' AND (NOT c.hidden OR m.user_id IS NOT NULL))
-    ORDER BY c.starts_at DESC,c.id DESC`, admin, uid)
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY c.starts_at DESC,c.id DESC`, args...)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var joined bool
-		a, err := readActivity(rows, out.Now, &joined)
+		var summary ActivityRewardSummary
+		var fields []any
+		if !admin {
+			fields = append(summary.fields(), &summary.Usable, &summary.Waiting, &summary.Used, &summary.Granted, &summary.NextExpiry)
+		}
+		a, err := readActivity(rows, out.Now, fields...)
 		if err != nil {
 			return out, err
 		}
-		if !admin && joined {
+		if !admin && summary.State != "none" {
 			out.Rewards = append(out.Rewards, ActivityRewardEntry{
-				ID: a.ID, Title: a.Title, GroupName: a.GroupName, Phase: a.Phase, EndsAt: a.EndsAt,
+				ID: a.ID, Title: a.Title, GroupName: a.GroupName, Phase: a.Phase, EndsAt: a.EndsAt, Summary: summary,
 			})
 		}
 		if admin || !a.Hidden {

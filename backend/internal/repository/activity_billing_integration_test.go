@@ -211,6 +211,12 @@ func TestActivityKeyBillingOrderAndDedup(t *testing.T) {
 	require.Equal(t, f.id, items[0].ActivitySummary.CampaignID)
 	require.Equal(t, fresh.Activity.Remaining, items[0].ActivitySummary.Remaining)
 	require.NotNil(t, items[0].ActivitySummary.NextExpiry)
+	summary := f.summary(f.inviter)
+	require.Equal(t, items[0].ActivitySummary.Remaining, summary.Usable)
+	require.True(t, items[0].ActivitySummary.NextExpiry.Equal(*summary.NextExpiry))
+	require.Equal(t, result.ActivityTokensDebited, summary.Used)
+	require.Equal(t, int64(25_000_000), summary.Granted)
+	require.Equal(t, 2, summary.Invited)
 	require.Equal(t, 1, f.progress(f.inviter).KeyCount)
 	cmd.Activity = fresh.Activity
 	cmd.RequestFingerprint = ""
@@ -245,6 +251,34 @@ func TestActivityKeyBillingOrderAndDedup(t *testing.T) {
 		require.ErrorIs(t, err, service.ErrUsageBillingRequestConflict)
 	}
 	require.Equal(t, after, f.progress(f.inviter).Grants)
+}
+
+func TestActivitySummaryExcludesUnavailableTokens(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	f.earn(2)
+	f.earn(3)
+	lots := f.progress(f.inviter).Grants
+	require.Len(t, lots, 2)
+	_, err := integrationDB.Exec("UPDATE activity_grants SET used=12,held=15 WHERE id=$1", lots[0].ID)
+	require.NoError(t, err)
+	_, err = integrationDB.Exec("UPDATE activity_grants SET granted_at=now()-interval '2 days',expires_at=now()-interval '1 day',used=10 WHERE id=$1", lots[1].ID)
+	require.NoError(t, err)
+	s := f.summary(f.inviter)
+	require.Equal(t, lots[0].Tokens-27, s.Usable)
+	require.Equal(t, int64(22), s.Used)
+	require.True(t, lots[0].ExpiresAt.Equal(*s.NextExpiry))
+	// A held request must settle before an administrator can revoke the lot.
+	_, err = integrationDB.Exec("UPDATE activity_grants SET held=0 WHERE id=$1", lots[0].ID)
+	require.NoError(t, err)
+	for _, action := range []string{"freeze", "revoke"} {
+		require.NoError(t, f.Decide(t.Context(), f.id, f.actor, service.ActivityDecision{
+			Decision: action, GrantID: lots[0].ID, UserID: f.inviter, Reason: "verify",
+		}))
+		s = f.summary(f.inviter)
+		require.Zero(t, s.Usable)
+		require.Nil(t, s.NextExpiry)
+		require.Equal(t, int64(22), s.Used)
+	}
 }
 
 func TestActivityConcurrentKeysCapAndExpiry(t *testing.T) {

@@ -24,7 +24,9 @@ export interface Activity extends ActivityConfig {
   group_name: string
 }
 export type Action = 'save' | 'publish' | 'publish_hidden' | 'hide' | 'show' | 'pause' | 'resume' | 'shorten' | 'end_now'
-export type ActivityRewardEntry = Pick<Activity, 'id' | 'title' | 'group_name' | 'ends_at' | 'phase'>
+export type ActivityRewardEntry = Pick<Activity, 'id' | 'title' | 'group_name' | 'ends_at' | 'phase'> & {
+  summary?: ActivityRewardSummary
+}
 export interface ActivityList { items: Activity[]; rewards?: ActivityRewardEntry[]; now: string; template?: ActivityConfig }
 export interface ActivityInvite { activity_id: number; activity_code: string }
 export interface ActivityLot extends Step {
@@ -37,14 +39,24 @@ export interface ActivityLot extends Step {
   expires_at: string | null
 }
 type MemberState = 'pending' | 'review' | 'approved' | 'rejected'
-export interface ActivityProgress {
+interface ActivityParticipation {
   state: MemberState | 'none'
-  code?: string
   newcomer: boolean
+  newcomer_applied?: boolean
   invited: number
   pending: number
   deadline: string
   can_unlock: boolean
+}
+export interface ActivityRewardSummary extends ActivityParticipation {
+  usable: number
+  waiting: number
+  used: number
+  granted: number
+  next_expiry: string | null
+}
+export interface ActivityProgress extends ActivityParticipation {
+  code?: string
   key_count?: number
   grants: ActivityLot[]
 }

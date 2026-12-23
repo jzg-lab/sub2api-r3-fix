@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Activity, ActivityConfig, ActivityProgress, ActivityReport } from '@/api/activities'
+import type { Activity, ActivityConfig, ActivityList, ActivityProgress, ActivityReport, ActivityRewardSummary } from '@/api/activities'
 import RewardProgress from '../RewardProgress.vue'
 import { activityAPI } from '@/api/activities'
 import adminComplianceAPI from '@/api/admin/compliance'
@@ -42,6 +42,17 @@ const global = {
   stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot/></a>' } }
 }
 const draft: Activity = { ...item, id: 12, state: 'draft', hidden: true, phase: 'draft', title: '内部草稿' }
+const summary: ActivityRewardSummary = {
+  state: 'review', newcomer: false, newcomer_applied: false, invited: 0, pending: 1,
+  deadline: '2027-01-09T16:00:00Z', can_unlock: false, granted: 0, usable: 0, waiting: 0, used: 0, next_expiry: null
+}
+const credited: ActivityRewardSummary = {
+  ...summary, state: 'approved', invited: 1, pending: 0, granted: 10_000_000, usable: 9_999_712, used: 288, next_expiry: '2027-01-03T00:00:02Z'
+}
+function reward(campaign: Activity, data: ActivityRewardSummary) {
+  const { id, title, group_name, ends_at, phase } = campaign
+  return { id, title, group_name, ends_at, phase, summary: data }
+}
 beforeEach(() => {
   route.query = {}
   setActivePinia(createPinia())
@@ -80,6 +91,190 @@ it('filters, shows the real reward table and keeps both daily shortcuts', async 
   expect(wrapper.get('[role="dialog"]').text()).toContain('72 小时')
   expect(wrapper.get('[role="dialog"]').text()).toContain('专属线路')
   wrapper.unmount()
+})
+
+it('distinguishes my review, pending friends and earned tiers without joining or polling each card', async () => {
+  const list = vi.spyOn(activityAPI, 'list').mockResolvedValue({
+    now, items: [item], rewards: [reward(item, summary)]
+  })
+  const progress = vi.spyOn(activityAPI, 'progress')
+  const share = vi.spyOn(activityAPI, 'share')
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    const mine = wrapper.get('.member .reward-summary')
+    expect(mine.text()).toContain('人工复核中')
+    expect(mine.text()).toContain('1 位好友待核验')
+    expect(mine.text()).toContain('下一档 +1000 万 Token')
+    expect(mine.get('.amount strong').text()).toBe('0')
+    expect(mine.get('[role=progressbar]').attributes('aria-valuenow')).toBe('0')
+    expect(mine.findAll('.pending')).toHaveLength(1)
+    expect(mine.findAll('.earned')).toHaveLength(0)
+    expect(mine.text()).not.toContain('累计到账')
+    expect(mine.text()).not.toContain('去验证')
+    expect(wrapper.get('.invite-link').text()).toContain('邀请好友')
+    expect(list).toHaveBeenCalledOnce()
+    expect(progress).not.toHaveBeenCalled()
+    expect(share).not.toHaveBeenCalled()
+  } finally { wrapper.unmount() }
+})
+
+it('keeps new participation after the user switches away while sharing', async () => {
+  const pending = { ...summary, state: 'pending', can_unlock: true, pending: 0 } as const
+  const list = vi.spyOn(activityAPI, 'list').mockResolvedValueOnce({ items: [item], now })
+    .mockResolvedValue({ items: [item], now, rewards: [reward(item, pending)] })
+  let resolve!: (value: ActivityProgress) => void
+  vi.spyOn(activityAPI, 'share').mockImplementationOnce(() => new Promise(r => { resolve = r }))
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    await wrapper.get('.invite-link').trigger('click')
+    await wrapper.get('[role=dialog]').findAll('button').find(b => b.text() === activities.view)!.trigger('click')
+    resolve({ ...pending, grants: [], code: '123456ABCDEF' })
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('.reward-summary').text()).toContain('去验证')
+    expect(wrapper.get('[role=dialog]').text()).toContain('奖池剩余')
+    expect(wrapper.get('[role=dialog]').text()).toContain(item.description)
+    expect(wrapper.get('[role=dialog]').text()).not.toContain('123456ABCDEF')
+  } finally { wrapper.unmount() }
+})
+
+it('hides the invitation claim at its 48-hour deadline without waiting for a full minute', async () => {
+  const ended: Activity = { ...item, phase: 'ended', ends_at: '2027-01-01T00:00:02Z' }
+  const s = { ...summary, state: 'pending', pending: 0, invited: 1, waiting: 10_000_000, can_unlock: true, deadline: '2027-01-03T00:00:02Z' } as const
+  route.query = { tab: 'rewards' }
+  const list = vi.spyOn(activityAPI, 'list').mockResolvedValueOnce({ items: [], now, rewards: [reward(ended, s)] })
+    .mockResolvedValue({ items: [], now: s.deadline, rewards: [reward(ended, { ...s, can_unlock: false, waiting: 0 })] })
+  vi.useFakeTimers()
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    expect(wrapper.text()).toContain('去验证')
+    expect(wrapper.text()).toContain('待解锁')
+    expect(wrapper.text()).not.toContain('下一档')
+    await vi.advanceTimersByTimeAsync(2200)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('申请已截止')
+    expect(wrapper.text()).not.toContain('待解锁')
+    expect(wrapper.text()).not.toContain('去验证')
+  } finally { wrapper.unmount(); vi.useRealTimers() }
+})
+
+it('keeps the correct welcome reward separate from spendable tokens while its review is open', async () => {
+  const data = { ...summary, newcomer: true, newcomer_applied: true, pending: 0 }
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({ now, items: [item], rewards: [reward(item, data)] })
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    const mine = wrapper.get('.reward-summary')
+    expect(mine.text()).toContain('新人奖 1000 万 Token，复核通过后到账')
+    expect(mine.get('.amount strong').text()).toBe('0')
+    expect(mine.text()).not.toContain('使用奖励')
+    expect(mine.text()).not.toContain('待解锁')
+  } finally { wrapper.unmount() }
+})
+
+it('promotes unexpired personal rewards above public campaigns and refreshes at the next expiry', async () => {
+  const ended: Activity = { ...item, id: 22, title: '往期活动', phase: 'ended', ends_at: '2027-01-02T00:00:00Z' }
+  const list = vi.spyOn(activityAPI, 'list').mockResolvedValueOnce({ items: [item, ended], now, rewards: [reward(ended, credited)] })
+    .mockResolvedValue({ items: [item, ended], now: credited.next_expiry!, rewards: [reward(ended, { ...credited, usable: 0, next_expiry: null })] })
+  vi.useFakeTimers()
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    const first = wrapper.get('.invitation')
+    expect(first.get('h2').text()).toContain(ended.title)
+    expect(first.get('.amount strong').text()).toBe('9,999,712')
+    expect(first.get('.amounts').text()).toContain('288')
+    expect(first.get('.amounts').text()).toContain('1000 万')
+    expect(first.get('.detail-link').text()).toBe('使用奖励')
+    expect(first.text()).toContain('最近到期 2027-01-03 08:00')
+    expect(first.find('.invite-link').exists()).toBe(false)
+    expect(first.text()).not.toContain('下一档')
+    expect(wrapper.get('.discover').text()).toContain(item.title)
+    await vi.advanceTimersByTimeAsync(2200)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('.invitation h2').text()).toContain(item.title)
+    expect(wrapper.text()).not.toContain('9,999,712')
+    await wrapper.findAll('.filter')[4].trigger('click')
+    expect(wrapper.get('.reward-summary .amount strong').text()).toBe('0')
+    expect(wrapper.text()).toContain('暂无可用奖励')
+    expect(wrapper.text()).not.toContain('使用奖励')
+  } finally { wrapper.unmount(); vi.useRealTimers() }
+})
+
+it('never promotes private entries or advertises their rules, even with usable rewards', async () => {
+  const hidden = { ...item, id: 42, hidden: true, title: '保留权益' }
+  const closed: Activity = { ...hidden, id: 43, title: '过往权益', phase: 'ended' }
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({
+    now, items: [item, hidden, draft],
+    rewards: [reward(closed, { ...summary, state: 'pending', pending: 0 }), reward(hidden, credited)]
+  })
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(hidden.title)
+    expect(wrapper.text()).not.toContain(closed.title)
+    expect(wrapper.text()).not.toContain('9,999,712')
+    await wrapper.findAll('.filter')[4].trigger('click')
+    const history = wrapper.findAll('.reward-summary')
+    expect(history[0].text()).toContain(hidden.title)
+    expect(history[0].text()).toContain('9,999,712')
+    expect(history[1].text()).toContain('申请已截止')
+    expect(wrapper.find('.invitation').exists()).toBe(false)
+    expect(wrapper.find('.rules-link').exists()).toBe(false)
+    expect(wrapper.find('.invite-link').exists()).toBe(false)
+    expect(wrapper.find('[role=progressbar]').exists()).toBe(false)
+    for (const text of ['最高领', '下一档', '去验证', '待验证']) expect(wrapper.text()).not.toContain(text)
+  } finally { wrapper.unmount() }
+})
+
+it('keeps waiting separate and reloads the card after verification, even with an older read in flight', async () => {
+  const pending = { ...summary, state: 'pending', can_unlock: true, invited: 1, pending: 0, waiting: 10_000_000 } as const
+  const before = { items: [item], now, rewards: [reward(item, pending)] }
+  const after = { items: [item], now, rewards: [reward(item, credited)] }
+  let resolve!: (value: ActivityList) => void
+  const list = vi.spyOn(activityAPI, 'list').mockResolvedValueOnce(before)
+    .mockImplementationOnce(() => new Promise(r => { resolve = r })).mockResolvedValue(after)
+  vi.spyOn(activityAPI, 'progress').mockResolvedValue({ ...pending, grants: [] })
+  vi.spyOn(activityAPI, 'unlock').mockResolvedValue({ ...credited, grants: [] })
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    const mine = wrapper.get('.reward-summary')
+    expect(mine.get('.amount strong').text()).toBe('0')
+    expect(mine.get('.amounts dt').text()).toBe('待解锁')
+    expect(mine.get('.amounts dd').text()).toBe('1000 万')
+    expect(mine.get('.detail-link').text()).toBe('去验证')
+    expect(mine.text()).toContain('2027-01-10 00:00')
+    await mine.get('.detail-link').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('申请人工核验'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    await wrapper.get('[role=dialog]').findAll('button').find(b => b.text() === '申请人工核验')!.trigger('click')
+    await flushPromises()
+    resolve(before)
+    await flushPromises()
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(mine.get('.amount strong').text()).toBe('9,999,712')
+    expect(mine.findAll('.earned')).toHaveLength(1)
+    expect(mine.text()).toContain('下一档 +9000 万 Token')
+    expect(mine.text()).not.toContain('去验证')
+  } finally { wrapper.unmount() }
+})
+
+it('shows actual verified friends beyond the cap without growing the invitation meter', async () => {
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({ now, items: [item], rewards: [reward(item, { ...credited, invited: 9 })] })
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    expect(wrapper.get('.invite-progress').text()).toContain('9')
+    expect(wrapper.get('[role=progressbar]').attributes('aria-valuenow')).toBe('2')
+    expect(wrapper.get('[role=progressbar]').attributes('aria-valuemax')).toBe('2')
+    expect(wrapper.text()).toContain(activities.capped)
+    expect(wrapper.text()).not.toContain('下一档')
+  } finally { wrapper.unmount() }
 })
 
 it('removes an open public invitation on return if the campaign was hidden', async () => {

@@ -66,8 +66,8 @@
         <EarlyEndDialog v-if="ending" :item="ending" :now="now" @close="ending = undefined" @confirm="endEarly" />
         <BaseDialog :show="!!previewItem" :title="t('activities.previewTitle')" width="wide" @close="previewItem = undefined">
           <div v-if="memberPreview" class="space-y-5">
-            <ActivityCard :item="memberPreview" />
-            <RewardRules :item="memberPreview" />
+            <ActivityCard :item="memberPreview" :mode="memberPreview.phase === 'active' ? 'discover' : 'row'" />
+            <RewardRules :item="memberPreview" :show-overview="memberPreview.phase !== 'active'" />
           </div>
         </BaseDialog>
         <BaseDialog :show="!!visibilityItem" :title="t('activities.' + (visibilityItem?.hidden ? 'show' : 'hide'))" width="narrow" @close="visibilityItem = undefined">

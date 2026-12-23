@@ -96,6 +96,64 @@ func (f *activityFixture) progress(uid int64) service.ActivityProgress {
 	require.NoError(f.t, err)
 	return p
 }
+
+func (f *activityFixture) summary(uid int64) service.ActivityRewardSummary {
+	f.t.Helper()
+	list, err := f.List(f.t.Context(), uid, false)
+	require.NoError(f.t, err)
+	require.Len(f.t, list.Rewards, 1)
+	require.Equal(f.t, f.id, list.Rewards[0].ID)
+	s := list.Rewards[0].Summary
+	require.Equal(f.t, f.progress(uid).ActivityParticipation, s.ActivityParticipation)
+	return s
+}
+
+func TestActivityListShowsOnlyOwnProgress(t *testing.T) {
+	f := newActivityFixture(t, false, 0)
+	ctx := t.Context()
+	friend := f.register(activityBrowser(2))
+	second := f.register(activityBrowser(3))
+	require.NoError(t, f.Unlock(ctx, f.id, friend, activityBrowser(2), false))
+	pre := f.summary(f.inviter)
+	require.Zero(t, pre.Invited)
+	require.Equal(t, 2, pre.Pending)
+	require.Zero(t, pre.Waiting)
+	require.Zero(t, pre.Granted)
+	require.Zero(t, pre.Usable)
+	require.Nil(t, pre.NextExpiry)
+	review := f.summary(friend)
+	require.True(t, review.NewcomerApplied)
+	require.Equal(t, "review", review.State)
+	require.Zero(t, review.Pending)
+	require.Zero(t, review.Usable)
+	require.False(t, f.summary(second).NewcomerApplied)
+	require.NoError(t, f.decide(friend, "approve"))
+	locked := f.summary(f.inviter)
+	require.Equal(t, 1, locked.Invited)
+	require.Equal(t, 1, locked.Pending)
+	require.True(t, locked.CanUnlock)
+	require.Equal(t, int64(10_000_000), locked.Waiting)
+	require.Zero(t, locked.Granted)
+	require.Zero(t, locked.Usable)
+	require.Equal(t, int64(10_000_000), f.summary(friend).Usable)
+	require.NoError(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), true))
+	paid := f.summary(f.inviter)
+	require.Equal(t, int64(10_000_000), paid.Granted)
+	require.Equal(t, paid.Granted, paid.Usable)
+	require.Zero(t, paid.Waiting)
+	require.NotNil(t, paid.NextExpiry)
+	list, err := f.List(ctx, f.inviter, false)
+	require.NoError(t, err)
+	raw, err := json.Marshal(list.Rewards)
+	require.NoError(t, err)
+	for _, private := range []string{f.code, "grants", "risk", "device_tag", "inviter_id", "user_id"} {
+		require.NotContains(t, string(raw), private)
+	}
+	f.endedAgo(1)
+	require.Zero(t, f.summary(f.inviter).Pending)
+	require.False(t, f.summary(second).CanUnlock)
+}
+
 func (f *activityFixture) budget(issued, reserved int64) service.ActivityMetrics {
 	f.t.Helper()
 	m, err := f.Monitor(f.t.Context(), f.id)
@@ -316,6 +374,8 @@ func TestActivityEarlyEndKeepsGraceReviewsAndExpiry(t *testing.T) {
 	p := f.progress(f.inviter)
 	require.True(t, p.CanUnlock)
 	require.True(t, p.Deadline.Equal(ended.EndsAt.Add(48*time.Hour)))
+	require.Equal(t, 1, f.summary(f.inviter).Pending)
+	require.Equal(t, int64(10_000_000), f.summary(paid).Usable)
 	require.NoError(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), false))
 	require.NoError(t, f.decide(review, "approve"))
 	require.NoError(t, f.decide(f.inviter, "approve"))
@@ -334,9 +394,12 @@ func TestActivityInviterGrace(t *testing.T) {
 			require.NoError(t, f.Unlock(ctx, f.id, b, activityBrowser(3), false))
 			f.budget(10_000_000, 35_000_000)
 			f.endedAgo(hours)
-			require.Equal(t, hours < 48, f.progress(f.inviter).CanUnlock)
+			s := f.summary(f.inviter)
+			require.Equal(t, hours < 48, s.CanUnlock)
 			err := f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), false)
 			if hours >= 48 {
+				require.Zero(t, s.Waiting)
+				require.Equal(t, "lapsed", f.progress(f.inviter).Grants[0].State)
 				require.ErrorIs(t, err, service.ErrActivityUnavailable)
 				require.NoError(t, f.Expire(ctx))
 				f.budget(10_000_000, 25_000_000)
@@ -347,6 +410,7 @@ func TestActivityInviterGrace(t *testing.T) {
 				require.NoError(t, err)
 				f.endedAgo(100)
 				require.NoError(t, f.Expire(ctx))
+				require.Equal(t, int64(10_000_000), f.summary(f.inviter).Waiting)
 				f.budget(10_000_000, 35_000_000)
 				require.NoError(t, f.decide(b, "approve"))
 				require.NoError(t, f.decide(f.inviter, "approve"))

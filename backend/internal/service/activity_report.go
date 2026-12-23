@@ -8,17 +8,42 @@ import (
 	"time"
 )
 
-// User reports only ever contain the caller's own code and reward lots.
+// Both the list and the detail view describe the caller's participation.
+// The invite code and individual grants belong only in the detail response.
+type ActivityParticipation struct {
+	State           string    `json:"state"`
+	Newcomer        bool      `json:"newcomer"`
+	NewcomerApplied bool      `json:"newcomer_applied"`
+	Invited         int       `json:"invited"`
+	Pending         int       `json:"pending"`
+	Deadline        time.Time `json:"deadline"`
+	CanUnlock       bool      `json:"can_unlock"`
+}
+
+// A friend who missed the application deadline can no longer qualify.
+// A submitted application remains pending until its review completes.
+const activityInviteCounts = ` CROSS JOIN LATERAL (
+ SELECT count(x.ordinal) AS invited,
+  count(*) FILTER (WHERE (x.state='pending' AND now()<c.ends_at)
+                      OR (x.state='review' AND x.newcomer_applied)) AS pending
+ FROM activity_members x WHERE x.campaign_id=m.campaign_id AND x.inviter_id=m.user_id
+) friends`
+
+const activityParticipationColumns = `COALESCE(m.state,'none'),m.inviter_id IS NOT NULL,COALESCE(m.newcomer_applied,false),
+ friends.invited,friends.pending,c.ends_at+interval '48 hours',
+ COALESCE(m.state='pending' AND ((c.state='published' AND now()>=c.starts_at AND now()<c.ends_at)
+ OR (now()>=c.ends_at AND now()<c.ends_at+interval '48 hours' AND
+  (friends.pending>0 OR EXISTS(SELECT 1 FROM activity_grants WHERE campaign_id=m.campaign_id AND user_id=m.user_id AND state='waiting')))),false)`
+
+func (p *ActivityParticipation) fields() []any {
+	return []any{&p.State, &p.Newcomer, &p.NewcomerApplied, &p.Invited, &p.Pending, &p.Deadline, &p.CanUnlock}
+}
+
 type ActivityProgress struct {
-	State     string        `json:"state"`
-	Code      string        `json:"code,omitempty"`
-	Newcomer  bool          `json:"newcomer"`
-	Invited   int           `json:"invited"`
-	Pending   int           `json:"pending"`
-	Deadline  time.Time     `json:"deadline"`
-	CanUnlock bool          `json:"can_unlock"`
-	KeyCount  int           `json:"key_count"`
-	Grants    []ActivityLot `json:"grants"`
+	ActivityParticipation
+	Code     string        `json:"code,omitempty"`
+	KeyCount int           `json:"key_count"`
+	Grants   []ActivityLot `json:"grants"`
 }
 
 type ActivityLot struct {
@@ -33,9 +58,13 @@ type ActivityLot struct {
 	ExpiresAt *time.Time `json:"expires_at"`
 }
 
+// Do not promise an unlock during the short interval before the expiry job runs.
+const activityLapsedGrant = `g.state='waiting' AND m.state='pending' AND now()>=c.ends_at+interval '48 hours'`
+
 const activityLotSelect = `SELECT g.id,g.kind,g.tokens,g.used,g.held,g.hours,
  CASE WHEN g.state IN ('active','frozen') AND g.used=g.tokens THEN 'spent'
       WHEN g.state IN ('active','frozen') AND g.expires_at<=now() THEN 'expired'
+      WHEN ` + activityLapsedGrant + ` THEN 'lapsed'
       ELSE g.state END AS state,g.granted_at,g.expires_at
  FROM activity_grants g WHERE g.campaign_id=$1 AND g.user_id=m.user_id
  ORDER BY g.expires_at NULLS LAST,g.id`
@@ -46,18 +75,13 @@ func (s *ActivityService) Progress(ctx context.Context, id, uid int64) (Activity
 		return p, ErrActivityForbidden
 	}
 	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(m.state,'none'),CASE WHEN c.hidden THEN '' ELSE COALESCE(m.invite_code,'') END,m.inviter_id IS NOT NULL,
- (SELECT count(*) FROM activity_members WHERE campaign_id=$1 AND inviter_id=$2 AND ordinal IS NOT NULL),
- (SELECT count(*) FROM activity_members WHERE campaign_id=$1 AND inviter_id=$2 AND state IN ('pending','review')),
- c.ends_at+interval '48 hours',
- COALESCE(m.state='pending' AND ((c.state='published' AND now()>=c.starts_at AND now()<c.ends_at)
- OR (now()>=c.ends_at AND now()<c.ends_at+interval '48 hours' AND
-  (EXISTS(SELECT 1 FROM activity_grants WHERE campaign_id=$1 AND user_id=$2 AND state='waiting')
-   OR EXISTS(SELECT 1 FROM activity_members WHERE campaign_id=$1 AND inviter_id=$2 AND state='review' AND newcomer_applied)))),false),
+	err := s.db.QueryRowContext(ctx, `SELECT `+activityParticipationColumns+`,
+ CASE WHEN c.hidden THEN '' ELSE COALESCE(m.invite_code,'') END,
  (SELECT count(*) FROM api_keys WHERE activity_campaign_id=$1 AND user_id=$2 AND deleted_at IS NULL),
  COALESCE((SELECT json_agg(lot) FROM (`+activityLotSelect+`) lot),'[]')
- FROM activity_campaigns c LEFT JOIN activity_members m ON c.id=m.campaign_id AND m.user_id=$2
- WHERE c.id=$1 AND c.state<>'draft' AND (NOT c.hidden OR m.user_id IS NOT NULL)`, id, uid).Scan(&p.State, &p.Code, &p.Newcomer, &p.Invited, &p.Pending, &p.Deadline, &p.CanUnlock, &p.KeyCount, &raw)
+ FROM activity_campaigns c LEFT JOIN activity_members m ON c.id=m.campaign_id AND m.user_id=$2`+activityInviteCounts+`
+ WHERE c.id=$1 AND c.state<>'draft' AND (NOT c.hidden OR m.user_id IS NOT NULL)`, id, uid).
+		Scan(append(p.fields(), &p.Code, &p.KeyCount, &raw)...)
 	if err == sql.ErrNoRows {
 		return p, ErrActivityMissing
 	}
@@ -183,7 +207,8 @@ func (s *ActivityService) Report(ctx context.Context, id int64, page int, state 
 	if err != nil {
 		return out, err
 	}
-	const where = ` FROM activity_members m WHERE m.campaign_id=$1 AND ($2='' OR m.state=$2) AND ($3::bigint=0 OR m.user_id=$3)`
+	const where = ` FROM activity_members m JOIN activity_campaigns c ON c.id=m.campaign_id
+ WHERE m.campaign_id=$1 AND ($2='' OR m.state=$2) AND ($3::bigint=0 OR m.user_id=$3)`
 	err = tx.QueryRowContext(ctx, `SELECT count(*)`+where, id, state, uid).Scan(&out.Total)
 	if err != nil {
 		return out, err
