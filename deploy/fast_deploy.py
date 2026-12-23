@@ -22,13 +22,22 @@ SUBSCRIPTION_BRIDGE_SOURCE = "766ab2775a3d8d58c6cb361f646b86136e490121"
 ALLOWANCE_MIGRATION = "backend/migrations/287_migrate_platform_subscription_allowances.sql"
 
 TEAM_MIGRATION = "backend/migrations/301_team_collaboration.sql"
+ACTIVITY_KEY_MIGRATION = "backend/migrations/305_activity_api_key_funding.sql"
 
 ERROR_LOG = None
 
 
-def needs_team_rollback_review(prepared):
+def needs_billing_rollback_review(prepared):
+    # Only the release introducing a funding source can return to a gateway
+    # that does not understand it. Later releases also include the SQL on disk.
     candidate = prepared.get("candidate", {})
-    return TEAM_MIGRATION in (candidate.get("special_review") or {}).get("reviewed_files", {})
+    changes = (candidate.get("special_review") or {}).get("reviewed_files", {})
+    return TEAM_MIGRATION in changes or ACTIVITY_KEY_MIGRATION in changes
+
+
+def require_billing_rollback(prepared):
+    require(not needs_billing_rollback_review(prepared),
+            "activity or team billing rollback requires manual admission freeze and settlement checks")
 
 
 def require(condition, message):
@@ -529,6 +538,8 @@ class Switch:
         print(phase, flush=True)
 
     def preflight(self):
+        if self.s["mode"] == "rollback":
+            require_billing_rollback(self.p)
         for name, value in self.p["sealed_files"].items():
             require(digest(self.release / name) == value, "prepared file changed: " + name)
         require(0 <= time.time() - self.p["backup_at"] <= self.h.c["backup_max_age_seconds"], "backup expired; prepare a new release")
@@ -606,6 +617,8 @@ class Switch:
             self.h.unchanged(self.p)
             info = self.h.inspect(self.h.c["app_container"])
             require(info["Image"] in (self.original["image_id"], self.target["image_id"]), "unknown application image")
+            if self.s["mode"] == "activate" and info["Image"] == self.target["image_id"]:
+                require_billing_rollback(self.p)
             if info["State"]["Running"]:
                 require(not (self.s.get("stop_started") and not self.s.get("stop_completed")), "stop result unresolved")
                 require(not (self.s.get("recovery_stop_started") and not self.s.get("recovery_stop_completed")),
@@ -634,8 +647,7 @@ def launch(release, mode):
         attempt = release / mode
         require(not attempt.exists(), "attempt already exists; inspect status, never replay")
         if mode == "rollback":
-            require(not needs_team_rollback_review(read(release / "prepared.json")),
-                    "team billing rollback requires manual admission freeze and settlement checks")
+            require_billing_rollback(read(release / "prepared.json"))
             require(read(release / "activate/state.json")["phase"] == "ACCEPTED", "only accepted releases can be rolled back")
         attempt.mkdir(mode=0o700)
         unit = "sub2api-fast-" + hashlib.sha256(str(attempt).encode()).hexdigest()[:16]

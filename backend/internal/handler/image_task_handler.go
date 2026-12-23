@@ -58,6 +58,10 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 		imageTaskError(c, service.ErrImageTaskForbidden)
 		return
 	}
+	if apiKey.IsActivity() {
+		imageTaskJSONError(c, http.StatusForbidden, "permission_error", service.ErrActivityTokenUsageRequired.Message)
+		return
+	}
 	platform := ""
 	if apiKey.Group != nil {
 		platform = apiKey.Group.Platform

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"strings"
 	"sync"
@@ -48,15 +49,17 @@ func NewAuthHandler(cfg *config.Config, authService *service.AuthService, userSe
 
 // RegisterRequest represents the registration request payload
 type RegisterRequest struct {
-	Email                 string `json:"email" binding:"required,email"`
-	Password              string `json:"password" binding:"required,min=6"`
-	VerifyCode            string `json:"verify_code"`
-	TurnstileToken        string `json:"turnstile_token"`
-	TencentCaptchaTicket  string `json:"tencent_captcha_ticket"`
-	TencentCaptchaRandstr string `json:"tencent_captcha_randstr"`
-	PromoCode             string `json:"promo_code"`      // 注册优惠码
-	InvitationCode        string `json:"invitation_code"` // 邀请码
-	AffCode               string `json:"aff_code"`        // 邀请返利码
+	ActivityID            json.RawMessage `json:"activity_id"`
+	ActivityCode          json.RawMessage `json:"activity_code"`
+	Email                 string          `json:"email" binding:"required,email"`
+	Password              string          `json:"password" binding:"required,min=6"`
+	VerifyCode            string          `json:"verify_code"`
+	TurnstileToken        string          `json:"turnstile_token"`
+	TencentCaptchaTicket  string          `json:"tencent_captcha_ticket"`
+	TencentCaptchaRandstr string          `json:"tencent_captcha_randstr"`
+	PromoCode             string          `json:"promo_code"`      // 注册优惠码
+	InvitationCode        string          `json:"invitation_code"` // 邀请码
+	AffCode               string          `json:"aff_code"`        // 邀请返利码
 }
 
 // SendVerifyCodeRequest 发送验证码请求
@@ -190,7 +193,13 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	_, user, err := h.authService.RegisterWithVerification(
+	signup := service.ActivitySignup{}
+	var campaignID int64
+	var activityCode string
+	if json.Unmarshal(req.ActivityID, &campaignID) == nil && campaignID > 0 && json.Unmarshal(req.ActivityCode, &activityCode) == nil {
+		signup = service.ActivitySignup{CampaignID: campaignID, Code: activityCode, Client: activityClient(c, h.cfg, false)}
+	}
+	_, user, err := h.authService.RegisterForActivity(
 		c.Request.Context(),
 		req.Email,
 		req.Password,
@@ -198,6 +207,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		req.PromoCode,
 		req.InvitationCode,
 		req.AffCode,
+		signup,
 	)
 	if err != nil {
 		response.ErrorFrom(c, err)

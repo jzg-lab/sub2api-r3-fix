@@ -32,6 +32,12 @@ const routes: RouteRecordRaw[] = [
 
   // ==================== Public Routes ====================
   {
+    path: '/invite/:id/:code',
+    name: 'ActivityInvitation',
+    component: () => import('@/views/ActivityInvitationView.vue'),
+    meta: { requiresAuth: false, titleKey: 'activities.invitation', title: 'Invitation' }
+  },
+  {
     path: '/home',
     name: 'Home',
     component: () => import('@/views/HomeView.vue'),
@@ -209,6 +215,18 @@ const routes: RouteRecordRaw[] = [
     name: 'Membership',
     component: () => import('@/views/user/MembershipView.vue'),
     meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'membership.title', title: 'Membership' }
+  },
+  {
+    path: '/activities',
+    name: 'Activities',
+    component: () => import('@/views/user/ActivitiesView.vue'),
+    meta: { requiresAuth: true, title: 'Activities', titleKey: 'activities.title' }
+  },
+  {
+    path: '/admin/activities',
+    name: 'AdminActivities',
+    component: () => import('@/views/admin/ActivitiesView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Manage activities', titleKey: 'activities.admin' }
   },
   {
     path: '/activities/checkin',
@@ -690,6 +708,30 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/risk-control/calls',
+    name: 'AdminCallRisk',
+    component: () => import('@/views/admin/CallRiskView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Campaign risk',
+      titleKey: 'callRisk.activity',
+      descriptionKey: 'callRisk.activityDescription'
+    }
+  },
+  {
+    path: '/admin/risk-control/daily',
+    name: 'AdminDailyCallRisk',
+    component: () => import('@/views/admin/CallRiskView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Daily risk',
+      titleKey: 'callRisk.daily',
+      descriptionKey: 'callRisk.dailyDescription'
+    }
+  },
+  {
     path: '/admin/risk-control',
     name: 'AdminRiskControl',
     component: () => import('@/views/admin/RiskControlView.vue'),
@@ -1052,7 +1094,7 @@ router.beforeEach(async (to, _from, next) => {
       '/redeem'
     ]
 
-    if (restrictedPaths.some((path) => to.path.startsWith(path))) {
+    if (to.name === 'Activities' || to.name === 'AdminActivities' || restrictedPaths.some((path) => to.path.startsWith(path))) {
       // 简易模式下访问受限页面,重定向到仪表板
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
       return

@@ -347,6 +347,7 @@ type RateLimitCacheInvalidator interface {
 }
 
 type APIKeyService struct {
+	activities                *ActivityService
 	teamGate                  *TeamGate
 	apiKeyRepo                APIKeyRepository
 	userRepo                  UserRepository
@@ -670,16 +671,24 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 
 // List 获取用户的API Key列表
 func (s *APIKeyService) List(ctx context.Context, userID int64, params pagination.PaginationParams, filters APIKeyListFilters) ([]APIKey, *pagination.PaginationResult, error) {
+	var keys []APIKey
+	var result *pagination.PaginationResult
+	var err error
 	if normalizedAPIKeySortBy(params.SortBy) == apiKeySortCurrentConcurrency {
-		return s.listByCurrentConcurrency(ctx, userID, params, filters)
+		keys, result, err = s.listByCurrentConcurrency(ctx, userID, params, filters)
+	} else {
+		keys, result, err = s.apiKeyRepo.ListByUserID(ctx, userID, params, filters)
+		if err == nil {
+			s.fillCurrentConcurrency(ctx, keys)
+		}
 	}
-
-	keys, pagination, err := s.apiKeyRepo.ListByUserID(ctx, userID, params, filters)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list api keys: %w", err)
 	}
-	s.fillCurrentConcurrency(ctx, keys)
-	return keys, pagination, nil
+	if err = s.fillActivityKeySummaries(ctx, userID, keys); err != nil {
+		return nil, nil, fmt.Errorf("load activity key summaries: %w", err)
+	}
+	return keys, result, nil
 }
 
 func (s *APIKeyService) listByCurrentConcurrency(ctx context.Context, userID int64, params pagination.PaginationParams, filters APIKeyListFilters) ([]APIKey, *pagination.PaginationResult, error) {
@@ -804,6 +813,19 @@ func (s *APIKeyService) GetByID(ctx context.Context, id int64) (*APIKey, error) 
 
 // GetByKey 根据Key字符串获取API Key（用于认证）
 func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, error) {
+	apiKey, err := s.getByKey(ctx, key)
+	if err != nil || !apiKey.IsActivity() {
+		return apiKey, err
+	}
+	allowance, err := s.activities.allowance(ctx, apiKey)
+	if err != nil {
+		return nil, err
+	}
+	apiKey.Activity = allowance
+	return apiKey, nil
+}
+
+func (s *APIKeyService) getByKey(ctx context.Context, key string) (*APIKey, error) {
 	// 非 UTF-8 的 key 不可能存在（生成和自定义的 key 都是 ASCII），且 Postgres 会以
 	// invalid byte sequence 拒绝该参数；直接按不存在处理，避免返回 500。
 	if len(key) == 0 || len(key) > MaxAPIKeyCredentialBytes || !utf8.ValidString(key) {
@@ -872,6 +894,9 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	// 验证所有权
 	if apiKey.IsTeam() || apiKey.UserID != userID {
 		return nil, ErrInsufficientPerms
+	}
+	if apiKey.IsActivity() && (req.BillingSource != nil || req.BillingSubscriptionID != nil || req.GroupID != nil || req.GroupIDs != nil) {
+		return nil, ErrActivityForbidden
 	}
 
 	// 验证 IP 白名单格式

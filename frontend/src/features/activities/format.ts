@@ -1,0 +1,94 @@
+import type { Activity, ActivityConfig, ActivityInvite, ActivityProgress, Phase, Step } from '@/api/activities'
+
+export function activityInvite(id: unknown, code: unknown): ActivityInvite | undefined {
+  if ((typeof id !== 'number' && typeof id !== 'string') || !/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id))) return
+  if (typeof code !== 'string' || !/^[a-f0-9]{12}$/i.test(code)) return
+  return { activity_id: Number(id), activity_code: code.toUpperCase() }
+}
+
+export function inviteURL(id: number, code: string) {
+  return new URL(`/invite/${id}/${encodeURIComponent(code)}`, window.location.origin).href
+}
+
+export function available(item: Activity) {
+  return Math.max(0, item.budget - item.issued - (item.reserved || 0))
+}
+
+export function tokens(value: number, locale: string) {
+  if (locale.startsWith('zh')) {
+    if (value >= 100_000_000 && value % 1_000_000 === 0) return value / 100_000_000 + ' 亿'
+    if (value >= 10_000 && value % 100 === 0) return value / 10_000 + ' 万'
+  } else {
+    if (value >= 1_000_000_000 && value % 10_000_000 === 0) return value / 1_000_000_000 + 'B'
+    if (value >= 1_000_000 && value % 10_000 === 0) return value / 1_000_000 + 'M'
+  }
+  return value.toLocaleString(locale)
+}
+
+export function total(steps: Step[]) {
+  return steps.reduce((sum, step) => sum + Number(step.tokens), 0)
+}
+
+// Keep individual milestones and collapse only long runs of identical rewards.
+export function rewardBands(steps: Step[]) {
+  const bands: (Step & { from: number; to: number; first: number; sum: number })[] = []
+  let sum = 0
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]
+    const start = i
+    if (steps.length > 16) {
+      while (steps[i + 1]?.tokens === step.tokens && steps[i + 1]?.hours === step.hours) i++
+      if (i - start < 2) i = start
+    }
+    const first = sum + Number(step.tokens)
+    sum += Number(step.tokens) * (i - start + 1)
+    bands.push({ ...step, from: start + 1, to: i + 1, first, sum })
+  }
+  return bands
+}
+
+export function milestones(steps: Step[]) {
+  if (steps.length <= 16) return []
+  const bands = rewardBands(steps)
+  const last = bands[bands.length - 1]
+  const base = last.from > 1 && last.to > last.from ? bands[bands.length - 2] : undefined
+  return base ? [base, last] : [last]
+}
+
+// All campaigns use the same Beijing clock regardless of the browser timezone.
+export function beijing(date: string | number) {
+  const ms = new Date(date).getTime()
+  return Number.isFinite(ms) ? new Date(ms + 8 * 3_600_000).toISOString().slice(0, 16) : ''
+}
+
+export function fromBeijing(value: string) {
+  const ms = Date.parse(value + '+08:00')
+  return value && Number.isFinite(ms) ? new Date(ms).toISOString() : ''
+}
+
+export function displayTime(date: string) {
+  return beijing(date).replace('T', ' ')
+}
+
+export function verificationLabel(progress: Pick<ActivityProgress, 'state' | 'can_unlock'>, phase: Phase) {
+  if (progress.state === 'pending' && !progress.can_unlock && phase === 'ended') return 'activities.claimClosed'
+  return 'activities.member.' + progress.state
+}
+
+export function currentPhase(item: Activity, now: number): Phase {
+  if (item.state === 'draft') return 'draft'
+  if (now >= Date.parse(item.ends_at)) return 'ended'
+  if (item.state === 'paused') return 'paused'
+  if (now < Date.parse(item.starts_at)) return 'upcoming'
+  if (available(item) < item.rules.newcomer.tokens) return 'exhausted'
+  return 'active'
+}
+
+export function copySettings(item: ActivityConfig): ActivityConfig {
+  const { title, description, theme, group_id, starts_at, ends_at, budget, rules } = item
+  return {
+    title, description, theme, group_id, starts_at, ends_at, budget,
+    ...(item.daily_budget ? { daily_budget: item.daily_budget } : {}),
+    rules: { newcomer: { ...rules.newcomer }, inviter: rules.inviter.map(step => ({ ...step })) }
+  }
+}

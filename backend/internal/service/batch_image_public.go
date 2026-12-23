@@ -203,6 +203,9 @@ func NewBatchImagePublicService(repo BatchImageRepository, accountRepo AccountRe
 }
 
 func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOwner, req BatchImageSubmitRequest, idempotencyKey string) (*BatchImagePublicBatch, error) {
+	if owner.APIKey.IsActivity() {
+		return nil, ErrActivityTokenUsageRequired
+	}
 	if !s.enabled() {
 		return nil, ErrBatchImageDisabled
 	}

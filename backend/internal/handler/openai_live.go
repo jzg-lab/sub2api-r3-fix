@@ -242,7 +242,8 @@ func (h *OpenAIGatewayHandler) LiveSideband(c *gin.Context) {
 }
 
 func liveEnabledForAPIKey(apiKey *service.APIKey) bool {
-	return apiKey != nil &&
+	// Live does not yet produce token debits in the usage billing service.
+	return apiKey != nil && !apiKey.IsActivity() &&
 		apiKey.Group != nil &&
 		(apiKey.Group.Platform == service.PlatformOpenAI || apiKey.Group.Platform == service.PlatformComposite) &&
 		apiKey.Group.AllowLive

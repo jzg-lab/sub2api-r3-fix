@@ -166,9 +166,10 @@
             <div class="group/dropdown relative">
               <button
                 :ref="(el) => setGroupButtonRef(row.id, el)"
+                :disabled="row.billing_source === 'activity'"
                 @click="openGroupSelector(row)"
-                class="-mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
-                :title="t('keys.clickToChangeGroup')"
+                class="-mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 enabled:hover:bg-gray-100 disabled:cursor-default dark:enabled:hover:bg-dark-700"
+                :title="t(row.billing_source === 'activity' ? 'activities.keyLocked' : 'keys.clickToChangeGroup')"
               >
                 <GroupBadge
                   v-if="row.group"
@@ -186,8 +187,9 @@
                 <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{
                   t('keys.noGroup')
                 }}</span>
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ (row.group_ids?.length ?? 0) > 1 ? `${t('keys.smartRouting')} · ${row.group_ids?.length}` : t('keys.selectGroup') }}</span>
+                <span v-if="row.billing_source !== 'activity'" class="text-xs text-gray-500 dark:text-gray-400">{{ (row.group_ids?.length ?? 0) > 1 ? `${t('keys.smartRouting')} · ${row.group_ids?.length}` : t('keys.selectGroup') }}</span>
                 <svg
+                  v-if="row.billing_source !== 'activity'"
                   class="h-3.5 w-3.5 text-gray-400 opacity-60 transition-opacity group-hover/dropdown:opacity-100"
                   fill="none"
                   stroke="currentColor"
@@ -221,7 +223,15 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <div class="text-sm">
+            <div v-if="row.billing_source === 'activity'" class="text-sm">
+              <div v-if="row.activity" class="font-medium tabular-nums">
+                {{ row.activity.remaining ? t('activities.sharedTokens', { n: row.activity.remaining.toLocaleString() }) : t('activities.noTokens') }}
+              </div>
+              <RouterLink class="text-xs text-primary-600 hover:underline dark:text-primary-400" :to="row.activity ? '/activities?campaign=' + row.activity.campaign_id : '/activities'">
+                {{ t('activities.checkBenefits') }}
+              </RouterLink>
+            </div>
+            <div v-else class="text-sm">
               <div class="flex items-center gap-1.5">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.today') }}:</span>
                 <span
@@ -371,13 +381,20 @@
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
           </template>
 
-          <template #cell-expires_at="{ value }">
+          <template #cell-expires_at="{ value, row }">
             <span v-if="value" :class="[
               'text-sm',
               new Date(value) < new Date() ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'
             ]">
               {{ formatDateTime(value) }}
             </span>
+            <div v-else-if="row.billing_source === 'activity'" class="text-xs text-gray-500 dark:text-dark-300">
+              <template v-if="row.activity?.next_expiry">
+                {{ t('activities.nextExpiry') }}
+                <div class="tabular-nums">{{ formatDateTime(row.activity.next_expiry) }}</div>
+              </template>
+              <span v-else>—</span>
+            </div>
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
           </template>
 
@@ -507,9 +524,13 @@
           />
         </div>
 
-        <GroupProviderFilter :model-value="formProvider" @update:model-value="setFormProvider" />
+        <div v-if="editingActivity" class="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <strong>{{ selectedKey?.group?.name }} · {{ t('activities.keySource') }}</strong>
+          <p class="mt-1">{{ t('activities.keyLocked') }}</p>
+        </div>
+        <GroupProviderFilter v-else :model-value="formProvider" @update:model-value="setFormProvider" />
 
-        <div class="space-y-3">
+        <div v-if="!editingActivity" class="space-y-3">
           <div class="flex items-center justify-between gap-3">
             <span class="input-label mb-0">{{ t('keys.groupLabel') }}</span>
             <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-700 dark:text-dark-200">
@@ -624,7 +645,7 @@
           </div>
         </div>
 
-        <div>
+        <div v-if="!editingActivity">
           <label for="api-key-billing-source" class="input-label">{{ t('keys.billingSource') }}</label>
           <Select id="api-key-billing-source" v-model="formData.billing_choice" :options="billingOptions"
             :placeholder="t(billingLoading ? 'common.loading' : 'keys.chooseFunding')" :disabled="billingLoading"
@@ -734,7 +755,7 @@
         </div>
 
         <!-- Quota Limit Section -->
-        <div class="space-y-3">
+        <div v-if="!editingActivity" class="space-y-3">
           <label class="input-label">{{ t('keys.quotaLimit') }}</label>
           <!-- Switch commented out - always show input, 0 = unlimited
           <div class="flex items-center justify-between">
@@ -800,7 +821,7 @@
         </div>
 
         <!-- Rate Limit Section -->
-        <div class="space-y-3">
+        <div v-if="!editingActivity" class="space-y-3">
           <div class="flex items-center justify-between">
             <label class="input-label mb-0">{{ t('keys.rateLimitSection') }}</label>
             <button
@@ -1497,6 +1518,7 @@ const ccsClientOptions = computed(() => {
   ] as const
 })
 const selectedKey = ref<ApiKey | null>(null)
+const editingActivity = computed(() => showEditModal.value && selectedKey.value?.billing_source === 'activity')
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
@@ -1526,7 +1548,7 @@ const setGroupButtonRef = (keyId: number, el: Element | ComponentPublicInstance 
 
 const formData = ref({
   name: '',
-  billing_choice: null as number | 'balance' | 'subscription' | null,
+  billing_choice: null as number | ApiKeyBillingSource | null,
   group_id: null as number | null,
   group_ids: [] as number[],
   smart_routing: true,
@@ -1837,7 +1859,7 @@ const subscriptionLabel = (id: number) => {
   }
   return `${name} · #${id}`
 }
-const billingLabel = (key: ApiKey) => key.billing_subscription_id
+const billingLabel = (key: ApiKey) => key.billing_source === 'activity' ? t('activities.keySource') : key.billing_subscription_id
   ? subscriptionLabel(key.billing_subscription_id)
   : t(billingSourceForKey(key) === 'subscription' ? 'keys.automaticFunding' : 'keys.billingBalance')
 
@@ -1887,7 +1909,7 @@ async function loadBillingOptions() {
   }
 }
 watch([showCreateModal, showEditModal], ([creating, editing]) => {
-  if (creating || editing) void loadBillingOptions()
+  if (creating || (editing && !editingActivity.value)) void loadBillingOptions()
 })
 
 const editKey = (key: ApiKey) => {
@@ -1934,6 +1956,7 @@ const toggleKeyStatus = async (key: ApiKey) => {
 }
 
 const openGroupSelector = (key: ApiKey) => {
+  if (key.billing_source === 'activity') return
   if ((key.group_ids?.length ?? 0) > 1) { editKey(key); return }
   if (groupSelectorKeyId.value === key.id) {
     groupSelectorKeyId.value = null
@@ -2010,8 +2033,8 @@ const handleSubmit = async () => {
   }
 
   const choice = formData.value.billing_choice
-  if (billingLoading.value || choice === null || (typeof choice === 'number' &&
-      !activeFunding.value.some(sub => sub.id === choice) && choice !== selectedKey.value?.billing_subscription_id)) {
+  if (!editingActivity.value && (billingLoading.value || choice === null || choice === 'activity' || (typeof choice === 'number' &&
+      !activeFunding.value.some(sub => sub.id === choice) && choice !== selectedKey.value?.billing_subscription_id))) {
     appStore.showError(t('keys.chooseFunding'))
     return
   }
@@ -2070,17 +2093,16 @@ const handleSubmit = async () => {
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
         name: formData.value.name,
-        billing_source: billingSource,
-        billing_subscription_id: subscriptionId,
-        group_id: formData.value.group_id,
-        group_ids: formData.value.smart_routing ? formData.value.group_ids : [formData.value.group_id],
+        ...(!editingActivity.value && {
+          billing_source: billingSource,
+          billing_subscription_id: subscriptionId,
+          group_id: formData.value.group_id,
+          group_ids: formData.value.smart_routing ? formData.value.group_ids : [formData.value.group_id]
+        }),
         ip_whitelist: ipWhitelist,
         ip_blacklist: ipBlacklist,
-        quota: quota,
         expires_at: expiresAt,
-        rate_limit_5h: rateLimitData.rate_limit_5h,
-        rate_limit_1d: rateLimitData.rate_limit_1d,
-        rate_limit_7d: rateLimitData.rate_limit_7d,
+        ...(!editingActivity.value && { quota, ...rateLimitData })
       }
       if (shouldSubmitEditStatus(selectedKey.value, formData.value.status)) {
         updates.status = formData.value.status

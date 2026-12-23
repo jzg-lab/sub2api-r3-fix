@@ -18,8 +18,9 @@
       <fieldset :disabled="submitting" class="space-y-5">
         <div class="space-y-2">
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enabled.group_id" type="checkbox" class="checkbox" data-test="enable-group" />
+            <input v-model="enabled.group_id" type="checkbox" class="checkbox" data-test="enable-group" :disabled="containsActivity" />
             {{ t('keys.groupLabel') }}
+            <span v-if="containsActivity" class="text-xs font-normal text-gray-500">{{ t('activities.keyLocked') }}</span>
           </label>
           <Select
             v-if="enabled.group_id"
@@ -62,7 +63,7 @@
           />
         </div>
 
-        <div v-for="field in limitFields" :key="field.key" class="space-y-2">
+        <div v-for="field in (containsActivity ? [] : limitFields)" :key="field.key" class="space-y-2">
           <label class="flex items-center gap-2 text-sm font-medium">
             <input
               v-model="enabled[field.key]"
@@ -174,7 +175,7 @@ import type { PlatformChannelStatus } from '@/features/channel-monitor-v2/channe
 import Select from '@/components/common/Select.vue'
 import type { ApiKey, Group, UpdateApiKeyRequest } from '@/types'
 
-type SelectedKey = Pick<ApiKey, 'id' | 'name'>
+type SelectedKey = Pick<ApiKey, 'id' | 'name' | 'billing_source'>
 type LimitField = 'quota' | 'rate_limit_5h' | 'rate_limit_1d' | 'rate_limit_7d'
 type IPField = 'ip_whitelist' | 'ip_blacklist'
 type EditableField = LimitField | IPField | 'group_id' | 'status' | 'expires_at'
@@ -194,6 +195,7 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const submitting = ref(false)
 const pendingKeys = ref<SelectedKey[]>([])
+const containsActivity = computed(() => props.selectedKeys.some(key => key.billing_source === 'activity'))
 const failures = ref<Array<{ id: number; name: string; message: string }>>([])
 const enabled = reactive<Record<EditableField, boolean>>({
   group_id: false,
@@ -276,7 +278,7 @@ const errorMessage = (error: unknown): string => {
 const submit = async () => {
   if (!canSubmit.value) return
   const updates: UpdateApiKeyRequest = {}
-  if (enabled.group_id) updates.group_id = groupId.value
+  if (enabled.group_id && !containsActivity.value) updates.group_id = groupId.value
   if (enabled.status) updates.status = status.value
   for (const { key } of limitFields) {
     if (enabled[key]) updates[key] = Number(limits[key])

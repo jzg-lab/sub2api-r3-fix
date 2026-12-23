@@ -1,4 +1,6 @@
 import teams from './teams'
+import activities from './activities'
+import callRisk from './callRisk'
 import tools from './tools'
 import membership from './membership'
 import adminAccessKeys from './adminAccessKeys'
@@ -12,6 +14,8 @@ import admin from './admin'
 import misc from './misc'
 
 export default {
+  activities,
+  callRisk,
   teams,
   ...tools,
   membership,

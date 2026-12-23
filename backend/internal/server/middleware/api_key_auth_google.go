@@ -61,6 +61,10 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 
 		apiKey, err := apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
 		if err != nil {
+			if errors.Is(err, service.ErrActivityAllowance) {
+				abortWithGoogleError(c, 403, service.ErrActivityAllowance.Message)
+				return
+			}
 			if errors.Is(err, service.ErrAPIKeyNotFound) {
 				recordInvalidAuthFailure(c, apiKeyService)
 				MarkIngressRejected(c, IngressRejectInvalidAPIKey)
@@ -81,6 +85,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 
 		// 同 api_key_auth.go：早退中断前也写入 Ops 回退 key，便于错误日志展示
 		// user/group/platform。
+		apiKey = withCallSource(c, cfg, apiKey)
 		SetOpsFallbackAPIKey(c, apiKey)
 
 		// disabled / 未知状态 → 无条件拦截（expired 和 quota_exhausted 留给计费阶段，
@@ -136,6 +141,10 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 		}
 		setGatewayAccessContext(c, apiKey)
 
+		if apiKey.IsActivity() && (cfg.RunMode == config.RunModeSimple || !apiKey.ActivityGroupAllowed() || apiKey.Activity.Remaining <= 0) {
+			abortWithGoogleError(c, 403, service.ErrActivityAllowance.Message)
+			return
+		}
 		if apiKey.IsTeam() {
 			res, teamErr := apiKeyService.BeginTeamRequest(c.Request.Context(), apiKey, false)
 			if teamErr != nil {
@@ -195,7 +204,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 
 		if subscription != nil {
 			c.Set(string(ContextKeySubscription), subscription)
-		} else if !apiKey.IsTeam() && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+		} else if !apiKey.IsTeam() && !apiKey.IsActivity() && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 			abortWithGoogleError(c, 403, "Insufficient account balance")
 			return
 		}

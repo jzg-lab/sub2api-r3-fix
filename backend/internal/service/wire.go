@@ -77,6 +77,7 @@ func ProvideAuthService(
 	affiliateService *AffiliateService,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 	mcpOAuthService *MCPOAuthService,
+	activities *ActivityService,
 ) *AuthService {
 	svc := NewAuthService(
 		entClient,
@@ -94,6 +95,7 @@ func ProvideAuthService(
 		userPlatformQuotaRepo,
 	)
 	svc.SetTencentCaptchaService(tencentCaptchaService)
+	svc.activities = activities
 	svc.SetAliyunCaptchaService(aliyunCaptchaService)
 	if mcpOAuthService != nil {
 		svc.SetMCPGrantRevoker(mcpOAuthService)
@@ -880,6 +882,7 @@ func ProvideSettingService(scopedKeys ScopedAdminKeyRepository, settingRepo Sett
 // ProvideBillingCacheService wires BillingCacheService with its RPM dependencies.
 func ProvideBillingCacheService(
 	gate *TeamGate,
+	activities *ActivityService,
 	cache BillingCache,
 	userRepo UserRepository,
 	subRepo UserSubscriptionRepository,
@@ -891,6 +894,7 @@ func ProvideBillingCacheService(
 ) *BillingCacheService {
 	svc := NewBillingCacheService(cache, userRepo, subRepo, apiKeyRepo, rpmCache, rateRepo, cfg, userPlatformQuotaRepo)
 	svc.teamGate = gate
+	svc.activities = activities
 	return svc
 }
 
@@ -909,6 +913,7 @@ func ProvideAPIKeyService(
 	svc := NewAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg)
 	if billingCacheService != nil {
 		svc.teamGate = billingCacheService.teamGate
+		svc.activities = billingCacheService.activities
 	}
 	svc.SetRateLimitCacheInvalidator(billingCacheService)
 	svc.SetConcurrencyService(concurrencyService)
@@ -919,6 +924,7 @@ func ProvideAPIKeyService(
 var ProviderSet = wire.NewSet(
 	// Core services
 	NewTeamGate, NewTeamService,
+	ProvideActivityService,
 	NewAccountTOTPService,
 	ProvideOpenAIAuthBrowserLauncher,
 	NewAuthPendingIdentityService,

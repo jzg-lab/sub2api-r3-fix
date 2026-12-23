@@ -71,6 +71,7 @@ type JWTClaims struct {
 
 // AuthService 认证服务
 type AuthService struct {
+	activities            *ActivityService
 	entClient             *dbent.Client
 	userRepo              UserRepository
 	redeemRepo            RedeemCodeRepository
@@ -171,6 +172,10 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (str
 
 // RegisterWithVerification 用户注册（支持邮件验证、优惠码、邀请码和邀请返利码），返回token和用户。
 func (s *AuthService) RegisterWithVerification(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode string) (string, *User, error) {
+	return s.RegisterForActivity(ctx, email, password, verifyCode, promoCode, invitationCode, affiliateCode, ActivitySignup{})
+}
+
+func (s *AuthService) RegisterForActivity(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode string, signup ActivitySignup) (string, *User, error) {
 	// 检查是否开放注册（默认关闭：settingService 未配置时不允许注册）
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		return "", nil, ErrRegDisabled
@@ -200,6 +205,7 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		invitationRedeemCode = redeemCode
 	}
 
+	emailVerified := false
 	// 检查是否需要邮件验证
 	if s.settingService != nil && s.settingService.IsEmailVerifyEnabled(ctx) {
 		// 如果邮件验证已开启但邮件服务未配置，拒绝注册
@@ -215,6 +221,7 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		if err := s.emailService.VerifyCode(ctx, email, verifyCode); err != nil {
 			return "", nil, fmt.Errorf("verify code: %w", err)
 		}
+		emailVerified = true
 	}
 
 	// 检查邮箱是否已存在（含 +别名 / Gmail 点号变体归一化，防止单个收件箱批量派生注册）
@@ -282,6 +289,17 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 				// 邀请返利码绑定失败不影响注册，只记录日志
 				logger.LegacyPrintf("service.auth", "[Auth] Failed to bind affiliate inviter for user %d: %v", user.ID, err)
 			}
+		}
+	}
+
+	if signup.CampaignID > 0 && s.activities.Enabled() {
+		// The user already exists. Never turn a reward rejection or a failed
+		// campaign attribution into a failed signup or a second registration.
+		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		err := s.activities.RecordSignup(recordCtx, signup, user.ID, emailVerified)
+		cancel()
+		if err != nil && !errors.Is(err, ErrActivityAttribution) && !errors.Is(err, ErrActivityUnavailable) && !errors.Is(err, ErrActivityEmpty) {
+			logger.LegacyPrintf("service.auth", "Could not record activity signup (activity %d, user %d)", signup.CampaignID, user.ID)
 		}
 	}
 
@@ -428,6 +446,27 @@ func (s *AuthService) VerifyCaptcha(ctx context.Context, proof CaptchaProof, rem
 		logger.LegacyPrintf("service.auth", "%s", "[Auth] Failed to read captcha provider settings")
 		return ErrServiceUnavailable
 	}
+	return s.verifyCaptchaProvider(ctx, providerConfig, proof, remoteIP, required)
+}
+
+// Missing providers are a review outcome for campaigns. Read the enabled
+// provider and its verifier settings once, so a config change cannot skip it.
+func (s *AuthService) VerifyActivityCaptcha(ctx context.Context, proof CaptchaProof, remoteIP string) (bool, error) {
+	if s == nil || s.settingService == nil {
+		return false, ErrServiceUnavailable
+	}
+	cfg, err := s.settingService.GetCaptchaProviderConfig(ctx)
+	if err != nil {
+		return false, ErrServiceUnavailable
+	}
+	if !cfg.TurnstileEnabled && !cfg.Tencent.Enabled && !cfg.Aliyun.Enabled {
+		return false, nil
+	}
+	err = s.verifyCaptchaProvider(ctx, cfg, proof, remoteIP, true)
+	return err == nil, err
+}
+
+func (s *AuthService) verifyCaptchaProvider(ctx context.Context, providerConfig CaptchaProviderConfig, proof CaptchaProof, remoteIP string, required bool) error {
 	turnstileEnabled := providerConfig.TurnstileEnabled
 	tencentEnabled := providerConfig.Tencent.Enabled
 	aliyunEnabled := providerConfig.Aliyun.Enabled

@@ -354,7 +354,7 @@ const cleanupScope = computed(() => {
   const payload = cleanupPayload.value
   if (!payload) return t('admin.usage.cleanup.missingRange')
   const hasRequestType = payload.request_type != null || payload.stream != null
-  const billingTypes = [t('admin.usage.billingTypeBalance'), t('admin.usage.billingTypeSubscription')]
+  const billingTypes = [t('admin.usage.billingTypeBalance'), t('admin.usage.billingTypeSubscription'), t('activities.keySource')]
   return [
     `${t('admin.usage.cleanup.range')}: ${payload.start_date} – ${payload.end_date} (${payload.timezone})`,
     `${t('usage.model')}: ${payload.model?.trim() || t('admin.usage.allModels')}`,

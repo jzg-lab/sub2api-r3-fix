@@ -36,6 +36,7 @@ export function userMenu(settings: Partial<PublicSettings> | null, simple: boole
   add('billing', '/orders', 'nav.myOrders', true, 'payment')
   if (!hasOnlineRecharge(settings)) add('billing', '/redeem', 'nav.redeem', true)
   add('benefits', '/vip', 'membership.title')
+  add('benefits', '/activities', 'activities.title', true)
   add('benefits', '/activities/checkin', 'dashboard.checkin.title')
   add('benefits', '/affiliate', 'nav.affiliate', true, 'affiliate')
   const custom = (settings?.custom_menu_items ?? []).filter(i => i.visibility === 'user').sort((a,b) => a.sort_order - b.sort_order)

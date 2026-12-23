@@ -146,6 +146,9 @@ func (p *postUsageBillingParams) shouldUpdateAccountQuota() bool {
 // billing repo is unavailable (nil). Production uses applyUsageBilling → repo.Apply
 // for atomic billing. This path only runs in tests or degraded mode.
 func postUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *billingDeps) {
+	if p.APIKey.IsActivity() {
+		return
+	}
 	billingCtx, cancel := detachedBillingContext(ctx)
 	defer cancel()
 
@@ -292,7 +295,17 @@ func resolveUsageBillingPayloadFingerprint(ctx context.Context, requestPayloadHa
 }
 
 func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsageBillingParams) *UsageBillingCommand {
+	if p != nil && p.APIKey.IsActivity() && usageLog != nil {
+		usageLog.BillingType = BillingTypeActivity
+		usageLog.ActualCost = 0
+		usageLog.SubscriptionID = nil
+	}
 	if p == nil || p.Cost == nil || p.APIKey == nil || p.User == nil || p.Account == nil {
+		return nil
+	}
+	if p.APIKey.IsActivity() && (usageLog == nil || !p.APIKey.ActivityGroupAllowed() || p.APIKey.Activity.AdmittedAt.IsZero() ||
+		p.APIKey.UserID != p.User.ID || p.IsSubscriptionBill || p.Subscription != nil || p.SimpleModeKeyRateLimitOnly ||
+		(usageLog.GroupID != nil && *usageLog.GroupID != p.APIKey.Activity.GroupID)) {
 		return nil
 	}
 
@@ -335,7 +348,9 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	// user-specific) rate multiplier consumes subscription quota at the expected
 	// speed. TotalCost remains the raw (pre-multiplier) value; downstream guards
 	// on "> 0" still correctly skip free subscriptions (RateMultiplier == 0).
-	if p.APIKey.IsTeam() {
+	if p.APIKey.IsActivity() {
+		cmd.Activity = p.APIKey.Activity
+	} else if p.APIKey.IsTeam() {
 		cmd.TeamCost = p.Cost.ActualCost
 		cmd.SubscriptionID = nil
 	} else if p.IsSubscriptionBill && p.Subscription != nil && p.Cost.TotalCost > 0 {
@@ -368,7 +383,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
-		if p.APIKey.IsTeam() {
+		if p.APIKey.IsTeam() || p.APIKey.IsActivity() {
 			return false, ErrBillingServiceUnavailable
 		}
 		if p.SimpleModeKeyRateLimitOnly {
@@ -434,7 +449,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		if p.Cost.ActualCost > 0 && p.User != nil && p.Subscription != nil {
 			deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, p.Subscription.GroupID, p.Cost.ActualCost)
 		}
-	} else if !p.APIKey.IsTeam() && p.Cost.ActualCost > 0 && p.User != nil {
+	} else if !p.APIKey.IsTeam() && !p.APIKey.IsActivity() && p.Cost.ActualCost > 0 && p.User != nil {
 		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
 	}
 
@@ -448,7 +463,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 	// charge. Without the batch flusher, persist inline with the usage task (in a
 	// worker or its synchronous overflow caller), without spawning detached work.
 	// Synchronous overflow remains backpressure, not a global DB concurrency cap.
-	if !p.APIKey.IsTeam() && !p.IsSubscriptionBill && p.Platform != "" && p.Cost.ActualCost > 0 && p.User != nil && deps.userPlatformQuotaRepo != nil && deps.billingCacheService != nil {
+	if !p.APIKey.IsTeam() && !p.APIKey.IsActivity() && !p.IsSubscriptionBill && p.Platform != "" && p.Cost.ActualCost > 0 && p.User != nil && deps.userPlatformQuotaRepo != nil && deps.billingCacheService != nil {
 		if deps.billingCacheService.HasUserPlatformQuotaLimit(ctx, p.User.ID, p.Platform) {
 			deps.billingCacheService.IncrementUserPlatformQuotaUsage(p.User.ID, p.Platform, p.Cost.ActualCost)
 			if deps.cfg == nil || !deps.cfg.Database.UserPlatformQuotaFlusherEnabled {
@@ -457,7 +472,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		}
 	}
 
-	if !p.APIKey.IsTeam() && deps.balanceNotifyService != nil {
+	if !p.APIKey.IsTeam() && !p.APIKey.IsActivity() && deps.balanceNotifyService != nil {
 		deps.balanceNotifyService.submitUsageNotifications(p, deps, result)
 	}
 }
@@ -1496,6 +1511,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		)
 	}
 	usageLog := &UsageLog{
+		CallSource:               apiKey.CallSource,
 		UserID:                   user.ID,
 		APIKeyID:                 apiKey.ID,
 		AccountID:                account.ID,

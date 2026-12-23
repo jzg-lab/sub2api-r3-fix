@@ -163,6 +163,16 @@ class SwitchTests(unittest.TestCase):
         self.assert_restored("RECOVERED")
         self.assertEqual(self.h.events.count("drain"), 2)
 
+    def test_activity_billing_cannot_restore_old_gateway_after_public_open(self):
+        self.s.p["candidate"]["special_review"] = {"reviewed_files": {d.ACTIVITY_KEY_MIGRATION: "reviewed"}}
+        self.h.bad_public = True
+        with self.assertRaisesRegex(RuntimeError, "billing rollback"):
+            self.s.execute()
+        self.assertEqual(self.s.s["phase"], "NEEDS_ATTENTION")
+        self.assertEqual(self.h.current, "new")
+        self.assertTrue(self.h.marker.exists())
+        self.assertNotIn("start:old", self.h.events)
+
     def test_busy_after_public_open_does_not_stop_candidate(self):
         original_verify = self.h.verify
         def verify(target, public=False):
@@ -426,6 +436,9 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(len(paths), 22)
         paths.extend("backend/migrations/" + name for name in b.REVIEWED_MIGRATIONS if 301 <= int(name[:3]) <= 302)
         self.assertEqual(len(paths), 24)
+        paths.extend("backend/migrations/" + name for name in b.REVIEWED_MIGRATIONS if 303 <= int(name[:3]) <= 310)
+        self.assertEqual(len(paths), 32)
+        self.assertIn(d.ACTIVITY_KEY_MIGRATION, paths)
         for path in paths:
             content = (root / path).read_bytes()
             review = {"status": "approved", "source": "new", "previous_source": "old",
@@ -740,6 +753,20 @@ class PreflightTests(unittest.TestCase):
     def test_retaged_image_blocks_activation(self):
         self.h.inspect.side_effect = lambda *a, **k: {"Id": "changed"}
         with patch.object(d, "evidence"), self.assertRaisesRegex(RuntimeError, "image tag changed"):
+            self.s.preflight()
+
+    def test_activity_rollback_rejected_before_launch_and_preflight(self):
+        config = d.read(Path(d.__file__).with_name("fast-deploy.example.json"))
+        config.update(deploy_dir=str(self.root), maintenance_file=str(self.root / "maintenance"))
+        d.save(self.root / "config.json", config)
+        self.p["candidate"]["special_review"] = {"reviewed_files": {d.ACTIVITY_KEY_MIGRATION: "reviewed"}}
+        d.save(self.root / "prepared.json", self.p)
+        with patch.object(d, "run", side_effect=AssertionError("must not launch")), self.assertRaisesRegex(RuntimeError, "billing rollback"):
+            d.launch(self.root, "rollback")
+        self.assertFalse((self.root / "rollback").exists())
+        self.s.p = self.p
+        self.s.s["mode"] = "rollback"
+        with self.assertRaisesRegex(RuntimeError, "billing rollback"):
             self.s.preflight()
 
     def test_launch_is_detached_has_stop_post_and_cannot_repeat(self):

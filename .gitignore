@@ -157,6 +157,7 @@ docs/*
 !docs/PRODUCTION_RELIABILITY.md
 !docs/local-customizations.md
 !docs/README.md
+!docs/activity-center.md
 !docs/upstream-integration-policy.md
 !docs/upstream-sync-state.md
 !docs/deployment-state.md

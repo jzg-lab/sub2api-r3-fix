@@ -58,8 +58,14 @@ class ManagedDeploymentTests(unittest.TestCase):
         return job
 
     def test_team_migration_allows_activation_but_not_one_click_rollback(self):
+        self.check_billing_migration(d.TEAM_MIGRATION)
+
+    def test_activity_key_migration_allows_activation_but_not_one_click_rollback(self):
+        self.check_billing_migration(d.ACTIVITY_KEY_MIGRATION)
+
+    def check_billing_migration(self, migration):
         job = self.prepared()
-        candidate = {"special_review": {"reviewed_files": {d.TEAM_MIGRATION: "reviewed"}}}
+        candidate = {"special_review": {"reviewed_files": {migration: "reviewed"}}}
         d.save(job / "release/prepared.json", {"backup_at": time.time(), "candidate": candidate})
         self.assertEqual(self.controller.job_status(job)["actions"], ["activate"])
         self.controller.state(job, "ACCEPTED")

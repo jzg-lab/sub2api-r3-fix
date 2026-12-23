@@ -23,7 +23,8 @@ it('groups available items, consolidates recharge options and drops empty groups
   }, false, key => key)
   const groups = groupMenu(entries)
   expect(groups.map(s => s.group)).toEqual(['work','tools','billing','benefits'])
-  expect(groups[3].items.map(i => i.path)).toEqual(['/vip','/activities/checkin'])
+  expect(groups[3].items.map(i => i.path)).toEqual(['/vip','/activities','/activities/checkin'])
+  expect(userMenu({}, true, key => key).some(i => i.path === '/activities')).toBe(false)
   const changed = groupMenu(entries, [
     { path: '/custom/hello', group: 'work', hidden: false },
     { path: '/purchase', group: 'billing', hidden: true },

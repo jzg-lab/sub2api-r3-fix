@@ -752,7 +752,8 @@ func (r *apiKeyRepository) SearchAPIKeys(ctx context.Context, userID int64, keyw
 	return outKeys, nil
 }
 
-// ClearGroupIDByGroupID 将指定分组的所有 API Key 的 group_id 设为 nil
+// ClearGroupIDByGroupID removes ordinary bindings. Campaign keys remain
+// pinned and stop authorizing requests when their group becomes unavailable.
 func (r *apiKeyRepository) ClearGroupIDByGroupID(ctx context.Context, groupID int64) (int64, error) {
 	exec := txAwareSQLExecutor(ctx, r.sql, r.client)
 	result, err := exec.ExecContext(ctx, `
@@ -760,7 +761,7 @@ func (r *apiKeyRepository) ClearGroupIDByGroupID(ctx context.Context, groupID in
  route_group_ids = (SELECT jsonb_agg(v::bigint ORDER BY ord) FROM jsonb_array_elements_text(COALESCE(k.route_group_ids, '[]')) WITH ORDINALITY r(v, ord) WHERE v::bigint <> $1),
  group_id = CASE WHEN k.group_id = $1 THEN (SELECT v::bigint FROM jsonb_array_elements_text(COALESCE(k.route_group_ids, '[]')) WITH ORDINALITY r(v, ord) WHERE v::bigint <> $1 ORDER BY ord LIMIT 1) ELSE k.group_id END,
  updated_at = NOW()
- WHERE k.deleted_at IS NULL AND (k.group_id = $1 OR k.route_group_ids @> jsonb_build_array($1::bigint))`, groupID)
+ WHERE k.deleted_at IS NULL AND k.activity_campaign_id IS NULL AND (k.group_id = $1 OR k.route_group_ids @> jsonb_build_array($1::bigint))`, groupID)
 	if err != nil {
 		return 0, err
 	}
@@ -777,7 +778,7 @@ func (r *apiKeyRepository) UpdateGroupIDByUserAndGroup(ctx context.Context, user
  FROM jsonb_array_elements_text(COALESCE(k.route_group_ids, '[]')) WITH ORDINALITY r(v, ord)
  GROUP BY CASE WHEN v::bigint = $2 THEN $3 ELSE v::bigint END) mapped),
  group_id = CASE WHEN k.group_id = $2 THEN $3 ELSE k.group_id END, updated_at = NOW()
- WHERE k.user_id = $1 AND k.deleted_at IS NULL AND k.team_member_id IS NULL AND (k.group_id = $2 OR k.route_group_ids @> jsonb_build_array($2::bigint))`, userID, oldGroupID, newGroupID)
+ WHERE k.user_id = $1 AND k.deleted_at IS NULL AND k.team_member_id IS NULL AND k.activity_campaign_id IS NULL AND (k.group_id = $2 OR k.route_group_ids @> jsonb_build_array($2::bigint))`, userID, oldGroupID, newGroupID)
 	if err != nil {
 		return 0, err
 	}

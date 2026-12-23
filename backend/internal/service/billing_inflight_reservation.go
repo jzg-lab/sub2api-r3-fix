@@ -265,6 +265,9 @@ func (s *BillingCacheService) ReserveInflight(ctx context.Context, user *User, g
 
 // ReserveFixedCharge checks and reserves a charge whose final amount is already known.
 func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User, apiKey *APIKey, group *Group, subscription *UserSubscription, amount float64) (*InflightReservation, error) {
+	if apiKey.IsActivity() {
+		return nil, ErrActivityTokenUsageRequired
+	}
 	if user == nil || amount <= 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
 		return nil, nil
 	}

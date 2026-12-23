@@ -28,6 +28,9 @@
 
       <!-- Registration Form -->
       <form v-else @submit.prevent="handleRegister" class="space-y-5">
+        <p v-if="campaign" class="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          {{ t('activities.registrationHint', { code: campaign.activity_code }) }}
+        </p>
         <!-- Email Input -->
         <div>
           <label for="email" class="input-label">
@@ -376,6 +379,7 @@ import EmailOAuthButtons from '@/components/auth/EmailOAuthButtons.vue'
 import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt.vue'
 import Icon from '@/components/icons/Icon.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
+import { activityInvite } from '@/features/activities/format'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   buildOAuthLoginStartURL,
@@ -407,6 +411,7 @@ const LOGIN_AGREEMENT_STORAGE_KEY = 'sub2api_login_agreement_consent'
 
 const router = useRouter()
 const route = useRoute()
+const campaign = computed(() => activityInvite(route.query.activity_id, route.query.activity_code))
 const authStore = useAuthStore()
 const appStore = useAppStore()
 
@@ -1058,6 +1063,7 @@ async function handleRegister(): Promise<void> {
       sessionStorage.setItem(
         'register_data',
         JSON.stringify({
+          ...campaign.value,
           email: formData.email,
           password: formData.password,
           turnstile_token:

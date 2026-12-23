@@ -42,6 +42,7 @@ func RegisterAdminRoutes(
 		// 用户管理
 		registerUserManagementRoutes(admin, h)
 		registerTeams(admin, h.Team, panelRateLimiter, true, stepUpAuth)
+		registerActivities(admin, h.Activity, true, stepUpAuth)
 		admin.GET("/membership", h.Redeem.ListMembers)
 		admin.PUT("/membership", h.Redeem.UpdateMembership)
 		admin.PUT("/membership/:id", h.Redeem.AssignMembership)
@@ -134,7 +135,7 @@ func RegisterAdminRoutes(
 		registerChannelMonitorV2Routes(admin, h, settingService)
 
 		// 风控中心
-		registerContentModerationRoutes(admin, h)
+		registerRiskControlRoutes(admin, h)
 
 		// 独立提示词输入审计
 		registerPromptAuditRoutes(admin, h)
@@ -181,9 +182,12 @@ func registerAdminComplianceRoutes(admin *gin.RouterGroup, h *handler.Handlers) 
 	}
 }
 
-func registerContentModerationRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+func registerRiskControlRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	risk := admin.Group("/risk-control")
 	{
+		risk.GET("/calls", h.Admin.CallRisk.List)
+		risk.GET("/calls/observations", h.Admin.CallRisk.Observations)
+		risk.POST("/calls/review", h.Admin.CallRisk.Review)
 		risk.GET("/config", h.Admin.ContentModeration.GetConfig)
 		risk.PUT("/config", h.Admin.ContentModeration.UpdateConfig)
 		risk.POST("/api-keys/test", h.Admin.ContentModeration.TestAPIKeys)

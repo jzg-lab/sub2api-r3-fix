@@ -43,6 +43,7 @@ const messages: Record<string, string> = {
   'admin.usage.allBillingTypes': 'All billing types',
   'admin.usage.billingTypeBalance': 'Balance',
   'admin.usage.billingTypeSubscription': 'Subscription',
+  'activities.keySource': 'Activity reward',
   'admin.usage.allBillingModes': 'All billing modes',
   'admin.usage.billingModeToken': 'Token',
   'admin.usage.billingModePerRequest': 'Per request',
@@ -231,6 +232,29 @@ describe('user UsageView', () => {
     }))
     expect(list).toHaveBeenCalledWith(1, 100)
     expect(getAvailable).toHaveBeenCalled()
+  })
+
+  it('filters personal usage and charts by activity rewards and clears the filter', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      billingTypeOptions: { value: number | null; label: string }[]
+      filters: { billing_type: number | null }
+      applyFilters: () => void
+      resetFilters: () => void
+    }
+    expect(vm.billingTypeOptions).toContainEqual({ value: 2, label: 'Activity reward' })
+    vm.filters.billing_type = 2
+    vm.applyFilters()
+    await flushPromises()
+    expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 2 }), expect.anything())
+    for (const fetch of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
+      expect(fetch).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 2 }))
+    }
+    vm.resetFilters()
+    await flushPromises()
+    expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: null }), expect.anything())
+    wrapper.unmount()
   })
 
   it('propagates and resets the native compaction filter across page requests', async () => {

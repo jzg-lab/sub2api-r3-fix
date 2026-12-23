@@ -54,6 +54,14 @@ REVIEWED_MIGRATIONS = {
     "300_cache_filter_line_window_notx.sql": "7681d767bfc7bd381f5c647216816fd3da401be1339d0e70491aa16601948a5a",
     "301_team_collaboration.sql": "274174d08add549fc1a99302fdc300bed16a7c6d8d8728878038f9d32fe186a4",
     "302_team_keys_index_notx.sql": "b281d96260e66c3321c9be42993b70ff161b77440652572c305125af7d879182",
+    "303_activity_campaigns.sql": "810a7de81af6fcc03647906ec06231318fe733322e5fa974d88be89a8463435e",
+    "304_activity_members_and_grants.sql": "e3db11dd6fdae4026ef8c4ecf9115ddc42c3167cfddcf0a3fc14bda81c930153",
+    "305_activity_api_key_funding.sql": "50a0abd864e384e61d872851d233902893f2f4442b77b45bccd1ea58472ee21e",
+    "306_activity_visibility.sql": "da9bd310a48dabd18699790090a7518fe8bd47ce02982a940bac1b2f8d11f375",
+    "307_usage_call_source.sql": "e50f3d25495b580fd74c1e724685daff02e546fb293ba38fde803186e8e42b23",
+    "308_activity_daily_budget.sql": "dc615cca8db837f3157d07756589e2b0d60b6ce1b9f2e0dd3b1774880c85ddf3",
+    "309_activity_freeze_warnings.sql": "478e8a0ea52cbf914bfe47d8953d76c49c33347e534d6c14a458cd084d0e8a25",
+    "310_call_risk_reviews.sql": "cf391e2a57dfff361fd9305bd6535c0bb0b3d22b9261080ddf7f7af2d445cf21",
 }
 REVIEWED_RUNNER_FILES = {
     "backend/internal/repository/migrations_runner.go": "3d9dcfc98b5feecc6d78ba9f6f07162250f0cd37dd2f30280709bed5d8e90754",

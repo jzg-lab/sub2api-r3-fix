@@ -683,7 +683,7 @@ const userIcons: Record<string, unknown> = {
   '/monitor': SignalIcon, '/available-channels': ChannelIcon, '/quality-test': SignalIcon,
   '/settings/mcp': MCPIcon, '/purchase': RechargeSubscriptionIcon, '/orders': OrderListIcon,
   '/subscriptions': CreditCardIcon, '/vip': MemberMark, '/redeem': GiftIcon,
-  '/activities/checkin': TicketIcon, '/affiliate': UsersIcon
+  '/activities': GiftIcon, '/activities/checkin': TicketIcon, '/affiliate': UsersIcon
 }
 const userItems = computed(() => userMenu(appStore.cachedPublicSettings, authStore.isSimpleMode, t)
   .map(item => ({ ...item, icon: userIcons[item.path] ?? (item.group === 'billing' ? TicketIcon : ChartIcon) })))
@@ -711,6 +711,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/teams', label: t('teams.adminTitle'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/membership', label: t('membership.admin'), icon: MemberMark },
+    { path: '/admin/activities', label: t('activities.admin'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groupsAndSubscriptions'), icon: FolderIcon, hideInSimpleMode: true },
     {
       path: '/admin/channels',
@@ -732,10 +733,11 @@ const adminNavItems = computed((): NavItem[] => {
       label: t('nav.securityAudit'),
       icon: ShieldIcon,
       expandOnly: true,
-      featureFlag: flagRiskControl,
       children: [
-        { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon },
-        { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: ShieldIcon },
+        { path: '/admin/risk-control/calls', label: t('callRisk.activity'), icon: GiftIcon, featureFlag: () => !authStore.isSimpleMode },
+        { path: '/admin/risk-control/daily', label: t('callRisk.daily'), icon: SignalIcon },
+        { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon, featureFlag: flagRiskControl },
+        { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: ShieldIcon, featureFlag: flagRiskControl },
       ],
     },
     { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
@@ -825,6 +827,7 @@ function handleMenuItemClick(itemPath: string) {
 }
 
 function isActive(path: string): boolean {
+  if (path === '/activities' && route.path === '/activities/checkin') return false
   return route.path === path || route.path.startsWith(path + '/')
 }
 

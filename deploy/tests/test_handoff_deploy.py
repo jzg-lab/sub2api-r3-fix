@@ -257,9 +257,15 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn("blue:serve", self.host.events)
 
     def test_team_billing_never_restores_an_unaware_gateway_after_traffic_moves(self):
-        self.switch.p["candidate"]["special_review"] = {"reviewed_files": {d.TEAM_MIGRATION: "reviewed"}}
+        self.check_billing_rollback(d.TEAM_MIGRATION)
+
+    def test_activity_keys_never_return_to_balance_billing_after_traffic_moves(self):
+        self.check_billing_rollback(d.ACTIVITY_KEY_MIGRATION)
+
+    def check_billing_rollback(self, migration):
+        self.switch.p["candidate"]["special_review"] = {"reviewed_files": {migration: "reviewed"}}
         self.switch.s["mode"] = "rollback"
-        with self.assertRaisesRegex(RuntimeError, "team billing rollback"):
+        with self.assertRaisesRegex(RuntimeError, "billing rollback"):
             h.Switch.preflight(self.switch)
         self.assertEqual(self.host.events, [])
         self.switch.s["mode"] = "activate"
@@ -267,7 +273,7 @@ class HandoffTests(unittest.TestCase):
         self.host.states = {"blue": "active", "green": "serving_paused"}
         self.switch.state("RECOVERING", touched=True)
         d.atomic(self.host.pending, str(self.attempt).encode())
-        with self.assertRaisesRegex(RuntimeError, "team billing rollback"):
+        with self.assertRaisesRegex(RuntimeError, "billing rollback"):
             self.switch.recover()
         self.assertEqual(self.switch.s["phase"], "NEEDS_ATTENTION")
         self.assertNotIn("blue:serve", self.host.events)

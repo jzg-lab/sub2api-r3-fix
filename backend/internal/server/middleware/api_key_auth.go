@@ -104,6 +104,10 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		apiKey, err := apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
 		if err != nil {
+			if errors.Is(err, service.ErrActivityAllowance) {
+				AbortWithError(c, 403, "ACTIVITY_ALLOWANCE_UNAVAILABLE", service.ErrActivityAllowance.Message)
+				return
+			}
 			if errors.Is(err, service.ErrAPIKeyNotFound) {
 				recordInvalidAuthFailure(c, apiKeyService)
 				MarkIngressRejected(c, IngressRejectInvalidAPIKey)
@@ -124,6 +128,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		// apiKey 已加载（含 User/Group）。即便后续因分组停用/Key 停用/用户停用/
 		// IP 限制等早退中断，也让 Ops 错误日志能回退取到 user/group/platform。
+		apiKey = withCallSource(c, cfg, apiKey)
 		SetOpsFallbackAPIKey(c, apiKey)
 
 		// ── 3. 基础鉴权（始终执行） ─────────────────────────────────
@@ -183,6 +188,10 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 			isBatchImageJobManagement(c.Request.Method, c.Request.URL.Path) ||
 			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
 
+		if apiKey.IsActivity() && (cfg.RunMode == config.RunModeSimple || !apiKey.ActivityGroupAllowed() || (!skipBilling && apiKey.Activity.Remaining <= 0)) {
+			AbortWithError(c, 403, "ACTIVITY_ALLOWANCE_UNAVAILABLE", service.ErrActivityAllowance.Message)
+			return
+		}
 		if apiKey.IsTeam() {
 			res, teamErr := apiKeyService.BeginTeamRequest(c.Request.Context(), apiKey, skipBilling)
 			if teamErr != nil {
@@ -269,7 +278,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 				return
 			}
 
-			if subscription == nil && !deferRoute && !apiKey.IsTeam() && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+			if subscription == nil && !deferRoute && !apiKey.IsTeam() && !apiKey.IsActivity() && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 				AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 				return
 			}
@@ -452,6 +461,9 @@ func abortIfAPIKeyGroupNotAllowed(c *gin.Context, apiKey *service.APIKey) bool {
 }
 
 func validateAPIKeyGroupAllowed(apiKey *service.APIKey) bool {
+	if apiKey.IsActivity() {
+		return apiKey.ActivityGroupAllowed()
+	}
 	if apiKey == nil || apiKey.GroupID == nil || apiKey.User == nil || apiKey.Group == nil {
 		return true
 	}
