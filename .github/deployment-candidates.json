@@ -581,5 +581,21 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51130209716"
+  },
+  {
+    "id": "r17-45",
+    "source": "1cb76c2dd4fcf1165548e7450a4441ad5a8ec2e0",
+    "previous_source": "a641c827a7dd5ad0de66417b9d24b6ddc5732889",
+    "version": "v0.2.30+r17.45",
+    "channel": "special",
+    "summary": "活动中心、分组活动 Key、活动与日常调用风控、排行榜展示调整及计费回退保护。 同步修复两项前端依赖。",
+    "review": "主线前端构建、3866 项前端测试、Go 单测、隔离仓储回归、部署工具和候选测试通过。原推广与历史迁移保留。旧版不识别活动 Key，禁止直接退回。 首次 CI #189 拦截前端锁文件的两项高危依赖，用户授权升级 axios 1.23.0、es-toolkit 1.54.0。重新冻结安装、前端构建、检查、3866 项测试和嵌入校验通过，无安全豁免。",
+    "reviewed_by": "Codex 按用户授权核对 r17.44 至活动中心合并提交的差异与旧网关计费风险。",
+    "input_source": "4d5971679bbe0317bc5be0f5c092fdcd305b3b88",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51416002035",
+    "reason": "固定 303 至 310 摘要，断网空库、备份恢复库和现场签名插件演练。备份并更新控制器回退保护，备份生产，锁内核验账本并迁移，临时禁止活动 Key 写入。蓝绿交接验收、旧槽排空与核验门禁后解除临时约束。",
+    "rollback_plan": "禁用本次一键回退。异常先冻结活动 Key 写入与接入，排空在途与待结算任务并人工核账，确认旧网关无法接收活动 Key 才能人工恢复，否则向前修复。"
   }
 ]
