@@ -1,15 +1,15 @@
 {
   "status": "approved",
   "channel": "special",
-  "source": "7b540dc4685904b7c77d4cf13edafaaf949ee49f",
+  "source": "4d5971679bbe0317bc5be0f5c092fdcd305b3b88",
   "previous_source": "a641c827a7dd5ad0de66417b9d24b6ddc5732889",
   "official_version": "0.2.30",
   "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
   "integration_source": "407a6e011592367c4f120483c0652f1619308cbf",
   "official_evidence": "沿用官方 v0.2.30 的既有整合，详见 docs/upstream-sync-state.md。此次仅本地修订，无新上游。",
   "reviewed_by": "Codex 按用户授权核对 r17.44 至活动中心合并提交的差异与旧网关计费风险。",
-  "summary": "活动中心、分组活动 Key、活动与日常调用风控、排行榜展示调整及计费回退保护。",
-  "evidence": "主线前端构建、3866 项前端测试、Go 单测、隔离仓储回归、部署工具和候选测试通过。原推广与历史迁移保留。旧版不识别活动 Key，禁止直接退回。",
+  "summary": "活动中心、分组活动 Key、活动与日常调用风控、排行榜展示调整及计费回退保护。 同步修复两项前端依赖。",
+  "evidence": "主线前端构建、3866 项前端测试、Go 单测、隔离仓储回归、部署工具和候选测试通过。原推广与历史迁移保留。旧版不识别活动 Key，禁止直接退回。 首次 CI #189 拦截前端锁文件的两项高危依赖，用户授权升级 axios 1.23.0、es-toolkit 1.54.0。重新冻结安装、前端构建、检查、3866 项测试和嵌入校验通过，无安全豁免。",
   "compatibility": {
     "data": "reviewed_change",
     "config": "unchanged",
