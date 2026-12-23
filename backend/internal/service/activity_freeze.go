@@ -23,7 +23,7 @@ func (s *ActivityService) freezeActivityBalance(ctx context.Context, id, actor i
 			return ErrActivityInvalid
 		}
 	}
-	report, err := ReadCallRisk(ctx, s.db, CallRiskFilter{Scope: "activity", CampaignID: id})
+	report, err := readCallRisk(ctx, s.db, CallRiskFilter{Scope: "activity", CampaignID: id})
 	if err != nil {
 		return err
 	}

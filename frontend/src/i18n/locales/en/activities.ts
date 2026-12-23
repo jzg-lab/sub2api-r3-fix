@@ -1,4 +1,10 @@
 export default {
+  captchaStatus: {
+    checking: 'Checking CAPTCHA settings…', enabled: 'CAPTCHA enabled · {provider}', disabled: 'CAPTCHA is off',
+    unknown: 'Unable to verify CAPTCHA settings. Check them before opening the campaign.', tencent: 'Tencent Cloud', aliyun: 'Alibaba Cloud',
+    manual: 'Claims from newcomers and non-exempt referrers will require manual review. Enable CAPTCHA before making this campaign visible to reduce the queue.',
+    path: 'Go to Settings → Security & Authentication → CAPTCHA. This setting also affects sign-in and registration.'
+  },
   freezeNotice: {
     title: 'Campaign reward notice', amount: '{n} tokens frozen', acknowledge: 'Got it', details: 'View my rewards',
     intro: 'An administrator has temporarily frozen these rewards for review. Your wallet, subscriptions and other campaigns are unaffected.',

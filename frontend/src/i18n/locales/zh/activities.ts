@@ -1,4 +1,10 @@
 export default {
+  captchaStatus: {
+    checking: '正在检查人机验证设置…', enabled: '已启用人机验证 · {provider}', disabled: '未启用人机验证',
+    unknown: '无法确认人机验证设置，请在开放活动前核对。', tencent: '腾讯云', aliyun: '阿里云',
+    manual: '新人和需要验证的邀请人申请领奖时，都要由管理员人工复核。建议先启用人机验证，再对外展示活动，以减少待审量。',
+    path: '设置位置为「系统设置 → 安全与认证 → 人机验证」。该开关也影响登录和注册。'
+  },
   freezeNotice: {
     title: '活动奖励使用提醒', amount: '已冻结 {n} Token', acknowledge: '我知道了', details: '查看我的奖励',
     intro: '为保护活动权益，管理员已暂时冻结这笔赠送额度。普通余额、订阅和其他活动不受影响。',

@@ -75,6 +75,7 @@
         </BaseDialog>
         <BaseDialog :show="!!visibilityItem" :title="t('activities.' + (visibilityItem?.hidden ? 'show' : 'hide'))" width="narrow" @close="visibilityItem = undefined">
           <p v-if="visibilityItem" class="text-sm leading-6">{{ t('activities.' + (visibilityItem.hidden ? 'showConfirm' : 'hideConfirm'), { title: visibilityItem.title }) }}</p>
+          <ActivityCaptchaStatus v-if="visibilityItem?.hidden && visibilityItem.phase !== 'ended'" />
           <template #footer>
             <button type="button" class="btn btn-secondary" @click="visibilityItem = undefined">{{ t('activities.back') }}</button>
             <button v-if="visibilityItem" type="button" class="btn btn-primary" :disabled="busy" @click="changeVisibility(visibilityItem)">{{ t('activities.' + (visibilityItem.hidden ? 'show' : 'hide')) }}</button>
@@ -177,6 +178,7 @@
             </div>
             <p class="rounded-lg bg-gray-50 p-3 leading-6 dark:bg-dark-800">{{ t('activities.' + (publishHidden ? 'hiddenHint' : 'visibleHint')) }}</p>
           </fieldset>
+          <ActivityCaptchaStatus v-if="publishing" />
           <p class="mt-2 text-sm leading-6">{{ t('activities.locked') }}</p>
           <template #footer>
             <button type="button" class="btn btn-secondary" @click="publishing = false">{{ t('activities.back') }}</button>
@@ -219,6 +221,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
 import ActivityCard from '@/features/activities/ActivityCard.vue'
+import ActivityCaptchaStatus from '@/features/activities/ActivityCaptchaStatus.vue'
 import ActivityReport from '@/features/activities/ActivityReport.vue'
 import EarlyEndDialog from '@/features/activities/EarlyEndDialog.vue'
 import RewardRules from '@/features/activities/RewardRules.vue'

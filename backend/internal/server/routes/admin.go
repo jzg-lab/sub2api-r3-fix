@@ -186,6 +186,8 @@ func registerRiskControlRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	risk := admin.Group("/risk-control")
 	{
 		risk.GET("/calls", h.Admin.CallRisk.List)
+		risk.GET("/calls/observations", h.Admin.CallRisk.Observations)
+		risk.POST("/calls/review", h.Admin.CallRisk.Review)
 		risk.GET("/config", h.Admin.ContentModeration.GetConfig)
 		risk.PUT("/config", h.Admin.ContentModeration.UpdateConfig)
 		risk.POST("/api-keys/test", h.Admin.ContentModeration.TestAPIKeys)

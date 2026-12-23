@@ -107,3 +107,114 @@ func TestCallRiskPerCampaignAndUser(t *testing.T) {
 	mobile[3].Recent = 1
 	require.Empty(t, read(mobile).Signals)
 }
+
+func TestCallRiskRotationAndFalsePositives(t *testing.T) {
+	now := time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)
+	group := func() []CallRiskEvidence {
+		rows := make([]CallRiskEvidence, 3)
+		for i := range rows {
+			start := now.Add(time.Duration(i*7-24) * time.Minute)
+			rows[i] = CallRiskEvidence{UserID: int64(i + 1), Source: "private", model: "m", FirstAt: start, LastAt: start.Add(2 * time.Minute), Requests: 5, Recent: 5, RecentTokens: 500000, Tokens: 500000, TotalTokens: 625000}
+		}
+		return rows
+	}
+	grade := func(kind string, rows []CallRiskEvidence) CallRiskSignal {
+		s := CallRiskSignal{Kind: kind}
+		s.classify(rows)
+		return s
+	}
+	ev := group()
+	slices.Reverse(ev)
+	s := grade("invite_cluster", ev)
+	require.Equal(t, "high", s.Level)
+	require.Equal(t, 3, s.Rotation)
+	require.True(t, s.SameModel)
+	require.Equal(t, 1, ev[2].Turn)
+	require.Equal(t, 3, ev[0].Turn)
+	withOutlier := append(group(), CallRiskEvidence{UserID: 4, model: "different", Requests: 5, Tokens: 500000, TotalTokens: 500000, FirstAt: now.Add(-7 * time.Minute), LastAt: now.Add(-time.Minute)})
+	chain := grade("invite_cluster", withOutlier)
+	require.Equal(t, "high", chain.Level)
+	require.Equal(t, 3, chain.Rotation)
+	require.Zero(t, withOutlier[3].Turn)
+	require.Equal(t, "high", grade("shared_source", group()).Level)
+	// Shared offices, overlap and long idle periods cannot prove rotation.
+	for _, tt := range []struct {
+		name   string
+		change func(*CallRiskEvidence)
+		level  string
+	}{
+		{"light user", func(e *CallRiskEvidence) { e.RecentTokens-- }, "low"},
+		{"few calls", func(e *CallRiskEvidence) { e.Recent-- }, "low"},
+		{"diluted by unknown source", func(e *CallRiskEvidence) { e.TotalTokens++ }, "low"},
+		{"overlap", func(e *CallRiskEvidence) { e.FirstAt = e.FirstAt.Add(-6 * time.Minute) }, "medium"},
+		{"same instant", func(e *CallRiskEvidence) { e.FirstAt = e.FirstAt.Add(-5 * time.Minute) }, "medium"},
+		{"pause", func(e *CallRiskEvidence) { e.FirstAt = e.FirstAt.Add(time.Millisecond) }, "medium"},
+		{"single timestamp", func(e *CallRiskEvidence) { e.FirstAt = e.LastAt }, "medium"},
+		{"multiple models", func(e *CallRiskEvidence) { e.model = "" }, "medium"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			v := group()
+			tt.change(&v[1])
+			require.Equal(t, tt.level, grade("shared_source", v).Level)
+		})
+	}
+	ev = group()
+	ev[1].model = "other"
+	ev[0].NearLimit = true
+	require.Equal(t, "medium", grade("invite_cluster", ev).Level)
+	ev[1].NearLimit = true
+	s = grade("invite_cluster", ev)
+	require.Equal(t, "high", s.Level)
+	require.Equal(t, 2, s.NearLimit)
+	require.False(t, s.SameModel)
+	ev = group()
+	for i := range ev {
+		ev[i].RecentTokens = 0
+		ev[i].Recent = 0
+	}
+	require.Equal(t, "high", grade("invite_cluster", ev).Level)
+	require.Equal(t, "low", grade("shared_source", ev).Level)
+	mobile := append(group(), group()[0])
+	require.Equal(t, "medium", grade("many_sources", mobile).Level)
+	mobile[0].Recent--
+	require.Equal(t, "low", grade("many_sources", mobile).Level)
+	mobile[0].Recent++
+	mobile[0].RecentTokens--
+	require.Equal(t, "low", grade("many_sources", mobile).Level)
+}
+
+func TestCallRiskReviewKeyFollowsMembershipNotDisplayOrder(t *testing.T) {
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	f := CallRiskFilter{Scope: "daily", ReviewerID: 23}
+	ev := make([]CallRiskEvidence, 55)
+	for i := range ev {
+		ev[i] = CallRiskEvidence{UserID: int64(i + 1), Source: "a"}
+	}
+	s := CallRiskSignal{Kind: "shared_source", Level: "medium"}
+	s.identify(f, ev, now)
+	key, id := s.key, s.ID
+	require.NotEmpty(t, key)
+	slices.Reverse(ev)
+	ev[0].Tokens = 251
+	s.identify(f, ev, now.Add(time.Hour))
+	require.Equal(t, key, s.key)
+	require.Equal(t, id, s.ID)
+	s.identify(f, ev, now.Add(24*time.Hour))
+	require.Equal(t, key, s.key)
+	require.NotEqual(t, id, s.ID)
+	ev[54].UserID = 101
+	s.identify(f, ev, now)
+	require.NotEqual(t, key, s.key)
+	ev[54].UserID = 1
+	s.Level = "high"
+	s.identify(f, ev, now)
+	require.NotEqual(t, key, s.key)
+	s.Level = "medium"
+	f.GroupID = 12
+	s.identify(f, ev, now)
+	require.NotEqual(t, key, s.key)
+	f.GroupID = 0
+	f.ReviewerID++
+	s.identify(f, ev, now)
+	require.NotEqual(t, key, s.key)
+}

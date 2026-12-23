@@ -17,6 +17,8 @@ type CallRiskFilter struct {
 	GroupID    int64  `form:"group_id"`
 	CampaignID int64  `form:"campaign_id"`
 	Scope      string `form:"scope"`
+	Queue      string `form:"queue"`
+	ReviewerID int64  `form:"-"`
 }
 
 type CallRiskSummary struct {
@@ -30,38 +32,55 @@ type CallRiskSummary struct {
 	Clusters      int       `json:"clusters"`
 	Shared        int       `json:"shared"`
 	Spread        int       `json:"spread"`
+	High          int       `json:"high"`
+	Medium        int       `json:"medium"`
+	Low           int       `json:"low"`
 	ProxyRequests int64     `json:"proxy_requests"`
 }
 
 type CallRiskReport struct {
 	CallRiskSummary
+	Queue   *CallRiskQueue   `json:"queue,omitempty"`
 	Signals []CallRiskSignal `json:"signals"`
 }
 
 type CallRiskSignal struct {
-	AlsoShared bool               `json:"also_shared,omitempty"`
-	Kind       string             `json:"kind"`
-	CampaignID int64              `json:"campaign_id,omitempty"`
-	InviterID  int64              `json:"inviter_id,omitempty"`
-	Count      int                `json:"count"`
-	Requests   int64              `json:"requests"`
-	Tokens     int64              `json:"tokens"`
-	LastAt     time.Time          `json:"last_at"`
-	Evidence   []CallRiskEvidence `json:"evidence"`
+	ID           string          `json:"id,omitempty"`
+	Level        string          `json:"level"`
+	Review       *CallRiskReview `json:"review,omitempty"`
+	RecentTokens int64           `json:"recent_tokens"`
+	Heavy        int             `json:"heavy,omitempty"`
+	Rotation     int             `json:"rotation,omitempty"`
+	SameModel    bool            `json:"same_model,omitempty"`
+	NearLimit    int             `json:"near_limit,omitempty"`
+	key          string
+	AlsoShared   bool               `json:"also_shared,omitempty"`
+	Kind         string             `json:"kind"`
+	CampaignID   int64              `json:"campaign_id,omitempty"`
+	InviterID    int64              `json:"inviter_id,omitempty"`
+	Count        int                `json:"count"`
+	Requests     int64              `json:"requests"`
+	Tokens       int64              `json:"tokens"`
+	LastAt       time.Time          `json:"last_at"`
+	Evidence     []CallRiskEvidence `json:"evidence"`
 }
 
 type CallRiskEvidence struct {
-	UserID      int64              `json:"user_id"`
-	Source      string             `json:"source"`
-	Keys        int                `json:"keys"`
-	Requests    int64              `json:"requests"`
-	Recent      int64              `json:"recent"`
-	Minutes     int                `json:"minutes"` // Bit 0 is the oldest of the last 30 minutes.
-	Reward      *CallRewardBalance `json:"reward,omitempty"`
-	Tokens      int64              `json:"tokens"`
-	TotalTokens int64              `json:"total_tokens"`
-	FirstAt     time.Time          `json:"first_at"`
-	LastAt      time.Time          `json:"last_at"`
+	UserID       int64  `json:"user_id"`
+	Source       string `json:"source"`
+	Keys         int    `json:"keys"`
+	Requests     int64  `json:"requests"`
+	Recent       int64  `json:"recent"`
+	RecentTokens int64  `json:"recent_tokens"`
+	Turn         int    `json:"turn,omitempty"`
+	NearLimit    bool   `json:"near_limit,omitempty"`
+	model        string
+	Minutes      int                `json:"minutes"` // Bit 0 is the oldest of the last 30 minutes.
+	Reward       *CallRewardBalance `json:"reward,omitempty"`
+	Tokens       int64              `json:"tokens"`
+	TotalTokens  int64              `json:"total_tokens"`
+	FirstAt      time.Time          `json:"first_at"`
+	LastAt       time.Time          `json:"last_at"`
 }
 
 type CallRewardBalance struct {
@@ -84,6 +103,8 @@ WITH per_key AS (
  SELECT ul.user_id,ul.api_key_id,ul.call_source,ul.billing_type=$4 AS activity,
    count(*) AS logs, count(*) FILTER (WHERE tokens>0) AS requests,
    count(*) FILTER (WHERE tokens>0 AND ul.created_at >= $1::timestamptz-interval '30 minutes') AS recent,
+   sum(tokens) FILTER (WHERE ul.created_at >= $1::timestamptz-interval '30 minutes') AS recent_tokens,
+   min(ul.model) FILTER (WHERE tokens>0) AS first_model, max(ul.model) FILTER (WHERE tokens>0) AS last_model,
    bit_or(1 << floor(extract(epoch FROM (ul.created_at-($1::timestamptz-interval '30 minutes')))/60)::int)
     FILTER (WHERE tokens>0 AND ul.created_at >= $1::timestamptz-interval '30 minutes') AS minutes,
    sum(tokens) AS tokens,min(ul.created_at) FILTER (WHERE tokens>0) AS first_at,
@@ -100,6 +121,7 @@ WITH per_key AS (
 SELECT p.user_id,p.call_source,COALESCE(m.campaign_id,0),COALESCE(m.inviter_id,0),
  count(DISTINCT p.api_key_id) FILTER (WHERE p.requests>0),
  sum(p.logs),sum(p.requests),sum(p.recent),COALESCE(bit_or(p.minutes),0),sum(p.tokens),
+ COALESCE(sum(p.recent_tokens),0),CASE WHEN min(p.first_model)=max(p.last_model) THEN min(p.first_model) ELSE '' END,
  COALESCE(min(p.first_at),$1),COALESCE(max(p.last_at),$1)
 FROM per_key p
 LEFT JOIN api_keys k ON p.activity AND k.id=p.api_key_id AND k.user_id=p.user_id AND k.billing_source='activity'
@@ -123,10 +145,17 @@ LIMIT 1`
 var ErrCallRiskFilter = infraerrors.BadRequest("CALL_RISK_FILTER", "请检查调用预警的筛选条件")
 
 func ReadCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskReport, error) {
+	report, err := readCallRisk(ctx, db, f)
+	report.Signals = report.Signals[:min(len(report.Signals), 100)]
+	return report, err
+}
+
+func readCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskReport, error) {
 	if f.Scope == "" {
 		f.Scope = "all"
 	}
-	if f.GroupID < 0 || f.CampaignID < 0 || (f.Scope != "all" && f.Scope != "activity" && f.Scope != "daily") || (f.CampaignID > 0 && f.Scope != "activity") {
+	if f.GroupID < 0 || f.CampaignID < 0 || (f.Scope != "all" && f.Scope != "activity" && f.Scope != "daily") || (f.CampaignID > 0 && f.Scope != "activity") ||
+		(f.Queue != "" && (f.Scope == "all" || (f.Queue != "focus" && f.Queue != "low" && f.Queue != "handled"))) {
 		return CallRiskReport{}, ErrCallRiskFilter
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
@@ -148,13 +177,16 @@ func ReadCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskRe
 		}
 		var row callRiskRow
 		var source []byte
-		if err = rows.Scan(&row.UserID, &source, &row.campaign, &row.inviter, &row.Keys, &row.logs, &row.Requests, &row.Recent, &row.Minutes, &row.Tokens, &row.FirstAt, &row.LastAt); err != nil {
+		if err = rows.Scan(&row.UserID, &source, &row.campaign, &row.inviter, &row.Keys, &row.logs, &row.Requests, &row.Recent, &row.Minutes, &row.Tokens, &row.RecentTokens, &row.model, &row.FirstAt, &row.LastAt); err != nil {
 			return CallRiskReport{}, err
 		}
 		row.Source = string(source)
 		data = append(data, row)
 	}
 	if err = rows.Err(); err != nil {
+		return CallRiskReport{}, err
+	}
+	if err := markCallRiskSpend(ctx, db, data); err != nil {
 		return CallRiskReport{}, err
 	}
 	return analyzeCallRisk(now, f, data, string(proxy)), nil
@@ -165,7 +197,13 @@ type callAccount struct{ campaign, uid int64 }
 // Load only the displayed account/campaign pairs, in one query. Monitoring and
 // daily calls never need a grant list. The write rechecks the exact grants.
 func ReadAdminCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskReport, error) {
-	report, err := ReadCallRisk(ctx, db, f)
+	if f.Scope == "" || f.Scope == "all" {
+		return ReadCallRisk(ctx, db, f)
+	}
+	report, err := readCallRisk(ctx, db, f)
+	if err == nil {
+		err = report.applyCallRiskReviews(ctx, db, f)
+	}
 	if err != nil || f.Scope != "activity" || len(report.Signals) == 0 {
 		return report, err
 	}
@@ -256,7 +294,7 @@ func analyzeCallRisk(now time.Time, f CallRiskFilter, rows []callRiskRow, proxy 
 		endpoint := callEndpoint{r.campaign, r.Source}
 		r.TotalTokens = totals[callAccount{r.campaign, r.UserID}]
 		if r.campaign > 0 && r.inviter > 0 && r.Requests >= 5 {
-			if r.TotalTokens > 0 && r.Tokens >= r.TotalTokens-r.TotalTokens/5 {
+			if concentrated(r.CallRiskEvidence) {
 				k := callChain{endpoint, r.inviter}
 				chains[k] = append(chains[k], r.CallRiskEvidence)
 			}
@@ -269,10 +307,16 @@ func analyzeCallRisk(now time.Time, f CallRiskFilter, rows []callRiskRow, proxy 
 		}
 		k := callOrigin{endpoint, r.UserID}
 		e := origins[k]
+		if e.Requests == 0 {
+			e.model = r.model
+		} else if e.model != r.model {
+			e.model = ""
+		}
 		e.UserID, e.Source, e.TotalTokens = r.UserID, r.Source, r.TotalTokens
 		e.Keys += r.Keys
 		e.Requests += r.Requests
 		e.Recent += r.Recent
+		e.RecentTokens += r.RecentTokens
 		e.Minutes |= r.Minutes
 		e.Tokens += r.Tokens
 		if e.FirstAt.IsZero() || r.FirstAt.Before(e.FirstAt) {
@@ -298,6 +342,18 @@ func analyzeCallRisk(now time.Time, f CallRiskFilter, rows []callRiskRow, proxy 
 	flagged := map[int64]bool{}
 	add := func(kind string, campaign, inviter int64, ev []CallRiskEvidence) {
 		s := CallRiskSignal{Kind: kind, CampaignID: campaign, InviterID: inviter, Count: len(ev)}
+		s.classify(ev)
+		switch s.Level {
+		case "high":
+			out.High++
+		case "medium":
+			out.Medium++
+		default:
+			out.Low++
+		}
+		if f.ReviewerID > 0 {
+			s.identify(f, ev, now)
+		}
 		for i := range ev {
 			e := &ev[i]
 			flagged[e.UserID] = true
@@ -311,6 +367,15 @@ func analyzeCallRisk(now time.Time, f CallRiskFilter, rows []callRiskRow, proxy 
 			e.Source = fmt.Sprintf("%X", digest[:5])
 		}
 		slices.SortFunc(ev, func(a, b CallRiskEvidence) int {
+			if a.Turn != b.Turn {
+				if a.Turn == 0 {
+					return 1
+				}
+				if b.Turn == 0 {
+					return -1
+				}
+				return cmp.Compare(a.Turn, b.Turn)
+			}
 			return cmp.Or(b.LastAt.Compare(a.LastAt), cmp.Compare(a.UserID, b.UserID), cmp.Compare(a.Source, b.Source))
 		})
 		s.Evidence = ev[:min(len(ev), 50)]
@@ -356,6 +421,9 @@ func analyzeCallRisk(now time.Time, f CallRiskFilter, rows []callRiskRow, proxy 
 	}
 	out.FlaggedUsers = len(flagged)
 	slices.SortFunc(out.Signals, func(a, b CallRiskSignal) int {
+		if a.Level != b.Level {
+			return cmp.Compare(levelOrder(a.Level), levelOrder(b.Level))
+		}
 		if a.Kind != b.Kind {
 			if a.Kind == "invite_cluster" {
 				return -1
@@ -368,6 +436,5 @@ func analyzeCallRisk(now time.Time, f CallRiskFilter, rows []callRiskRow, proxy 
 			cmp.Compare(a.CampaignID, b.CampaignID), cmp.Compare(a.InviterID, b.InviterID),
 			cmp.Compare(a.Evidence[0].Source, b.Evidence[0].Source), cmp.Compare(a.Evidence[0].UserID, b.Evidence[0].UserID), cmp.Compare(a.Kind, b.Kind))
 	})
-	out.Signals = out.Signals[:min(len(out.Signals), 100)]
 	return out
 }

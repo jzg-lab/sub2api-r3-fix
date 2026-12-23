@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Activity, ActivityConfig, ActivityList, ActivityProgress, ActivityReport, ActivityRewardSummary } from '@/api/activities'
 import RewardProgress from '../RewardProgress.vue'
 import { activityAPI } from '@/api/activities'
+import * as authAPI from '@/api/auth'
 import adminComplianceAPI from '@/api/admin/compliance'
 import { getAll } from '@/api/admin/groups'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
@@ -15,6 +16,7 @@ import Invitation from '@/views/ActivityInvitationView.vue'
 import activities from '@/i18n/locales/zh/activities'
 import callRisk from '@/i18n/locales/zh/callRisk'
 import { milestones, rewardBands } from '../format'
+import ActivityCaptchaStatus from '../ActivityCaptchaStatus.vue'
 import { activityInvite, available, beijing, copySettings, currentPhase, fromBeijing, inviteURL, tokens, total } from '../format'
 
 vi.mock('@/api/client', () => ({ apiClient: {} }))
@@ -610,6 +612,7 @@ it('requires confirmation before publishing and can pause a live activity', asyn
 })
 
 it('previews a draft in private and publishes it hidden in a single write', async () => {
+  vi.spyOn(authAPI, 'getPublicSettings').mockResolvedValue({ turnstile_enabled: false } as Awaited<ReturnType<typeof authAPI.getPublicSettings>>)
   const change = vi.spyOn(activityAPI, 'change').mockResolvedValue({ ...draft, state: 'published', phase: 'active' })
   const wrapper = mount(Admin, { global })
   await flushPromises()
@@ -625,7 +628,9 @@ it('previews a draft in private and publishes it hidden in a single write', asyn
   await flushPromises()
   await editor.findAll('button').find(b => b.text() === activities.editPublish)!.trigger('click')
   await editor.findAll('button').find(b => b.text() === activities.publish)!.trigger('click')
+  await flushPromises()
   const dialog = editor.get('[role=dialog]')
+  expect(dialog.text()).toContain(activities.captchaStatus.manual)
   await dialog.findAll('input[type=radio]')[1].setValue()
   expect(dialog.text()).toContain(activities.hiddenHint)
   await dialog.get('.btn-primary').trigger('click')
@@ -636,7 +641,23 @@ it('previews a draft in private and publishes it hidden in a single write', asyn
   editor.unmount()
 })
 
+it.each([
+  { turnstile_enabled: true, turnstile_site_key: ' ' },
+  { tencent_captcha_enabled: true },
+  { aliyun_captcha_enabled: true, aliyun_captcha_prefix: 'prefix' },
+  { turnstile_enabled: true, turnstile_site_key: 'site', tencent_captcha_enabled: true, tencent_captcha_app_id: 'app' }
+])('warns when the existing CAPTCHA cannot render or has conflicting providers (%#)', async settings => {
+  vi.spyOn(authAPI, 'getPublicSettings').mockResolvedValue(settings as Awaited<ReturnType<typeof authAPI.getPublicSettings>>)
+  const wrapper = mount(ActivityCaptchaStatus, { global })
+  await flushPromises()
+  expect(wrapper.text()).toContain(activities.captchaStatus.unknown)
+  expect(wrapper.text()).toContain(activities.captchaStatus.path)
+  expect(wrapper.text()).not.toContain(activities.captchaStatus.manual)
+  wrapper.unmount()
+})
+
 it('confirms visibility independently of the schedule and pause state', async () => {
+  const check = vi.spyOn(authAPI, 'getPublicSettings').mockResolvedValue({ turnstile_enabled: true, turnstile_site_key: 'site' } as Awaited<ReturnType<typeof authAPI.getPublicSettings>>)
   const change = vi.spyOn(activityAPI, 'change')
     .mockResolvedValueOnce({ ...item, hidden: true, revision: 4 })
     .mockResolvedValueOnce({ ...item, hidden: false, revision: 5 })
@@ -644,6 +665,9 @@ it('confirms visibility independently of the schedule and pause state', async ()
   await flushPromises()
   for (const [label, action, revision] of [[activities.hide, 'hide', 3], [activities.show, 'show', 4]] as const) {
     await wrapper.findAll('button').find(b => b.text() === label)!.trigger('click')
+    await flushPromises()
+    if (action === 'hide') expect(check).not.toHaveBeenCalled()
+    if (action === 'show') expect(wrapper.get('[role=dialog]').text()).toContain('Turnstile')
     expect(wrapper.get('[role=dialog]').text()).toContain(item.title)
     await wrapper.get('[role=dialog] .btn-primary').trigger('click')
     await flushPromises()
