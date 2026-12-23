@@ -1143,3 +1143,12 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 - `SettingsView.vue` 在通用设置的自定义菜单上方管理商店。`RedeemView.vue` 在购买和兑换前提醒开票用户先联系管理员。`utils/recharge.ts` 优先读取独立设置，兼容旧版接口。`useCodeShop.ts` 应用简易模式和原有隐藏设置。无可见商店时保留兑换表单，隐藏购买引导。商店使用原配置网址，不追加本站身份、卡密或来源页。
 - USDT 按结账接口的本地渠道标识分组，只识别 `usdt` 及其下划线后缀，如易支付的 `usdt_trc20`。只有明确返回 `available: true` 的该类渠道才可用于充值。没有可用渠道时禁用入口并显示「暂未开放」。其他渠道保留在在线支付，显示名称不参与判断，收款和结算复用已有网关，不接管链上转账。
 - `memberMenu.ts` 在余额充值开启时合并原侧栏入口，原 `/custom/:id` 和 `/redeem` 书签可用。关闭支付或余额充值时，通过独立兑换页仍能买码和兑换。简易模式保留原有访问限制。回归覆盖 `RechargeMethods.spec.ts`、`PaymentView.spec.ts`、`RedeemView.spec.ts`、`CustomPageView.spec.ts`、`Membership.spec.ts` 和 `SidebarTools.spec.ts`。
+
+## 活动中心与邀请奖励
+
+`backend/internal/service/activity_invitation.go` 提供元旦模板、阶梯校验、按此前已通过的邀请数计算本次双方奖励、奖池余额检查和逐笔有效期计算。调用方需要提供可信的邀请数与可用奖池，计算不占用预算、不写入账本。
+
+- 迁移 `303_activity_campaigns.sql` 增加活动与版本快照。管理端 `/admin/activities` 配置分组、时间、预算、奖励、时长、专线参数和三种邀请函主题。草稿可不选分组，发布须选择启用的标准分组。写操作复用后台权限和二次验证，按活动行锁与版本号拒绝过期编辑。发布后同一版核心规则锁定，暂停不停止结束时间的计算。
+- 普通用户从「会员与福利 → 活动中心」进入 `/activities`。展示已发布各期活动、阶梯和专线规则，保留原签到与盲盒。与管理端预览共用 `features/activities` 卡面和规则表。简易模式隐藏活动中心和管理页，不影响原签到入口。当前未接入注册、发奖和网关，原邀请返利保持不变。
+
+回归入口为 `TestActivity*`（service、server/routes 单测及 repository 隔离数据库集成）、`features/activities/__tests__/Activities.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。

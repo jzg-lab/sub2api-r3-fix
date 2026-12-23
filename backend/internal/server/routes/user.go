@@ -27,6 +27,7 @@ func RegisterUserRoutes(
 	{
 		// 用户接口
 		registerTeams(authenticated, h.Team, panelRateLimiter, false, nil)
+		registerActivities(authenticated, h.Activity, false, nil)
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)

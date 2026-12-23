@@ -919,6 +919,7 @@ func ProvideAPIKeyService(
 var ProviderSet = wire.NewSet(
 	// Core services
 	NewTeamGate, NewTeamService,
+	NewActivityService,
 	NewAccountTOTPService,
 	ProvideOpenAIAuthBrowserLauncher,
 	NewAuthPendingIdentityService,

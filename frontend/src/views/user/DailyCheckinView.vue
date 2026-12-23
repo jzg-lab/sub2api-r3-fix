@@ -79,7 +79,7 @@
           </div>
         </div>
       </section>
-      <DailyGiftBoxes />
+      <DailyGiftBoxes id="gift-box" class="scroll-mt-24" />
       <section v-if="state?.milestones?.length" class="card p-4 sm:p-6" aria-labelledby="streak-rewards-title">
         <h2 id="streak-rewards-title" class="text-lg font-semibold">{{ t('dashboard.checkin.longRewards') }}</h2>
         <ul class="mt-4 grid gap-3 md:grid-cols-3">
@@ -214,6 +214,9 @@ function onVisible() {
 onMounted(() => {
   mounted = true
   void load()
+  if (window.location.hash === '#gift-box') {
+    requestAnimationFrame(() => document.getElementById('gift-box')?.scrollIntoView({ block: 'center' }))
+  }
   document.addEventListener('visibilitychange', onVisible)
 })
 onBeforeUnmount(() => {

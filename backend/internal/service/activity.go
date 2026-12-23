@@ -1,0 +1,286 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+)
+
+var (
+	ErrActivityInvalid   = infraerrors.BadRequest("ACTIVITY_INVALID", "请检查活动时间、奖励、预算和限流配置")
+	ErrActivityGroup     = infraerrors.BadRequest("ACTIVITY_GROUP", "请选择已启用的标准分组，暂不支持组合分组")
+	ErrActivityMissing   = infraerrors.NotFound("ACTIVITY_MISSING", "找不到活动")
+	ErrActivityStale     = infraerrors.Conflict("ACTIVITY_STALE", "活动已更新，请刷新后重试")
+	ErrActivityLocked    = infraerrors.Conflict("ACTIVITY_LOCKED", "活动已发布或结束，请复制为新活动后修改")
+	ErrActivityForbidden = infraerrors.Forbidden("ACTIVITY_FORBIDDEN", "活动功能不可用")
+)
+
+type ActivityService struct {
+	db  *sql.DB
+	cfg *config.Config
+}
+
+func NewActivityService(db *sql.DB, cfg *config.Config) *ActivityService {
+	return &ActivityService{db: db, cfg: cfg}
+}
+
+func (s *ActivityService) Enabled() bool {
+	return s != nil && (s.cfg == nil || s.cfg.RunMode != config.RunModeSimple)
+}
+
+type ActivitySettings struct {
+	Title       string                  `json:"title"`
+	Description string                  `json:"description"`
+	Theme       string                  `json:"theme"`
+	Rules       ActivityInvitationRules `json:"rules"`
+	Concurrency int                     `json:"concurrency"`
+	TPM         int64                   `json:"tpm"`
+	Burst       int64                   `json:"burst"`
+}
+
+type ActivityConfig struct {
+	GroupID  int64     `json:"group_id"`
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
+	Budget   int64     `json:"budget"`
+	ActivitySettings
+}
+
+type Activity struct {
+	ID        int64  `json:"id"`
+	Revision  int64  `json:"revision"`
+	State     string `json:"state"`
+	Phase     string `json:"phase"`
+	GroupName string `json:"group_name"`
+	Issued    int64  `json:"issued"`
+	ActivityConfig
+}
+
+// The state and revision are never accepted as part of the editable settings.
+type ActivityChange struct {
+	Revision int64          `json:"revision"`
+	Action   string         `json:"action"`
+	Config   ActivityConfig `json:"config"`
+}
+
+func ActivityTemplate() ActivityConfig {
+	return ActivityConfig{
+		Budget: 10_000_000_000,
+		ActivitySettings: ActivitySettings{
+			Title: "元旦算力盛典", Theme: "midnight", Description: "邀请好友，解锁限时专属算力。每多一位好友，奖励和使用时间一起增加。",
+			Rules: NewYearInvitationRules(), Concurrency: 1, TPM: 1_000_000, Burst: 1_500_000,
+		},
+	}
+}
+
+func (a Activity) phaseAt(now time.Time) string {
+	switch {
+	case a.State == "draft":
+		return "draft"
+	case !now.Before(a.EndsAt):
+		return "ended"
+	case a.State == "paused":
+		return "paused"
+	case now.Before(a.StartsAt):
+		return "upcoming"
+	case a.Budget-a.Issued < a.Rules.Newcomer.Tokens:
+		return "exhausted"
+	default:
+		return "active"
+	}
+}
+
+func (c ActivityConfig) validate() error {
+	// All amounts are integer token counts, also exact in browser number fields.
+	const maxTokens int64 = 9_007_199_254_740_991
+	if strings.TrimSpace(c.Title) == "" || utf8.RuneCountInString(c.Title) > 60 || utf8.RuneCountInString(c.Description) > 500 ||
+		!slices.Contains([]string{"midnight", "ruby", "jade"}, c.Theme) ||
+		c.StartsAt.IsZero() || !c.EndsAt.After(c.StartsAt) || c.GroupID < 0 ||
+		c.Budget <= 0 || c.Budget > maxTokens || c.Concurrency < 1 || c.Concurrency > 100 ||
+		c.TPM <= 0 || c.Burst < c.TPM || c.Burst > maxTokens || len(c.Rules.Inviter) > 100 ||
+		c.Rules.Validate() != nil {
+		return ErrActivityInvalid
+	}
+	var total int64
+	for _, step := range c.Rules.Inviter {
+		if step.Tokens > maxTokens-total || step.Tokens+c.Rules.Newcomer.Tokens > c.Budget {
+			return ErrActivityInvalid
+		}
+		total += step.Tokens
+	}
+	return nil
+}
+
+func (c ActivityConfig) sameCore(prev ActivityConfig) bool {
+	return c.GroupID == prev.GroupID && c.StartsAt.Equal(prev.StartsAt) && c.Title == prev.Title &&
+		c.Description == prev.Description && c.Theme == prev.Theme && c.Concurrency == prev.Concurrency &&
+		c.TPM == prev.TPM && c.Burst == prev.Burst && c.Rules.Newcomer == prev.Rules.Newcomer &&
+		slices.Equal(c.Rules.Inviter, prev.Rules.Inviter)
+}
+
+func (a *Activity) apply(change ActivityChange, now time.Time) error {
+	if a.Revision != change.Revision {
+		return ErrActivityStale
+	}
+	if a.phaseAt(now) == "ended" {
+		return ErrActivityLocked
+	}
+	c := change.Config
+	c.Title = strings.TrimSpace(c.Title)
+	c.Description = strings.TrimSpace(c.Description)
+	// PostgreSQL persists timestamps at microsecond precision.
+	c.StartsAt = c.StartsAt.UTC().Truncate(time.Microsecond)
+	c.EndsAt = c.EndsAt.UTC().Truncate(time.Microsecond)
+	switch change.Action {
+	case "save", "publish":
+		if a.State != "draft" && (change.Action != "save" || !c.sameCore(a.ActivityConfig) || c.EndsAt.Before(a.EndsAt) || c.Budget < a.Budget) {
+			return ErrActivityLocked
+		}
+		if err := c.validate(); err != nil {
+			return err
+		}
+		if change.Action == "publish" {
+			if c.GroupID == 0 {
+				return ErrActivityGroup
+			}
+			if !now.Before(c.EndsAt) {
+				return ErrActivityInvalid
+			}
+			a.State = "published"
+		}
+		a.ActivityConfig = c
+	case "pause":
+		if a.State != "published" {
+			return ErrActivityLocked
+		}
+		a.State = "paused"
+	case "resume":
+		if a.State != "paused" {
+			return ErrActivityLocked
+		}
+		a.State = "published"
+	default:
+		return ErrActivityInvalid
+	}
+	a.Revision++
+	a.Phase = a.phaseAt(now)
+	return nil
+}
+
+const activitySelect = `SELECT c.id,c.revision,c.state,COALESCE(c.group_id,0),COALESCE(g.name,''),c.starts_at,c.ends_at,c.budget,c.issued,c.settings
+ FROM activity_campaigns c LEFT JOIN groups g ON g.id=c.group_id`
+
+func readActivity(row interface{ Scan(...any) error }, now time.Time) (Activity, error) {
+	var a Activity
+	var data []byte
+	err := row.Scan(&a.ID, &a.Revision, &a.State, &a.GroupID, &a.GroupName, &a.StartsAt, &a.EndsAt, &a.Budget, &a.Issued, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, ErrActivityMissing
+	}
+	if err != nil {
+		return a, err
+	}
+	if err = json.Unmarshal(data, &a.ActivitySettings); err != nil {
+		return a, err
+	}
+	a.Phase = a.phaseAt(now)
+	return a, nil
+}
+
+type ActivityList struct {
+	Items    []Activity      `json:"items"`
+	Now      time.Time       `json:"now"`
+	Template *ActivityConfig `json:"template,omitempty"`
+}
+
+func (s *ActivityService) List(ctx context.Context, admin bool) (ActivityList, error) {
+	out := ActivityList{Now: time.Now().UTC(), Items: []Activity{}}
+	if !s.Enabled() {
+		return out, ErrActivityForbidden
+	}
+	if admin {
+		template := ActivityTemplate()
+		out.Template = &template
+	}
+	rows, err := s.db.QueryContext(ctx, activitySelect+` WHERE ($1 OR c.state<>'draft') ORDER BY c.starts_at DESC,c.id DESC`, admin)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		a, err := readActivity(rows, out.Now)
+		if err != nil {
+			return out, err
+		}
+		out.Items = append(out.Items, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *ActivityService) Change(ctx context.Context, actor, id int64, change ActivityChange) (Activity, error) {
+	var a Activity
+	if !s.Enabled() || actor <= 0 {
+		return a, ErrActivityForbidden
+	}
+	if id < 0 || (id == 0 && change.Action != "save") {
+		return a, ErrActivityInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return a, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	a.State = "draft"
+	if id != 0 {
+		a, err = readActivity(tx.QueryRowContext(ctx, activitySelect+` WHERE c.id=$1 FOR UPDATE OF c`, id), time.Now())
+		if err != nil {
+			return a, err
+		}
+	}
+	if err = a.apply(change, time.Now()); err != nil {
+		return a, err
+	}
+	if a.GroupID != 0 && change.Action != "pause" {
+		err = tx.QueryRowContext(ctx, `SELECT name FROM groups WHERE id=$1 AND deleted_at IS NULL
+   AND status='active' AND platform NOT IN ('composite','subscription') AND subscription_type='standard' FOR SHARE`, a.GroupID).Scan(&a.GroupName)
+		if errors.Is(err, sql.ErrNoRows) {
+			return a, ErrActivityGroup
+		}
+		if err != nil {
+			return a, err
+		}
+	} else if a.GroupID == 0 {
+		a.GroupName = ""
+	}
+	data, err := json.Marshal(a.ActivitySettings)
+	if err != nil {
+		return a, err
+	}
+	args := []any{a.Revision, a.State, a.GroupID, a.StartsAt, a.EndsAt, a.Budget, string(data)}
+	if id == 0 {
+		err = tx.QueryRowContext(ctx, `INSERT INTO activity_campaigns(revision,state,group_id,starts_at,ends_at,budget,settings)
+    VALUES($1,$2,NULLIF($3::bigint,0),$4,$5,$6,$7) RETURNING id`, args...).Scan(&a.ID)
+	} else {
+		_, err = tx.ExecContext(ctx, `UPDATE activity_campaigns SET revision=$1,state=$2,group_id=NULLIF($3::bigint,0),
+    starts_at=$4,ends_at=$5,budget=$6,settings=$7,updated_at=now() WHERE id=$8`, append(args, id)...)
+	}
+	if err != nil {
+		return a, err
+	}
+	snapshot, err := json.Marshal(a)
+	if err != nil {
+		return a, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO activity_revisions(campaign_id,revision,changed_by,snapshot) VALUES($1,$2,$3,$4)`, a.ID, a.Revision, actor, string(snapshot)); err != nil {
+		return a, err
+	}
+	return a, tx.Commit()
+}

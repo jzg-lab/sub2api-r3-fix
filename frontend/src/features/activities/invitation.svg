@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="600" height="400" viewBox="0 0 600 400" fill="none">
+ <defs>
+  <linearGradient id="slip" x2=".3" y2="1"><stop stop-color="#fff3cf"/><stop offset=".6" stop-color="#dec998"/><stop offset="1" stop-color="#b08a5d"/></linearGradient>
+  <linearGradient id="foil" x2=".78" y2=".9"><stop stop-color="#b6813c"/><stop offset=".18" stop-color="#fff1c3"/><stop offset=".54" stop-color="#bb873b"/><stop offset=".8" stop-color="#ffe4a1"/><stop offset="1" stop-color="#b88232"/></linearGradient>
+  <linearGradient id="pocket" x2=".28" y2="1"><stop stop-color="#38557b"/><stop offset="1" stop-color="#0c1936"/></linearGradient>
+  <linearGradient id="fold" x2=".98" y2=".1"><stop stop-color="#253957"/><stop offset=".52" stop-color="#101c37"/><stop offset="1" stop-color="#354a6a"/></linearGradient>
+  <radialGradient id="wax" cx=".4" cy=".35" r=".62"><stop stop-color="#ee6045"/><stop offset=".84" stop-color="#a71c22"/><stop offset="1" stop-color="#671516"/></radialGradient>
+  <radialGradient id="halo"><stop stop-color="#f4ca7a" stop-opacity=".35"/><stop offset="1" stop-color="#fff2d0" stop-opacity="0"/></radialGradient>
+  <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 4L4 0" stroke="#0f1020" opacity=".11" stroke-width="1"/></pattern>
+  <g id="ray" stroke="#efc878" stroke-linecap="round">
+   <path d="M0-14V-25M0-33V-92M0-99V-101" stroke-width="1.4"/>
+   <path d="M-2-18L-6-69M-7-75L-7-82M5-30L10-91M11-98L12-110" opacity=".75"/>
+   <path d="M-16-91L-18-104M-20-113L-21-117" stroke-dasharray="3 4"/>
+  </g>
+  <g id="fan"><use xlink:href="#ray"/><use xlink:href="#ray" transform="rotate(18)"/><use xlink:href="#ray" transform="rotate(36)"/><use xlink:href="#ray" transform="rotate(54)"/><use xlink:href="#ray" transform="rotate(72)"/></g>
+  <g id="fire"><circle r="100" fill="url(#halo)"/><use xlink:href="#fan"/><use xlink:href="#fan" transform="rotate(90)"/><use xlink:href="#fan" transform="rotate(180)"/><use xlink:href="#fan" transform="rotate(270)"/></g>
+  <path id="spark" d="M0-12Q.5-1 8 0Q.5.5 0 12Q-.5.5-8 0Q-.5-1 0-12" fill="#ffe1a4"/>
+  <g id="wave" stroke="#e1b776" opacity=".65" stroke-width="1"><circle r="32"/><circle r="27"/><circle r="22"/><circle r="17"/><circle r="12"/><circle r="7"/></g>
+  <clipPath id="edge"><path d="M-148 2L-4 72L149 2V168H-148Z"/></clipPath>
+ </defs>
+ <use xlink:href="#fire" transform="translate(458 102) scale(1.14)" opacity=".87"/>
+ <use xlink:href="#fire" transform="translate(159 164) scale(.8)" opacity=".7"/>
+ <use xlink:href="#fire" transform="translate(559 270) scale(.55)" opacity=".42"/>
+ <use xlink:href="#fire" transform="translate(285 49) scale(.38)" opacity=".7"/>
+ <g fill="url(#foil)">
+  <path d="M145 66L152 50L159 56L148 71ZM499 242L508 221L517 229L501 247ZM133 322L112 330L106 322L130 316ZM221 72L216 57L223 55L226 71ZM526 166L541 162L546 169L523 173Z"/>
+  <path d="M49 233l-6-8 16-9-2 13zM397 293l12-9 5 6-13 8zM380 58l15-9-1 9-16 8zM453 356l11 21-10-1-9-22z"/>
+ </g>
+ <g fill="#eb6654"><path d="M102 279q42-4 45-35l8 10q-6 25-49 30zM459 236q38 14 72-22l-4 14q-25 29-70 15zM253 120q-14-6-14-37l8 4q-1 23 11 28z"/></g>
+ <g>
+  <use xlink:href="#spark" x="170" y="87"/><use xlink:href="#spark" x="405" y="54"/><use xlink:href="#spark" x="73" y="198"/>
+  <use xlink:href="#spark" x="475" y="175"/><use xlink:href="#spark" x="112" y="298"/><use xlink:href="#spark" x="530" y="295"/>
+ </g>
+ <g transform="translate(320 195) rotate(-10)">
+  <path d="M-150 4L-11-104Q0-112 11-104L150 4V169H-150Z" fill="#132443" stroke="url(#foil)" stroke-width="2"/>
+  <g transform="translate(-12 0) rotate(-5)">
+   <rect x="-121" y="-89" width="242" height="181" rx="6" fill="url(#slip)" stroke="#f7e7c4" stroke-width="2"/>
+   <rect x="-113" y="-81" width="226" height="165" rx="3" stroke="#a4804c"/>
+   <rect x="-109" y="-77" width="218" height="157" rx="2" stroke="#b89b67" stroke-width=".6"/>
+   <circle cy="-24" r="38" stroke="url(#foil)" stroke-width="2"/>
+   <circle cy="-24" r="33" stroke="#b99053" stroke-dasharray="2 2"/>
+   <path d="M0-50Q3-28 24-24Q3-21 0 2Q-3-21-24-24Q-3-28 0-50" fill="url(#foil)"/>
+   <path d="M48-24H91M-48-24H-91M-56 28H56M-40 36H40" stroke="#ac874d"/>
+  </g>
+  <path d="M-150 0L0 77L150 0V165Q150 170 145 170H-145Q-150 170-150 165Z" fill="url(#fold)" stroke="url(#foil)" stroke-width="2"/>
+  <path d="M-150 0L0 77L150 0V167H-150Z" fill="url(#grain)"/>
+  <path d="M-145 164L-8 65Q0 58 8 65L145 164V169H-145Z" fill="#000" opacity=".23"/>
+  <path d="M-149 166L-8 71Q0 65 8 71L149 166Q148 170 144 170H-144Q-148 170-149 166Z" fill="url(#pocket)" stroke="url(#foil)" stroke-width="1.7"/>
+  <g clip-path="url(#edge)" opacity=".58">
+   <use xlink:href="#wave" x="-98" y="179"/><use xlink:href="#wave" x="-35" y="179"/><use xlink:href="#wave" x="28" y="179"/><use xlink:href="#wave" x="91" y="179"/>
+   <path d="M-141 19V160H141V19" stroke="url(#foil)"/>
+  </g>
+  <g transform="translate(0 76)">
+   <circle cy="5" r="35" fill="#050917" opacity=".62"/>
+   <path d="M-6-36C7-39 12-32 20-31S31-20 33-14S40-5 36 7S35 23 22 29S10 39-6 36S-25 34-31 21S-42 0-35-13S-21-35-6-36Z" fill="url(#wax)" stroke="#ef8953"/>
+   <circle r="29" fill="url(#wax)" stroke="#681719" stroke-width="2"/>
+   <circle r="26" stroke="#ffaa6e"/>
+   <path d="M0-21Q2-3 19 0Q2 2 0 21Q-2 2-19 0Q-2-3 0-21" fill="url(#foil)"/>
+  </g>
+ </g>
+ <use xlink:href="#spark" x="258" y="124"/><use xlink:href="#spark" x="426" y="320"/>
+</svg>

@@ -1,0 +1,116 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Activity, ActivityConfig } from '@/api/activities'
+import { activityAPI } from '@/api/activities'
+import { getAll } from '@/api/admin/groups'
+import Activities from '@/views/user/ActivitiesView.vue'
+import Admin from '@/views/admin/ActivitiesView.vue'
+import activities from '@/i18n/locales/zh/activities'
+import { beijing, copySettings, currentPhase, fromBeijing, tokens, total } from '../format'
+
+vi.mock('@/api/client', () => ({ apiClient: {} }))
+vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn() }))
+vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('@/components/common/BaseDialog.vue', () => ({
+  default: { props: ['show'], template: '<section v-if="show" role="dialog"><slot/><slot name="footer"/></section>' }
+}))
+
+const now = '2027-01-03T00:00:00.000Z'
+const item: Activity = {
+  title: '新年派对', description: '限时活动', theme: 'midnight', concurrency: 1, tpm: 1_000_000, burst: 1_500_000,
+  starts_at: '2027-01-01T00:00:00.000Z', ends_at: '2027-01-07T16:00:00.000Z', budget: 10_000_000_000,
+  rules: { newcomer: { tokens: 10_000_000, hours: 24 }, inviter: [{ tokens: 10_000_000, hours: 24 }, { tokens: 90_000_000, hours: 72 }] },
+  id: 11, group_id: 1, group_name: '专属线路', state: 'published', issued: 0, revision: 3, phase: 'active'
+}
+const global = {
+  plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: {
+    activities, dashboard: { checkin: { title: '每日签到' }, boxes: { title: '充值盲盒' } }
+  } } })],
+  stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot/></a>' } }
+}
+const draft: Activity = { ...item, id: 12, state: 'draft', phase: 'draft', title: '内部草稿' }
+beforeEach(() => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  vi.spyOn(activityAPI, 'admin').mockResolvedValue({ items: [item, draft], template: copySettings(item), now })
+  vi.mocked(getAll).mockResolvedValue([
+    { id: 1, name: '专属线路', platform: 'openai', subscription_type: 'standard' },
+    { id: 2, name: '组合线路', platform: 'composite', subscription_type: 'standard' }
+  ] as Awaited<ReturnType<typeof getAll>>)
+})
+afterEach(() => { vi.restoreAllMocks() })
+
+it('keeps Beijing times and exact counts across locales and state boundaries', () => {
+  expect(beijing(item.ends_at)).toBe('2027-01-08T00:00')
+  expect(fromBeijing('2027-01-08T00:00')).toBe(item.ends_at)
+  expect(tokens(total(item.rules.inviter), 'zh')).toBe('1 亿')
+  expect(tokens(10_000_001, 'en')).toBe('10,000,001')
+  expect(currentPhase(item, Date.parse(item.starts_at))).toBe('active')
+  expect(currentPhase(item, Date.parse(item.ends_at))).toBe('ended')
+  expect(currentPhase({ ...item, state: 'paused' }, Date.parse(now))).toBe('paused')
+  expect(currentPhase({ ...item, issued: item.budget }, Date.parse(now))).toBe('exhausted')
+})
+
+it('filters, shows the real reward table and keeps both daily shortcuts', async () => {
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({ items: [item, { ...item, id: 13, title: '未来', starts_at: '2027-01-06T00:00:00Z' }], now })
+  const wrapper = mount(Activities, { global })
+  await flushPromises()
+  expect(wrapper.text()).toContain('最高领 1 亿 Token')
+  expect(wrapper.findAll('a').map(a => a.attributes('href'))).toEqual(['/activities/checkin', '/activities/checkin#gift-box'])
+  await wrapper.findAll('.filter')[2].trigger('click')
+  expect(wrapper.text()).toContain('未来')
+  expect(wrapper.text()).not.toContain('新年派对')
+  await wrapper.get('.rules-link').trigger('click')
+  expect(wrapper.get('[role="dialog"]').text()).toContain('72 小时')
+  expect(wrapper.get('[role="dialog"]').text()).toContain('专属线路')
+  wrapper.unmount()
+})
+
+it('duplicates as a fresh draft, separates settings and filters ineligible groups', async () => {
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '复制')!.trigger('click')
+  expect(wrapper.text()).not.toContain('组合线路')
+  await wrapper.get('.step-row input').setValue('5000000')
+  expect(item.rules.inviter[0].tokens).toBe(10_000_000)
+  await wrapper.get('form').trigger('submit')
+  expect(change).toHaveBeenCalledWith(0, 0, 'save', expect.objectContaining({ title: item.title }))
+  const cfg = change.mock.calls[0][3] as ActivityConfig
+  expect(cfg).not.toHaveProperty('issued')
+  expect(cfg).not.toHaveProperty('revision')
+  expect(cfg.rules.inviter[0].tokens).toBe(5_000_000)
+  wrapper.unmount()
+})
+
+it('locks published fields, submits the revision and keeps edits on a conflict', async () => {
+  const change = vi.spyOn(activityAPI, 'change').mockRejectedValue({ reason: 'ACTIVITY_STALE' })
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '续期与加预算')!.trigger('click')
+  expect(wrapper.get('input[maxlength="60"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.findAll('input[type="datetime-local"]')[1].attributes('disabled')).toBeUndefined()
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(change).toHaveBeenCalledWith(11, 3, 'save', copySettings(item))
+  expect(wrapper.get('[role="alert"]').text()).toContain('刷新')
+  expect(wrapper.find('form').exists()).toBe(true)
+  wrapper.unmount()
+})
+
+it('requires confirmation before publishing and can pause a live activity', async () => {
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue({ ...draft, state: 'published', phase: 'active' })
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '编辑与发布')!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === '发布活动')!.trigger('click')
+  expect(change).not.toHaveBeenCalled()
+  await wrapper.get('[role="dialog"] .btn-primary').trigger('click')
+  await flushPromises()
+  expect(change).toHaveBeenCalledWith(12, 3, 'publish', copySettings(draft))
+  await wrapper.findAll('button').find(b => b.text() === '暂停')!.trigger('click')
+  await flushPromises()
+  expect(change).toHaveBeenLastCalledWith(12, 3, 'pause', undefined)
+  wrapper.unmount()
+})

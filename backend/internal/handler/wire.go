@@ -198,6 +198,7 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
 	team *TeamHandler,
+	activity *ActivityHandler,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
 	mcpOAuthHandler *MCPOAuthHandler,
@@ -226,6 +227,7 @@ func ProvideHandlers(
 ) *Handlers {
 	return &Handlers{
 		Team:             team,
+		Activity:         activity,
 		Auth:             authHandler,
 		User:             userHandler,
 		MCPOAuth:         mcpOAuthHandler,
@@ -255,6 +257,7 @@ func ProvideHandlers(
 var ProviderSet = wire.NewSet(
 	// Top-level handlers
 	NewTeamHandler,
+	NewActivityHandler,
 	NewAuthHandler,
 	NewUserHandler,
 	NewMCPOAuthHandler,

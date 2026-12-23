@@ -211,6 +211,18 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'membership.title', title: 'Membership' }
   },
   {
+    path: '/activities',
+    name: 'Activities',
+    component: () => import('@/views/user/ActivitiesView.vue'),
+    meta: { requiresAuth: true, title: 'Activities', titleKey: 'activities.title' }
+  },
+  {
+    path: '/admin/activities',
+    name: 'AdminActivities',
+    component: () => import('@/views/admin/ActivitiesView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Manage activities', titleKey: 'activities.admin' }
+  },
+  {
     path: '/activities/checkin',
     name: 'DailyCheckin',
     component: () => import('@/views/user/DailyCheckinView.vue'),
@@ -1052,7 +1064,7 @@ router.beforeEach(async (to, _from, next) => {
       '/redeem'
     ]
 
-    if (restrictedPaths.some((path) => to.path.startsWith(path))) {
+    if (to.name === 'Activities' || to.name === 'AdminActivities' || restrictedPaths.some((path) => to.path.startsWith(path))) {
       // 简易模式下访问受限页面,重定向到仪表板
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
       return

@@ -24,6 +24,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
+| [活动中心与邀请奖励](activity-center.md) | 元旦活动分步实施、验证和上线边界 |
 | [支付配置](PAYMENT_CN.md) / [English](PAYMENT.md) | 内置支付配置 |
 | [外部支付集成 API](ADMIN_PAYMENT_INTEGRATION_API.md) | 外部充值系统对接 |
 | [异步图片任务](ASYNC_IMAGE_TASKS.md) | 异步提交和查询 |

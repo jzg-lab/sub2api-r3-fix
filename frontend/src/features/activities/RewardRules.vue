@@ -1,0 +1,49 @@
+<template>
+  <div class="space-y-5 text-sm text-gray-700 dark:text-dark-200">
+    <p class="font-medium">{{ t('activities.window', { start: displayTime(item.starts_at), end: displayTime(item.ends_at) }) }}</p>
+    <p>{{ t('activities.both', { newbie: tokens(item.rules.newcomer.tokens, locale), hours: item.rules.newcomer.hours, count: item.rules.inviter.length }) }}</p>
+    <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-dark-700">
+      <table class="w-full text-center tabular-nums">
+        <thead class="bg-gray-50 text-xs font-medium text-gray-500 dark:bg-dark-800 dark:text-dark-300">
+          <tr>
+            <th scope="col">{{ t('activities.invited') }}</th>
+            <th scope="col">{{ t('activities.gain') }}</th>
+            <th scope="col">{{ t('activities.total') }}</th>
+            <th scope="col">{{ t('activities.validity') }}</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
+          <tr v-for="(step, i) of item.rules.inviter" :key="i" :class="{ 'bg-primary-50 dark:bg-primary-900/20': i === item.rules.inviter.length - 1 }">
+            <th scope="row">{{ i + 1 }}</th>
+            <td>+{{ tokens(step.tokens, locale) }}</td>
+            <td class="font-semibold">{{ tokens(total(item.rules.inviter.slice(0, i + 1)), locale) }}</td>
+            <td>{{ t('activities.hours', { n: step.hours }) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <ol class="list-decimal space-y-2 pl-5 leading-relaxed">
+      <li>{{ t('activities.eligibility', { email: 'name@qq.com' }) }}</li>
+      <li>{{ t('activities.network') }}</li>
+      <li>{{ t('activities.extension') }}</li>
+      <li>{{ t('activities.restrictions', { group: item.group_name || t('activities.noGroup') }) }}</li>
+    </ol>
+    <details class="rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
+      <summary class="cursor-pointer font-medium">{{ t('activities.limits') }}</summary>
+      <p class="mt-2 leading-6">{{ t('activities.limitText', { concurrency: item.concurrency, tpm: item.tpm.toLocaleString(locale), burst: item.burst.toLocaleString(locale) }) }}</p>
+    </details>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+import type { Activity } from '@/api/activities'
+import { displayTime, tokens, total } from './format'
+
+defineProps<{ item: Activity }>()
+const { t, locale } = useI18n()
+</script>
+
+<style scoped>
+td, th { padding: .65rem .25rem; }
+</style>
