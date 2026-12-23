@@ -336,3 +336,23 @@ func TestActivityApprovalRollback(t *testing.T) {
 	require.NoError(t, f.decide(uid, "approve"))
 	f.budget(20_000_000, 0)
 }
+
+func TestActivityReviewInactiveApplicant(t *testing.T) {
+	f := newActivityFixture(t, true, 0)
+	ctx := t.Context()
+	for _, change := range []string{"status='disabled'", "deleted_at=now()"} {
+		uid := f.register(activityBrowser(2))
+		require.NoError(t, f.Unlock(ctx, f.id, uid, activityBrowser(2), false))
+		f.budget(0, 20_000_000)
+		_, err := integrationDB.Exec("UPDATE users SET "+change+" WHERE id=$1", uid)
+		require.NoError(t, err)
+		require.ErrorIs(t, f.decide(uid, "approve"), service.ErrActivityMissing)
+		require.ErrorIs(t, f.Unlock(ctx, f.id, uid, activityBrowser(2), true), service.ErrActivityMissing)
+		f.budget(0, 20_000_000)
+		require.NoError(t, f.decide(uid, "reject"))
+		require.ErrorIs(t, f.decide(uid, "reject"), service.ErrActivityReview)
+		require.Equal(t, "rejected", f.progress(uid).State)
+		require.Empty(t, f.progress(uid).Grants)
+		f.budget(0, 0)
+	}
+}

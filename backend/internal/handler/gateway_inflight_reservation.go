@@ -94,6 +94,14 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
+	if apiKey.IsActivity() {
+		// Only token-metered calls can spend a token grant. The existing
+		// monetary hold must never reserve the owner's wallet instead.
+		if req.Kind != service.InflightEstimateToken {
+			return ctx, inflightNoop, service.ErrActivityTokenUsageRequired
+		}
+		return ctx, inflightNoop, nil
+	}
 	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || !billing.InflightReservationEnabled() {
 		return ctx, inflightNoop, nil
 	}

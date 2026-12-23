@@ -17,7 +17,7 @@ import (
 
 func TestActivityAuthAndStepUp(t *testing.T) {
 	cfg := &config.Config{}
-	h := handler.NewActivityHandler(service.NewActivityService(nil, cfg), nil, cfg)
+	h := handler.NewActivityHandler(service.NewActivityService(nil, cfg), nil, nil, cfg)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		if role := c.GetHeader("Role"); role != "" {
@@ -47,6 +47,9 @@ func TestActivityAuthAndStepUp(t *testing.T) {
 		{"POST", "/admin/activities/1/reviews", "admin", service.AuditAuthMethodAdminAPIKey, "yes", 403},
 		{"POST", "/activities/1/share", "user", service.AuditAuthMethodMCPOAuth, "", 403},
 		{"POST", "/activities/1/unlock", "", "", "", 403},
+		{"POST", "/activities/1/keys", "", "", "", 403},
+		{"POST", "/activities/1/keys", "user", service.AuditAuthMethodMCPOAuth, "", 403},
+		{"POST", "/activities/bad/keys", "user", "jwt", "", 400},
 		{"GET", "/activities/1/progress", "", "", "", 403},
 		{"POST", "/activities", "admin", "jwt", "", 404},
 		{"PUT", "/admin/activities/1", "admin", "jwt", "", 401},

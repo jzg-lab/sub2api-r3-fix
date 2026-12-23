@@ -1891,7 +1891,7 @@ func (h *GatewayHandler) Usage(c *gin.Context) {
 	// 判断模式: key 有总额度或速率限制 → quota_limited，否则 → unrestricted
 	isQuotaLimited := apiKey.Quota > 0 || apiKey.HasRateLimits()
 
-	if isQuotaLimited {
+	if isQuotaLimited && !apiKey.IsActivity() {
 		h.usageQuotaLimited(c, ctx, apiKey, usageData, dailyUsage, modelStats)
 		return
 	}
@@ -2061,6 +2061,14 @@ func (h *GatewayHandler) usageQuotaLimited(c *gin.Context, ctx context.Context, 
 
 // usageUnrestricted 处理 unrestricted 模式的响应（向后兼容）
 func (h *GatewayHandler) usageUnrestricted(c *gin.Context, ctx context.Context, apiKey *service.APIKey, subject middleware2.AuthSubject, usageData gin.H, dailyUsage any, modelStats any) {
+	if apiKey.IsActivity() {
+		if !apiKey.ActivityGroupAllowed() {
+			h.errorResponse(c, http.StatusForbidden, "ACTIVITY_ALLOWANCE_UNAVAILABLE", service.ErrActivityAllowance.Message)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"mode": "activity", "isValid": apiKey.Activity.Remaining > 0, "unit": "Token", "remaining": apiKey.Activity.Remaining, "usage": usageData, "daily_usage": dailyUsage, "model_stats": modelStats})
+		return
+	}
 	if apiKey.IsTeam() {
 		c.JSON(http.StatusOK, gin.H{"mode": "team", "isValid": true, "unit": "USD", "usage": usageData, "daily_usage": dailyUsage, "model_stats": modelStats})
 		return

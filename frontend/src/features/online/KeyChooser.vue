@@ -57,7 +57,7 @@ function keyLabel(k: ApiKey) {
   const subscription = k.billing_source
     ? k.billing_source === 'subscription'
     : ['subscription', 'legacy_route'].includes(k.group?.subscription_type ?? '')
-  const funding = subscription
+  const funding = k.billing_source === 'activity' ? t('activities.keySource') : subscription
     ? t('keys.billingSubscription') + (k.billing_subscription_id ? ' #' + k.billing_subscription_id : '')
     : t('keys.billingBalance')
   return [k.name, k.group?.name, (k.group_ids?.length || 0) > 1 ? t('keys.smartRouting') : '', funding]

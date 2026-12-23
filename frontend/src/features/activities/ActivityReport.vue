@@ -18,6 +18,19 @@
             {{ key === 'registrations' || key === 'converted' || key === 'in_review' || key === 'frozen' ? report.metrics[key].toLocaleString(locale) : tokens(report.metrics[key], locale) }}
           </div>
         </div>
+        <div>
+          <div class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.logTokens', { n: report.metrics.requests }) }}</div>
+          <div class="mt-1 break-words text-xl font-semibold tabular-nums" :title="report.metrics.logged_tokens?.toLocaleString(locale)">{{ tokens(report.metrics.logged_tokens ?? 0, locale) }}</div>
+        </div>
+        <div>
+          <div class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.costEstimate') }}</div>
+          <div class="mt-1 break-words text-xl font-semibold tabular-nums">{{ report.metrics.estimated_cost_usd?.toLocaleString(locale, { maximumFractionDigits: 8 }) ?? '—' }}</div>
+        </div>
+        <div class="col-span-full space-y-1 text-xs leading-relaxed text-gray-500 dark:text-dark-300">
+          <p>{{ t('activities.costHint', { fallback: report.metrics.price_fallbacks ?? 0 }) }}</p>
+          <p v-if="report.metrics.zero_token_requests" class="text-amber-700 dark:text-amber-300">{{ t('activities.unmetered', { n: report.metrics.zero_token_requests }) }}</p>
+          <p v-if="report.metrics.logged_tokens > report.metrics.used" class="text-amber-700 dark:text-amber-300">{{ t('activities.logExcess', { n: (report.metrics.logged_tokens - report.metrics.used).toLocaleString(locale) }) }}</p>
+        </div>
       </section>
       <div v-if="report.metrics.risks.length" class="flex flex-wrap gap-2 text-xs">
         <div v-for="r of report.metrics.risks" :key="r.risk" class="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
@@ -121,7 +134,7 @@ import { displayTime, tokens } from './format'
 const props = defineProps<{ item: Activity }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, locale } = useI18n()
-const metrics = ['registrations', 'converted', 'in_review', 'frozen', 'issued', 'reserved', 'available', 'used', 'held'] as const
+const metrics = ['registrations', 'converted', 'in_review', 'frozen', 'issued', 'reserved', 'available', 'used'] as const
 const stepUp = useStepUp()
 const report = ref<ActivityReport>()
 const review = ref<Review>()

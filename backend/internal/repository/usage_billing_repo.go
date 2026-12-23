@@ -172,6 +172,13 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 }
 
 func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
+	if cmd.Activity != nil || cmd.BillingType == service.BillingTypeActivity {
+		used, err := debitActivityTokens(ctx, tx, cmd)
+		if err != nil {
+			return err
+		}
+		result.ActivityTokensDebited = used
+	}
 	if cmd.SubscriptionCost > 0 && cmd.SubscriptionID != nil {
 		if err := incrementUsageBillingSubscription(ctx, tx, *cmd.SubscriptionID, cmd.SubscriptionCost); err != nil {
 			return err

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,10 +23,11 @@ type ActivityHandler struct {
 	cfg        *config.Config
 	activities *service.ActivityService
 	auth       *service.AuthService
+	keys       *service.APIKeyService
 }
 
-func NewActivityHandler(activities *service.ActivityService, auth *service.AuthService, cfg *config.Config) *ActivityHandler {
-	return &ActivityHandler{activities: activities, auth: auth, cfg: cfg}
+func NewActivityHandler(activities *service.ActivityService, auth *service.AuthService, keys *service.APIKeyService, cfg *config.Config) *ActivityHandler {
+	return &ActivityHandler{activities: activities, auth: auth, keys: keys, cfg: cfg}
 }
 
 func (h *ActivityHandler) actor(c *gin.Context, admin bool) (int64, bool) {
@@ -156,6 +158,26 @@ func (h *ActivityHandler) progress(c *gin.Context, id, uid int64) {
 	if !response.ErrorFrom(c, err) {
 		response.Success(c, p)
 	}
+}
+
+func (h *ActivityHandler) CreateKey(c *gin.Context) {
+	uid, ok := h.actor(c, false)
+	if !ok {
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	// No client-selected group, funding source or key material. The secret
+	// stays on the existing authenticated API key management page.
+	executeUserIdempotentJSON(c, "user.activities.keys.create", gin.H{"campaign_id": id}, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
+		keyID, err := h.keys.CreateActivityKey(ctx, uid, id)
+		if err != nil {
+			return nil, err
+		}
+		return gin.H{"id": keyID}, nil
+	})
 }
 
 func (h *ActivityHandler) Share(c *gin.Context) {

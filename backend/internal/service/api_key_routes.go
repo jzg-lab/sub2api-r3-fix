@@ -102,7 +102,7 @@ func (s *APIKeyService) validateAPIKeyGroupRoutes(ctx context.Context, user *Use
 
 // APIKeyForRoute returns a request-owned snapshot; auth-cache objects are never mutated.
 func (s *APIKeyService) APIKeyForRoute(ctx context.Context, key *APIKey, groupID int64) (*APIKey, error) {
-	if key == nil || key.User == nil {
+	if key == nil || key.User == nil || key.IsActivity() {
 		return nil, ErrGroupNotAllowed
 	}
 	bound := false

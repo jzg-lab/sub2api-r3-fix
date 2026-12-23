@@ -190,6 +190,10 @@ export default {
       "label": "读取默认白名单模型 ID（含默认映射）",
       "category": "模型"
     },
+    "activities_dmonitor_dread": {
+      "label": "读取活动奖池、用量和脱敏风险统计",
+      "category": "报表"
+    },
     "dashboard_dread": {
       "label": "读取全站经营报表",
       "category": "报表"

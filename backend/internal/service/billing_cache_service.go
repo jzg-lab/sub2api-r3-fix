@@ -104,6 +104,7 @@ type subscriptionCacheInvalidationPubSub interface {
 // BillingCacheService 计费缓存服务
 // 负责余额和订阅数据的缓存管理，提供高性能的计费资格检查
 type BillingCacheService struct {
+	activities            *ActivityService
 	teamGate              *TeamGate
 	cache                 BillingCache
 	userRepo              UserRepository
@@ -754,6 +755,9 @@ func (s *BillingCacheService) IncrementUserPlatformQuotaUsage(userID int64, plat
 // 订阅模式：检查缓存用量未超过限额（Group限额从参数传入）
 // platform 为请求的目标平台（如 "anthropic"），传空串 "" 时跳过 user × platform quota 检查。
 func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user *User, apiKey *APIKey, group *Group, subscription *UserSubscription, platform string) error {
+	if apiKey.IsActivity() && (s == nil || s.activities == nil || (s.cfg != nil && s.cfg.RunMode == config.RunModeSimple)) {
+		return ErrActivityAllowance
+	}
 	// 简易模式默认跳过所有计费检查. An explicit key-window opt-in keeps
 	// balance/subscription/platform checks bypassed while enforcing the three
 	// API-key monetary windows from the database source of truth.
@@ -770,7 +774,19 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 	// 判断计费模式
 	isSubscriptionMode := subscription != nil
 
-	if apiKey.IsTeam() {
+	if apiKey.IsActivity() {
+		if !apiKey.ActivityGroupAllowed() || group == nil || apiKey.Activity.GroupID != group.ID || user == nil || user.ID != apiKey.UserID || isSubscriptionMode {
+			return ErrActivityAllowance
+		}
+		// Recheck after any queue wait, including later turns on a long connection.
+		current, err := s.activities.allowance(ctx, apiKey)
+		if err != nil {
+			return err
+		}
+		if current.CampaignID != apiKey.Activity.CampaignID || current.Remaining <= 0 {
+			return ErrActivityAllowance
+		}
+	} else if apiKey.IsTeam() {
 		if s.teamGate == nil || isSubscriptionMode {
 			return ErrBillingServiceUnavailable
 		}
@@ -788,7 +804,7 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 	}
 
 	// user × platform quota 仅在 standard（余额）模式生效；订阅模式豁免
-	if !isSubscriptionMode && !apiKey.IsTeam() {
+	if !isSubscriptionMode && !apiKey.IsTeam() && !apiKey.IsActivity() {
 		if err := s.checkUserPlatformQuotaEligibility(ctx, user.ID, platform); err != nil {
 			return err
 		}

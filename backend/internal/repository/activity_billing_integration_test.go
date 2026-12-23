@@ -1,0 +1,276 @@
+//go:build integration
+
+package repository
+
+import (
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+type activityKeyFixture struct {
+	*activityFixture
+	keys    *service.APIKeyService
+	billing *service.BillingCacheService
+	usage   service.UsageBillingBatchRepository
+}
+
+func newActivityKeyFixture(t *testing.T) *activityKeyFixture {
+	t.Helper()
+	f := newActivityFixture(t, true, 0)
+	c, db := testEntClient(t), integrationDB
+	cfg := &config.Config{}
+	kr := NewAPIKeyRepository(c, db)
+	users := NewUserRepository(c, db)
+	billing := service.ProvideBillingCacheService(service.NewTeamGate(db), f.ActivityService, nil, users, nil, kr, nil, nil, cfg, nil)
+	keys := service.ProvideAPIKeyService(kr, users, NewGroupRepository(c, db), nil, nil, nil, cfg, billing, nil)
+	t.Cleanup(func() {
+		billing.Stop()
+		for _, query := range []string{
+			"DELETE FROM usage_billing_dedup WHERE api_key_id IN (SELECT id FROM api_keys WHERE activity_campaign_id=$1)",
+			"DELETE FROM api_keys WHERE activity_campaign_id=$1",
+		} {
+			_, err := db.Exec(query, f.id)
+			require.NoError(t, err)
+		}
+	})
+	return &activityKeyFixture{f, keys, billing, NewUsageBillingRepository(c, db)}
+}
+
+func (f *activityKeyFixture) earn(n int) int64 {
+	f.t.Helper()
+	u := f.register(activityBrowser(n))
+	require.NoError(f.t, f.Unlock(f.t.Context(), f.id, u, activityBrowser(n), true))
+	return u
+}
+func (f *activityKeyFixture) create(uid int64) *service.APIKey {
+	t, ctx := f.t, f.t.Context()
+	t.Helper()
+	id, err := f.keys.CreateActivityKey(ctx, uid, f.id)
+	require.NoError(t, err)
+	k, err := f.keys.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.True(t, k.IsActivity())
+	require.Nil(t, k.Activity)
+	key, err := f.keys.GetByKey(ctx, k.Key)
+	require.NoError(t, err)
+	require.True(t, key.ActivityGroupAllowed())
+	require.Equal(t, uid, key.UserID)
+	require.Equal(t, f.group, key.Activity.GroupID)
+	require.Equal(t, f.id, key.Activity.CampaignID)
+	return key
+}
+func activityCmd(k *service.APIKey, n int) *service.UsageBillingCommand {
+	return &service.UsageBillingCommand{RequestID: uuid.NewString(), UserID: k.UserID, APIKeyID: k.ID, Activity: k.Activity, BillingType: service.BillingTypeActivity, InputTokens: n}
+}
+
+func TestActivityKeyEligibilityAndIsolation(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	_, err := f.keys.CreateActivityKey(ctx, f.inviter, f.id)
+	require.ErrorIs(t, err, service.ErrActivityAllowance)
+	uid := f.earn(2)
+	k := f.create(uid)
+	require.Zero(t, k.User.Balance)
+	require.Equal(t, int64(10_000_000), k.Activity.Remaining)
+	require.False(t, k.User.CanBindGroup(f.group, true))
+	require.False(t, service.CanUseGatewayFallbackGroup(service.WithGatewayGroupAccess(ctx, k), &service.Group{ID: f.group + 1, Status: "active"}))
+	sub, err := (*service.SubscriptionService)(nil).ResolveBillingSubscription(ctx, k)
+	require.NoError(t, err)
+	require.Nil(t, sub)
+	check := func() error { return f.billing.CheckBillingEligibility(ctx, k.User, k, k.Group, nil, k.Group.Platform) }
+	require.NoError(t, check())
+	require.ErrorIs(t, f.billing.CheckBillingEligibility(ctx, k.User, k, k.Group, &service.UserSubscription{}, k.Group.Platform), service.ErrActivityAllowance)
+	_, err = f.keys.Create(ctx, uid, service.CreateAPIKeyRequest{Name: "private", GroupID: &f.group})
+	require.ErrorIs(t, err, service.ErrGroupNotAllowed)
+	ordinary := "balance"
+	for _, change := range []service.UpdateAPIKeyRequest{{BillingSource: &ordinary}, {GroupID: &f.group}, {GroupIDs: []int64{f.group}}} {
+		_, err = f.keys.Update(ctx, k.ID, uid, change)
+		require.ErrorIs(t, err, service.ErrActivityForbidden)
+	}
+	name := "renamed"
+	updated, err := f.keys.Update(ctx, k.ID, uid, service.UpdateAPIKeyRequest{Name: &name})
+	require.NoError(t, err)
+	require.True(t, updated.IsActivity())
+	require.Equal(t, name, updated.Name)
+	lot := f.progress(uid).Grants[0]
+	for _, action := range []string{"freeze", "unfreeze", "revoke"} {
+		require.NoError(t, f.Decide(ctx, f.id, f.actor, service.ActivityDecision{Decision: action, GrantID: lot.ID, UserID: uid, Reason: "verify"}))
+		if action == "unfreeze" {
+			require.NoError(t, check())
+			continue
+		}
+		require.ErrorIs(t, check(), service.ErrActivityAllowance)
+		reread, err := f.keys.GetByKey(ctx, k.Key)
+		require.NoError(t, err)
+		require.Zero(t, reread.Activity.Remaining)
+		_, err = f.keys.CreateActivityKey(ctx, uid, f.id)
+		require.ErrorIs(t, err, service.ErrActivityAllowance)
+	}
+}
+
+func TestActivityKeyBillingOrderAndDedup(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	child := f.earn(2)
+	f.earn(3)
+	k := f.create(f.inviter)
+	require.Equal(t, int64(25_000_000), k.Activity.Remaining)
+	lots := f.progress(f.inviter).Grants
+	require.Len(t, lots, 2)
+	// Force the second lot to expire first, independent of insertion order.
+	_, err := integrationDB.Exec("UPDATE activity_grants SET expires_at=now()+interval '10 minutes' WHERE id=$1", lots[1].ID)
+	require.NoError(t, err)
+	cmd := activityCmd(k, 15_000_000)
+	cmd.CacheCreationTokens, cmd.CacheReadTokens, cmd.OutputTokens = 10, 100, 1000
+	result, err := f.usage.Apply(ctx, cmd)
+	require.NoError(t, err)
+	require.True(t, result.Applied)
+	require.Nil(t, result.NewBalance)
+	require.Equal(t, int64(15_001_110), result.ActivityTokensDebited)
+	fresh, err := f.keys.GetByKey(ctx, k.Key)
+	require.NoError(t, err)
+	require.Equal(t, int64(9_998_890), fresh.Activity.Remaining)
+	items, _, err := f.keys.List(ctx, f.inviter, pagination.PaginationParams{Page: 1, PageSize: 20}, service.APIKeyListFilters{})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.NotNil(t, items[0].ActivitySummary)
+	require.Nil(t, items[0].Activity)
+	require.Equal(t, f.id, items[0].ActivitySummary.CampaignID)
+	require.Equal(t, fresh.Activity.Remaining, items[0].ActivitySummary.Remaining)
+	require.NotNil(t, items[0].ActivitySummary.NextExpiry)
+	require.Equal(t, 1, f.progress(f.inviter).KeyCount)
+	cmd.Activity = fresh.Activity
+	cmd.RequestFingerprint = ""
+	duplicate, err := f.usage.Apply(ctx, cmd)
+	require.NoError(t, err)
+	require.False(t, duplicate.Applied)
+	cmd.InputTokens++
+	cmd.RequestFingerprint = ""
+	_, err = f.usage.Apply(ctx, cmd)
+	require.ErrorIs(t, err, service.ErrUsageBillingRequestConflict)
+	after := f.progress(f.inviter).Grants
+	require.Equal(t, lots[1].ID, after[0].ID)
+	require.Equal(t, after[0].Tokens, after[0].Used)
+	require.Equal(t, int64(1110), after[1].Used)
+	require.Zero(t, f.progress(child).Grants[0].Used)
+	for _, change := range []func(*service.UsageBillingCommand){
+		func(c *service.UsageBillingCommand) { c.BalanceCost = 1 },
+		func(c *service.UsageBillingCommand) { c.TeamCost = 1 },
+		func(c *service.UsageBillingCommand) { c.SubscriptionCost = 1 },
+		func(c *service.UsageBillingCommand) { c.UserID = child },
+		func(c *service.UsageBillingCommand) { c.BillingType = service.BillingTypeBalance },
+		func(c *service.UsageBillingCommand) { c.Activity = nil },
+		func(c *service.UsageBillingCommand) { c.Activity.GroupID++ },
+		func(c *service.UsageBillingCommand) { c.Activity.CampaignID++ },
+		func(c *service.UsageBillingCommand) { c.InputTokens = -1 },
+	} {
+		req := activityCmd(k, 1)
+		a := *k.Activity
+		req.Activity = &a
+		change(req)
+		_, err = f.usage.Apply(ctx, req)
+		require.ErrorIs(t, err, service.ErrUsageBillingRequestConflict)
+	}
+	require.Equal(t, after, f.progress(f.inviter).Grants)
+}
+
+func TestActivityConcurrentKeysCapAndExpiry(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	uid := f.earn(2)
+	keys := []*service.APIKey{f.create(uid), f.create(uid)}
+	_, err := integrationDB.Exec("UPDATE users SET balance=123 WHERE id=$1", uid)
+	require.NoError(t, err)
+	const workers = 16
+	var wg sync.WaitGroup
+	var errs [workers]error
+	var res [workers]*service.UsageBillingApplyResult
+	for i := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cmd := activityCmd(keys[i%2], 1_600_000)
+			cmd.RequestID = fmt.Sprintf("activity-%d-%d", f.id, i)
+			res[i], errs[i] = f.usage.Apply(ctx, cmd)
+		}()
+	}
+	wg.Wait()
+	var total int64
+	for i := range workers {
+		require.NoError(t, errs[i])
+		require.True(t, res[i].Applied)
+		total += res[i].ActivityTokensDebited
+	}
+	require.Equal(t, int64(10_000_000), total)
+	require.Equal(t, total, f.progress(uid).Grants[0].Used)
+	var balance float64
+	require.NoError(t, integrationDB.QueryRow("SELECT balance FROM users WHERE id=$1", uid).Scan(&balance))
+	require.Equal(t, 123.0, balance)
+	for _, key := range keys {
+		require.ErrorIs(t, f.billing.CheckBillingEligibility(ctx, key.User, key, key.Group, nil, ""), service.ErrActivityAllowance)
+	}
+	// An earlier admission may finish after expiry/deletion. A subsequent
+	// grant must not pay for it.
+	k := f.create(f.inviter)
+	lot := f.progress(f.inviter).Grants[0]
+	_, err = integrationDB.Exec("UPDATE activity_grants SET granted_at=now()-interval '25 hours',expires_at=$1 WHERE id=$2", k.Activity.AdmittedAt.Add(time.Microsecond), lot.ID)
+	require.NoError(t, err)
+	require.ErrorIs(t, f.billing.CheckBillingEligibility(ctx, k.User, k, k.Group, nil, ""), service.ErrActivityAllowance)
+	f.earn(3)
+	require.NoError(t, f.keys.Delete(ctx, k.ID, k.UserID))
+	result, err := f.usage.Apply(ctx, activityCmd(k, 20_000_000))
+	require.NoError(t, err)
+	require.Equal(t, int64(10_000_000), result.ActivityTokensDebited)
+	newer := f.create(f.inviter)
+	require.Equal(t, int64(15_000_000), newer.Activity.Remaining)
+}
+
+func TestActivityReportedUsageAndAccountCosts(t *testing.T) {
+	ctx, client := t.Context(), testEntClient(t)
+	f := newActivityKeyFixture(t)
+	key := f.create(f.earn(2))
+	account := mustCreateAccount(t, client, &service.Account{Name: uuid.NewString()})
+	t.Cleanup(func() {
+		_, err := integrationDB.Exec("DELETE FROM usage_logs WHERE api_key_id=$1", key.ID)
+		require.NoError(t, err)
+		_, err = integrationDB.Exec("DELETE FROM accounts WHERE id=$1", account.ID)
+		require.NoError(t, err)
+	})
+	before, err := f.Monitor(ctx, f.id)
+	require.NoError(t, err)
+	require.Nil(t, before.EstimatedCost)
+	repo := NewUsageLogRepository(client, integrationDB)
+	rate, price := 0.5, 0.12
+	log := service.UsageLog{UserID: key.UserID, APIKeyID: key.ID, AccountID: account.ID, RequestID: uuid.NewString(), GroupID: key.GroupID, Model: "model-test",
+		CreatedAt: time.Now(), BillingType: service.BillingTypeActivity, InputTokens: 96, CacheReadTokens: 32, OutputTokens: 16, ReasoningTokens: 4,
+		TotalCost: 1, AccountRateMultiplier: &rate, AccountStatsCost: &price}
+	_, err = repo.Create(ctx, &log)
+	require.NoError(t, err)
+	cmd := activityCmd(key, log.InputTokens)
+	cmd.RequestID, cmd.CacheReadTokens, cmd.OutputTokens = log.RequestID, log.CacheReadTokens, log.OutputTokens
+	_, err = f.usage.Apply(ctx, cmd)
+	require.NoError(t, err)
+	// A second upstream omitted token counts and the custom account price.
+	_, err = repo.Create(ctx, &service.UsageLog{UserID: key.UserID, APIKeyID: key.ID, AccountID: account.ID, RequestID: uuid.NewString(),
+		GroupID: key.GroupID, Model: "model-test", CreatedAt: time.Now(), BillingType: service.BillingTypeActivity, TotalCost: 0.03})
+	require.NoError(t, err)
+	// Soft deletion cannot erase the campaign's statistics.
+	require.NoError(t, f.keys.Delete(ctx, key.ID, key.UserID))
+	m, err := f.Monitor(ctx, f.id)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), m.Requests)
+	require.Equal(t, int64(144), m.Used)
+	require.Equal(t, m.Used, m.LoggedTokens)
+	require.Equal(t, int64(1), m.ZeroTokenRequests)
+	require.Equal(t, int64(1), m.PriceFallbacks)
+	require.NotNil(t, m.EstimatedCost)
+	require.InDelta(t, 0.09, *m.EstimatedCost, 1e-8)
+}

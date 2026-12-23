@@ -1153,6 +1153,12 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 - 迁移 `304_activity_members_and_grants.sql` 记录本期参与、预留、福利批次和人工操作。`activity_id` 与 `activity_code` 仅随邮箱注册传入，实际验证成功且满足参与条件才登记新人。活动与 `aff_code`、原推广开关及百分比返利相互独立，活动登记失败不撤销注册。老用户简化验证依据为活动开始前已注册且站内有效累计充值为正。
 - 设备使用第一方签名随机 Cookie，站内核验取受信代理解析的 IP，IPv6 按 /64 汇总。库内按活动分别保存关联摘要。设备信息缺失、设备变化、与邀请人或其他新人同网络或同设备，或全站未启用人机服务，均转人工。提供方已启用却验证失败时拒绝本次申请。活动结束 30 天后清除非待审记录的关联摘要，待审记录结案后清除。清除 Cookie 不能可靠证明换了物理设备。
 - `activity_grants.go` 在同一事务内预留双方预算，按实际通过顺序定档。新人先到账，邀请人的待解锁份额不启动计时。`activity_lifecycle.go` 通过原时间轮每分钟处理超时释放，48 小时截止由申请接口同步判断。人工复核可写明理由破例，管理员不能审核自己或自己邀请的新人。冻结、解冻及撤销均保留操作日志，撤销已发福利不回补发放预算。
-- 管理端「发放与风控」支持按状态、用户 ID 检索、关联数量、审核和最近 50 条操作。仅授予受限管理密钥 `activities.monitor.read` 时可调用 `GET /api/v1/admin/activities/:id/monitor` 查看脱敏汇总与最近操作类型。完整成员报告、操作理由和写入只对交互式管理员开放。未创建实际监控密钥或开启巡检。
+- 迁移 `305_activity_api_key_funding.sql` 增加个人 Key 的 `activity` 来源。`POST /api/v1/activities/:id/keys` 使用当前账号和已发布活动的固定分组创建密钥，返回 ID。复用原创建限额、随机密钥及请求幂等。普通用户通过原「API 密钥」页复制、改名、启停、设置 IP 范围和删除。活动 Key 显示本期共享余量、最近到期时间并可跳回「我的奖励」。原有 Key 的分组与扣费来源不受影响。活动资格不会加入用户的永久分组授权。
+- `activity_key.go` 在鉴权缓存命中时仍向数据库核对本期、用户、密钥和分组，排队后复查可用额度。现有上游、模型、分组 RPM、用户并发及账号配额保持原路径。活动 Key 不能切换组、智能路由、回退其他组或借用订阅。只支持按 Token 计量的调用，按张、按次、按时长、批量金额预扣及尚未提供正常扣量的 Live 不使用活动额度。`GET /v1/usage` 返回 `mode=activity`、`unit=Token` 和本人本期剩余量。
+- `gateway_usage_billing.go` 与 `repository/activity_billing.go` 复用原请求幂等事务，以站内用量日志的输入、输出、缓存写入与读取之和扣量。仅能使用入场时已到账、当时未到期且结算时可用的本期福利。按到期时间、记录 ID 依次抵扣。密钥后续软删除或福利到期不影响已入场请求的归属。余额、订阅、团队扣款和个人余额提醒不参与。`billing_type=2`、`actual_cost=0`，保留正常上游成本统计。冻结、到期或用尽后，新的消费请求停止。原站后扣模式下，同一时刻已入场的请求可能产生超过可用余量的上游用量，实际抵扣至零，超出部分不向用户追扣。
+- 管理端「发放与风控」支持按状态、用户 ID 检索、关联数量、审核和最近 50 条操作。`GET /api/v1/admin/activities/:id/monitor` 对授予 `activities.monitor.read` 的受限管理密钥开放，提供脱敏汇总与最近操作类型。完整成员报告、操作理由和写入只对交互式管理员开放。未创建实际监控密钥或开启巡检。`used` 是福利实际抵扣，`logged_tokens` 来自留存的用量日志，`zero_token_requests` 记录未回传 Token 的请求数。`estimated_cost_usd` 按站内账号统计倍率估算，未留存日志时为空，采用标准费用回退的笔数见 `price_fallbacks`。日志异步写入、清理和并发尾差都可能导致二者不同。
 
-回归入口为 `TestActivity*`（service、server/routes 单测及 repository 隔离数据库集成）、`features/activities/__tests__/Activities.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。
+- 待审账号被停用或注销后，管理员仍能写明理由拒绝该申请并释放预留。该账号不能自行解锁，管理员也不能通过其申请。
+- 个人和管理端的使用记录均可按「活动福利」筛选。独立的 `/key-usage` 查询页将本期共享余量显示为 Token，额度为零时显示暂无可用奖励。
+
+回归入口为 `TestActivity*`（service、handler、server/routes 单测及 repository 隔离数据库集成）、`features/activities/__tests__/Activities.spec.ts`、`KeysView.spec.ts`、`KeyUsageView.spec.ts`、`views/user/__tests__/UsageView.spec.ts`、`AdminAccessKeysSettings.i18n.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。

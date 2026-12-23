@@ -763,9 +763,10 @@ export interface CompositeRouteDecision {
   reason?: string
 }
 
-export type ApiKeyBillingSource = 'balance' | 'subscription'
+export type ApiKeyBillingSource = 'balance' | 'subscription' | 'activity'
 
 export interface ApiKey {
+  activity?: { campaign_id: number; remaining: number; next_expiry: string | null }
   id: number
   user_id: number
   key: string
@@ -804,7 +805,7 @@ export interface CreateApiKeyRequest {
   name: string
   group_id?: number | null
   group_ids?: number[]
-  billing_source?: ApiKeyBillingSource
+  billing_source?: Exclude<ApiKeyBillingSource, 'activity'>
   billing_subscription_id?: number | null
   custom_key?: string // Optional custom API Key
   ip_whitelist?: string[]
@@ -820,7 +821,7 @@ export interface UpdateApiKeyRequest {
   name?: string
   group_id?: number | null
   group_ids?: number[]
-  billing_source?: ApiKeyBillingSource
+  billing_source?: Exclude<ApiKeyBillingSource, 'activity'>
   billing_subscription_id?: number | null
   status?: 'active' | 'inactive'
   ip_whitelist?: string[]

@@ -244,6 +244,7 @@
               </div>
             </div>
             <div v-if="row.api_key?.billing_source === 'team'" class="mt-0.5 text-xs text-primary-600 dark:text-primary-400">{{ t('teams.balance') }}</div>
+            <div v-else-if="row.billing_type === 2" class="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">{{ t('activities.keySource') }}</div>
             <div v-else-if="row.billing_type === 1" class="mt-0.5 max-w-48 break-words text-xs text-gray-500 dark:text-dark-300">
               {{ row.subscription?.group?.name || t('keys.billingSubscription') }}<span v-if="row.subscription_id"> · #{{ row.subscription_id }}</span>
             </div>

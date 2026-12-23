@@ -17,6 +17,7 @@ type ActivityProgress struct {
 	Pending   int           `json:"pending"`
 	Deadline  time.Time     `json:"deadline"`
 	CanUnlock bool          `json:"can_unlock"`
+	KeyCount  int           `json:"key_count"`
 	Grants    []ActivityLot `json:"grants"`
 }
 
@@ -53,9 +54,10 @@ func (s *ActivityService) Progress(ctx context.Context, id, uid int64) (Activity
  OR (now()>=c.ends_at AND now()<c.ends_at+interval '48 hours' AND
   (EXISTS(SELECT 1 FROM activity_grants WHERE campaign_id=$1 AND user_id=$2 AND state='waiting')
    OR EXISTS(SELECT 1 FROM activity_members WHERE campaign_id=$1 AND inviter_id=$2 AND state='review' AND newcomer_applied)))),false),
+ (SELECT count(*) FROM api_keys WHERE activity_campaign_id=$1 AND user_id=$2 AND deleted_at IS NULL),
  COALESCE((SELECT json_agg(lot) FROM (`+activityLotSelect+`) lot),'[]')
  FROM activity_campaigns c LEFT JOIN activity_members m ON c.id=m.campaign_id AND m.user_id=$2
- WHERE c.id=$1 AND c.state<>'draft'`, id, uid).Scan(&p.State, &p.Code, &p.Newcomer, &p.Invited, &p.Pending, &p.Deadline, &p.CanUnlock, &raw)
+ WHERE c.id=$1 AND c.state<>'draft'`, id, uid).Scan(&p.State, &p.Code, &p.Newcomer, &p.Invited, &p.Pending, &p.Deadline, &p.CanUnlock, &p.KeyCount, &raw)
 	if err == sql.ErrNoRows {
 		return p, ErrActivityMissing
 	}
@@ -71,23 +73,28 @@ func (s *ActivityService) Progress(ctx context.Context, id, uid int64) (Activity
 // These aggregates are safe for the monitoring credential. Do not select
 // reviewer notes, invitation codes, user identifiers or registration tags.
 type ActivityMetrics struct {
-	CampaignID    int64           `json:"campaign_id"`
-	Phase         string          `json:"phase"`
-	Budget        int64           `json:"budget"`
-	Issued        int64           `json:"issued"`
-	Reserved      int64           `json:"reserved"`
-	Available     int64           `json:"available"`
-	Used          int64           `json:"used"`
-	Held          int64           `json:"held"`
-	Members       int             `json:"members"`
-	Registrations int             `json:"registrations"`
-	Converted     int             `json:"converted"`
-	InReview      int             `json:"in_review"`
-	OldestReview  *time.Time      `json:"oldest_review"`
-	Rejected      int             `json:"rejected"`
-	Frozen        int             `json:"frozen"`
-	Risks         json.RawMessage `json:"risks"`
-	Events        json.RawMessage `json:"events"`
+	CampaignID        int64           `json:"campaign_id"`
+	Phase             string          `json:"phase"`
+	Budget            int64           `json:"budget"`
+	Issued            int64           `json:"issued"`
+	Reserved          int64           `json:"reserved"`
+	Available         int64           `json:"available"`
+	Used              int64           `json:"used"`
+	Held              int64           `json:"held"`
+	Requests          int64           `json:"requests"`
+	LoggedTokens      int64           `json:"logged_tokens"`
+	ZeroTokenRequests int64           `json:"zero_token_requests"`
+	EstimatedCost     *float64        `json:"estimated_cost_usd"`
+	PriceFallbacks    int64           `json:"price_fallbacks"`
+	Members           int             `json:"members"`
+	Registrations     int             `json:"registrations"`
+	Converted         int             `json:"converted"`
+	InReview          int             `json:"in_review"`
+	OldestReview      *time.Time      `json:"oldest_review"`
+	Rejected          int             `json:"rejected"`
+	Frozen            int             `json:"frozen"`
+	Risks             json.RawMessage `json:"risks"`
+	Events            json.RawMessage `json:"events"`
 }
 
 func (s *ActivityService) Monitor(ctx context.Context, id int64) (ActivityMetrics, error) {
@@ -122,6 +129,18 @@ func activityMetrics(ctx context.Context, tx *sql.Tx, id int64) (ActivityMetrics
 	}
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(used),0),COALESCE(sum(held),0),
  count(*) FILTER(WHERE state='frozen' AND expires_at>now() AND tokens>used) FROM activity_grants WHERE campaign_id=$1`, id).Scan(&out.Used, &out.Held, &out.Frozen)
+	if err != nil {
+		return out, err
+	}
+	// Use the same estimate as account usage statistics. The logs may be
+	// asynchronous or aged out. They must never determine the grant balance.
+	err = tx.QueryRowContext(ctx, `SELECT count(*), COALESCE(sum(ul.input_tokens::bigint+ul.output_tokens+ul.cache_creation_tokens+ul.cache_read_tokens),0),
+ count(*) FILTER (WHERE ul.input_tokens=0 AND ul.output_tokens=0 AND ul.cache_creation_tokens=0 AND ul.cache_read_tokens=0),
+ sum(COALESCE(ul.account_stats_cost,ul.total_cost)*COALESCE(ul.account_rate_multiplier,1)),
+ count(*) FILTER (WHERE ul.account_stats_cost IS NULL)
+ FROM api_keys k JOIN usage_logs ul ON ul.api_key_id=k.id AND ul.user_id=k.user_id
+ WHERE k.activity_campaign_id=$1 AND ul.billing_type=$2 AND ul.created_at>=$3`, id, BillingTypeActivity, a.StartsAt).Scan(
+		&out.Requests, &out.LoggedTokens, &out.ZeroTokenRequests, &out.EstimatedCost, &out.PriceFallbacks)
 	if err != nil {
 		return out, err
 	}

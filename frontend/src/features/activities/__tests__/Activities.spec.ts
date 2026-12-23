@@ -1,7 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Activity, ActivityConfig, ActivityReport } from '@/api/activities'
+import type { Activity, ActivityConfig, ActivityProgress, ActivityReport } from '@/api/activities'
+import RewardProgress from '../RewardProgress.vue'
 import { activityAPI } from '@/api/activities'
 import { getAll } from '@/api/admin/groups'
 import Activities from '@/views/user/ActivitiesView.vue'
@@ -10,6 +11,7 @@ import activities from '@/i18n/locales/zh/activities'
 import { activityInvite, available, beijing, copySettings, currentPhase, fromBeijing, inviteURL, tokens, total } from '../format'
 
 vi.mock('@/api/client', () => ({ apiClient: {} }))
+vi.mock('@/stores', () => ({ useAppStore: () => ({ fetchPublicSettings: async () => ({}) }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn() }))
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
@@ -129,7 +131,8 @@ it('ignores malformed activity fields and builds an independent public invitatio
 
 it('requires a written exception before the admin can approve a duplicated device', async () => {
   const report: ActivityReport = {
-    total: 1, metrics: { registrations: 1, converted: 0, in_review: 1, frozen: 0, members: 2, rejected: 0, available: 30, budget: 50, used: 0, held: 0, reserved: 20, issued: 0, oldest_review: now, risks: [] },
+    total: 1, metrics: { registrations: 1, converted: 0, in_review: 1, frozen: 0, members: 2, rejected: 0, available: 30, budget: 50, used: 0, held: 0, reserved: 20, issued: 0, oldest_review: now, risks: [],
+      requests: 2, logged_tokens: 40, zero_token_requests: 1, estimated_cost_usd: 0.008, price_fallbacks: 1 },
     members: [{ user_id: 3, inviter_id: 2, state: 'review', risk: 'duplicate_device', method: '', joined_at: now, applied_at: now, verified_at: null, ordinal: null, same_network: 0, same_device: 1, grants: [] }],
     reviews: []
   }
@@ -152,4 +155,43 @@ it('requires a written exception before the admin can approve a duplicated devic
   expect(decide).toHaveBeenCalledWith(11, expect.objectContaining({ user_id: 3, decision: 'approve', reason: '已核验使用人' }))
   expect(wrapper.text()).toContain('操作已记录')
   wrapper.unmount()
+})
+
+it('distinguishes the newcomer deadline from the extra 48 hours for inviters', async () => {
+  const progress: ActivityProgress = { state: 'pending', newcomer: true, invited: 1, pending: 0, deadline: '2027-01-09T16:00:00Z', can_unlock: true, grants: [] }
+  const wrapper = mount(RewardProgress, { props: { item, progress }, global })
+  await flushPromises()
+  expect(wrapper.text()).toContain('请在 2027-01-08 00:00（北京时间）前申请新人奖')
+  expect(wrapper.text()).toContain('邀请奖励申请截止至 2027-01-10 00:00')
+  await wrapper.setProps({ item: { ...item, phase: 'ended' } })
+  expect(wrapper.text()).toContain('新人奖申请已截止')
+  expect(wrapper.text()).toContain('申请人工核验')
+  await wrapper.setProps({ progress: { ...progress, newcomer: false } })
+  expect(wrapper.text()).not.toContain('新人奖')
+  wrapper.unmount()
+})
+
+it('creates a group key once, reuses the retry ID and links to the existing keys page', async () => {
+  const create = vi.spyOn(activityAPI, 'createKey').mockRejectedValueOnce({ message: '稍后重试' }).mockResolvedValue({ id: 21 })
+  const grant = { id: 9, kind: 'newcomer', tokens: 10_000_000, hours: 24, used: 0, held: 0, state: 'active', granted_at: now, expires_at: item.ends_at } as const
+  const progress: ActivityProgress = { state: 'approved', newcomer: true, invited: 0, pending: 0, deadline: item.ends_at, can_unlock: false, grants: [grant] }
+  const wrapper = mount(RewardProgress, { props: { item, progress }, global })
+  const selector = '[data-testid="create-activity-key"]'
+  expect(wrapper.text()).toContain('不扣余额或订阅')
+  await wrapper.get(selector).trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role="alert"]').text()).toContain('稍后重试')
+  await Promise.all([wrapper.get(selector).trigger('click'), wrapper.get(selector).trigger('click')])
+  await flushPromises()
+  expect(create).toHaveBeenCalledTimes(2)
+  expect(create.mock.calls[0][0]).toBe(item.id)
+  expect(create.mock.calls[1]).toEqual(create.mock.calls[0])
+  expect(wrapper.get('a').attributes('href')).toBe('/keys')
+  expect(wrapper.find(selector).exists()).toBe(false)
+  wrapper.unmount()
+  for (const state of ['waiting', 'frozen', 'expired', 'spent', 'revoked', 'lapsed'] as const) {
+    const inactive = mount(RewardProgress, { props: { item, progress: { ...progress, grants: [{ ...grant, state }] } }, global })
+    expect(inactive.find(selector).exists()).toBe(false)
+    inactive.unmount()
+  }
 })

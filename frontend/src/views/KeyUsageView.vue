@@ -593,6 +593,15 @@ const statusInfo = computed(() => {
   const data = resultData.value
   if (!data) return null
 
+  if (data.mode === 'activity') {
+    const isActive = data.isValid === true && data.remaining > 0
+    return {
+      label: t('activities.keySource'),
+      statusText: t(isActive ? 'activities.grant.active' : 'activities.noTokens'),
+      isActive,
+    }
+  }
+
   if (data.mode === 'quota_limited') {
     const isValid = data.isValid !== false
     const statusMap: Record<string, string> = {
@@ -616,7 +625,7 @@ const statusInfo = computed(() => {
 
 const ringItems = computed<RingItem[]>(() => {
   const data = resultData.value
-  if (!data) return []
+  if (!data || data.mode === 'activity') return []
 
   const items: RingItem[] = []
 
@@ -693,6 +702,14 @@ const detailRows = computed<DetailRow[]>(() => {
   const ICON_CALENDAR = '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>'
   const ICON_DOLLAR = '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'
   const ICON_CHECK = '<polyline points="20 6 9 17 4 12"/>'
+
+  if (data.mode === 'activity') {
+    return [{
+      iconBg: 'bg-emerald-500/10', iconColor: 'text-emerald-500', iconSvg: ICON_SHIELD,
+      label: t('keyUsage.remainingQuota'), value: `${fmtNum(data.remaining)} Token`,
+      valueClass: data.remaining > 0 ? 'text-emerald-500' : 'text-rose-500',
+    }]
+  }
 
   if (data.mode === 'quota_limited') {
     if (data.quota) {

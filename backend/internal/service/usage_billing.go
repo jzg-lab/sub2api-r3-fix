@@ -37,6 +37,7 @@ type UsageBillingCommand struct {
 	CacheReadTokens     int
 	ImageCount          int
 	MediaType           string
+	Activity            *ActivityAllowance
 
 	TeamCost            float64
 	BalanceCost         float64
@@ -140,6 +141,10 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 	if c.TeamCost > 0 {
 		raw += fmt.Sprintf("|team:%0.10f", c.TeamCost)
 	}
+	if c.Activity != nil {
+		// Time and remaining balance change between retries.
+		raw += fmt.Sprintf("|activity:%d:%d", c.Activity.CampaignID, c.Activity.GroupID)
+	}
 	if payloadHash := strings.TrimSpace(c.RequestPayloadHash); payloadHash != "" {
 		raw += "|" + payloadHash
 	}
@@ -174,11 +179,12 @@ type AccountQuotaState struct {
 }
 
 type UsageBillingApplyResult struct {
-	Applied              bool
-	APIKeyQuotaExhausted bool
-	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)
-	BalanceOverdrafted   bool               // true when the sufficient-balance guard missed and debt was still recorded
-	QuotaState           *AccountQuotaState // post-increment quota state (nil = no quota increment)
+	Applied               bool
+	ActivityTokensDebited int64
+	APIKeyQuotaExhausted  bool
+	NewBalance            *float64           // post-deduction balance (nil = no balance deduction)
+	BalanceOverdrafted    bool               // true when the sufficient-balance guard missed and debt was still recorded
+	QuotaState            *AccountQuotaState // post-increment quota state (nil = no quota increment)
 }
 
 // BatchImageBalanceHoldCommand describes an idempotent balance hold operation.

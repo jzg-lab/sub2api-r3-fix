@@ -190,6 +190,10 @@ export default {
       "label": "Read default model allowlist IDs and mappings",
       "category": "Models"
     },
+    "activities_dmonitor_dread": {
+      "label": "View campaign budgets, usage and de-identified risk statistics",
+      "category": "Reports"
+    },
     "dashboard_dread": {
       "label": "Read site-wide business reports",
       "category": "Reports"

@@ -91,7 +91,7 @@ func (c *UsageBillingLaneCombiner) Apply(ctx context.Context, cmd *UsageBillingC
 		return c.repo.Apply(ctx, cmd)
 	}
 	cmd.Normalize()
-	if cmd.RequestID == "" || cmd.TeamCost > 0 {
+	if cmd.RequestID == "" || cmd.TeamCost > 0 || cmd.Activity != nil || cmd.BillingType == BillingTypeActivity {
 		return c.repo.Apply(ctx, cmd)
 	}
 	if ctx == nil {

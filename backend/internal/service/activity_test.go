@@ -107,3 +107,49 @@ func TestActivityRejectsUnusableSettings(t *testing.T) {
 		require.ErrorIs(t, cfg.validate(), ErrActivityInvalid)
 	}
 }
+
+func TestActivityUsageFunding(t *testing.T) {
+	group := &Group{ID: 42, Status: StatusActive, SubscriptionType: SubscriptionTypeStandard, IsExclusive: true}
+	k := &APIKey{ID: 24, UserID: 7, Group: group, GroupID: &group.ID, BillingSource: APIKeyBillingActivity,
+		Activity: &ActivityAllowance{CampaignID: 1, GroupID: group.ID, AdmittedAt: time.Now(), Remaining: 1000}}
+	p := &postUsageBillingParams{APIKey: k, User: &User{ID: k.UserID}, Account: &Account{ID: 5, Type: AccountTypeAPIKey, Extra: map[string]any{"quota_daily_limit": 1.0}}, AccountRateMultiplier: 2, Cost: &CostBreakdown{ActualCost: 9, TotalCost: 3}}
+	log := &UsageLog{InputTokens: 125, OutputTokens: 17, CacheReadTokens: 31, CacheCreationTokens: 4, GroupID: &group.ID, ActualCost: 9, TotalCost: 3}
+	cmd := buildUsageBillingCommand("activity-test", log, p)
+	require.NotNil(t, cmd)
+	require.Equal(t, k.Activity, cmd.Activity)
+	require.Equal(t, BillingTypeActivity, cmd.BillingType)
+	require.Equal(t, BillingTypeActivity, log.BillingType)
+	require.Equal(t, 177, cmd.InputTokens+cmd.OutputTokens+cmd.CacheReadTokens+cmd.CacheCreationTokens)
+	require.Zero(t, log.ActualCost)
+	require.Equal(t, 3.0, log.TotalCost)
+	require.Zero(t, cmd.BalanceCost)
+	require.Zero(t, cmd.TeamCost)
+	require.Zero(t, cmd.SubscriptionCost)
+	require.Nil(t, cmd.SubscriptionID)
+	require.Equal(t, 6.0, cmd.AccountQuotaCost)
+	fp := cmd.RequestFingerprint
+	k.Activity.AdmittedAt = time.Now().Add(time.Minute)
+	k.Activity.Remaining = 900
+	require.Equal(t, fp, buildUsageBillingCommand("activity-test", log, p).RequestFingerprint)
+	k.Activity.CampaignID++
+	require.NotEqual(t, fp, buildUsageBillingCommand("activity-test", log, p).RequestFingerprint)
+	// Free user pricing still spends tokens.
+	p.Cost.ActualCost = 0
+	require.Equal(t, BillingTypeActivity, buildUsageBillingCommand("zero-price", log, p).BillingType)
+	p.Cost.ActualCost = 9
+	_, err := applyUsageBilling(t.Context(), "test", log, p, &billingDeps{}, nil)
+	require.ErrorIs(t, err, ErrBillingServiceUnavailable)
+	require.Nil(t, buildUsageBillingCommand("test", nil, p))
+	p.IsSubscriptionBill = true
+	require.Nil(t, buildUsageBillingCommand("test", log, p))
+	p.IsSubscriptionBill = false
+	k.RouteGroupIDs = []int64{group.ID, 55}
+	require.Nil(t, buildUsageBillingCommand("test", log, p))
+	k.RouteGroupIDs = nil
+	k.Activity.GroupID++
+	require.Nil(t, buildUsageBillingCommand("test", log, p))
+	k.Activity = nil
+	require.Nil(t, buildUsageBillingCommand("test", log, p))
+	_, err = applyUsageBilling(t.Context(), "test", log, p, &billingDeps{}, nil)
+	require.ErrorIs(t, err, ErrBillingServiceUnavailable)
+}

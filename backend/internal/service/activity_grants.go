@@ -143,7 +143,8 @@ func (s *ActivityService) Decide(ctx context.Context, id, actor int64, d Activit
 			if d.GrantID != 0 {
 				return ErrActivityInvalid
 			}
-			m, err := tx.member(ctx, d.UserID)
+			// A suspension or soft deletion must not strand the review's reservation.
+			m, err := tx.member(ctx, d.UserID, d.Decision == "reject")
 			if err != nil {
 				return err
 			}

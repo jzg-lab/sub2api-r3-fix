@@ -15,7 +15,7 @@ func WithGatewayGroupAccess(ctx context.Context, apiKey *APIKey) context.Context
 		return ctx
 	}
 	access := gatewayGroupAccess{}
-	if apiKey != nil && apiKey.ID > 0 && apiKey.User != nil &&
+	if apiKey != nil && !apiKey.IsActivity() && apiKey.ID > 0 && apiKey.User != nil &&
 		apiKey.User.ID > 0 && apiKey.UserID == apiKey.User.ID && apiKey.User.IsActive() &&
 		apiKey.GroupID != nil && *apiKey.GroupID > 0 &&
 		apiKey.Group != nil && apiKey.Group.ID == *apiKey.GroupID && apiKey.Group.IsActive() {

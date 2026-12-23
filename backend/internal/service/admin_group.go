@@ -1474,6 +1474,9 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 	if apiKey.IsTeam() {
 		return nil, ErrTeamForbidden
 	}
+	if apiKey.IsActivity() && groupID != nil {
+		return nil, ErrActivityForbidden
+	}
 
 	if groupID == nil {
 		// nil 表示不修改，直接返回

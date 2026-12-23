@@ -21,8 +21,25 @@
         <p class="mt-1 break-words text-base font-semibold tabular-nums sm:text-xl" :title="value.toLocaleString(locale)">{{ tokens(value, locale) }}</p>
       </div>
     </div>
+    <div v-if="totals.usable > 0 || keyCount" class="space-y-3 rounded-xl border border-emerald-200 p-4 dark:border-emerald-900">
+      <p class="text-sm leading-relaxed">{{ t('activities.keyHint', { group: item.group_name }) }}</p>
+      <p v-if="keyCount" role="status" class="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+        {{ addedKeys ? t('activities.keyReady') : t('activities.keysCreated', { n: keyCount }) }}
+      </p>
+      <div class="flex flex-wrap items-center gap-3">
+        <RouterLink v-if="keyCount" to="/keys" class="btn btn-primary">{{ t('activities.viewKeys') }}</RouterLink>
+        <button v-if="totals.usable > 0 && !addedKeys" type="button" class="btn" :class="keyCount ? 'btn-secondary' : 'btn-primary'"
+          data-testid="create-activity-key" :disabled="creating" @click="createKey">
+          <Icon name="key" size="sm" />{{ t(creating ? 'activities.loading' : keyCount ? 'activities.anotherKey' : 'activities.createKey') }}
+        </button>
+      </div>
+      <p v-if="keyError" role="alert" class="text-red-600 dark:text-red-300">{{ keyError }}</p>
+    </div>
     <div v-if="progress.can_unlock" class="space-y-3">
       <p class="leading-relaxed">{{ t('activities.pendingHint') }}</p>
+      <p v-if="progress.newcomer" class="font-medium text-amber-800 dark:text-amber-300">
+        {{ item.phase === 'ended' ? t('activities.newcomerClosed') : t('activities.newcomerUntil', { time: displayTime(item.ends_at) }) }}
+      </p>
       <p v-if="settings && !hasCaptcha" class="text-gray-500 dark:text-dark-300">{{ t('activities.submitHint') }}</p>
       <CaptchaChallenge
         v-if="settings && hasCaptcha" ref="captcha" :turnstile-enabled="settings.turnstile_enabled"
@@ -73,6 +90,25 @@ const settings = ref<PublicSettings | null>(null)
 const captcha = ref<InstanceType<typeof CaptchaChallenge>>()
 const token = ref('')
 const busy = ref(false)
+const creating = ref(false)
+const addedKeys = ref(0)
+const keyCount = computed(() => (props.progress.key_count ?? 0) + addedKeys.value)
+const keyError = ref('')
+let operation = ''
+async function createKey() {
+  if (creating.value || addedKeys.value || totals.value.usable <= 0) return
+  creating.value = true
+  keyError.value = ''
+  operation ||= `activity-key-${props.item.id}-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`
+  try {
+    await activityAPI.createKey(props.item.id, operation)
+    addedKeys.value++
+  } catch (e) {
+    keyError.value = (e as { message?: string }).message || t('activities.keyError')
+  } finally {
+    creating.value = false
+  }
+}
 const problem = ref('')
 const next = computed(() => props.item.rules.inviter[props.progress.invited])
 const hasCaptcha = computed(() => !!(settings.value?.turnstile_enabled || settings.value?.tencent_captcha_enabled || settings.value?.aliyun_captcha_enabled))

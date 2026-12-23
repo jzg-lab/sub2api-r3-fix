@@ -22,5 +22,6 @@ func registerActivities(parent *gin.RouterGroup, h *handler.ActivityHandler, adm
 		g.GET("/:id/progress", h.Progress)
 		g.POST("/:id/share", h.Share)
 		g.POST("/:id/unlock", h.Unlock)
+		g.POST("/:id/keys", h.CreateKey)
 	}
 }

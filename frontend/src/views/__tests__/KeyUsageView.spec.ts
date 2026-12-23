@@ -38,6 +38,9 @@ const messages: Record<string, string> = {
   'keyUsage.cost': 'Cost',
   'keyUsage.quotaMode': 'Key Quota Mode',
   'keyUsage.walletBalance': 'Wallet Balance',
+  'activities.keySource': 'Activity reward',
+  'activities.grant.active': 'Available',
+  'activities.noTokens': 'No rewards available',
   'keyUsage.totalQuota': 'Total Quota',
   'keyUsage.limit5h': '5-Hour Limit',
   'keyUsage.limitDaily': 'Daily Limit',
@@ -210,6 +213,26 @@ describe('KeyUsageView daily detail', () => {
     requestFrame.mockClear()
     vi.advanceTimersByTime(1200)
     expect(requestFrame).not.toHaveBeenCalled()
+  })
+
+  it.each([9_999_856, 0])('displays the shared activity allowance of %i in tokens', async remaining => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ mode: 'activity', unit: 'Token', remaining, isValid: remaining > 0 }),
+    }))
+    const wrapper = mount(KeyUsageView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, LocaleSwitcher: true, Icon: true } },
+    })
+    await wrapper.find('input').setValue('sk-test-key')
+    await wrapper.find('input').trigger('keydown.enter')
+    await flushPromises()
+    const result = wrapper.text()
+    expect(result).toContain('Activity reward')
+    expect(result).toContain(remaining ? 'Available' : 'No rewards available')
+    expect(result).toContain(`${remaining.toLocaleString()} Token`)
+    expect(result).not.toContain('Wallet Balance')
+    expect(result).not.toContain('$')
+    wrapper.unmount()
   })
 
   it('renders daily usage detail rows after a successful query', async () => {

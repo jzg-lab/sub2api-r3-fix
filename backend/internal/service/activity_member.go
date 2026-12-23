@@ -202,11 +202,12 @@ type activityMember struct {
 	state, risk, ip, device string
 }
 
-func (tx *activityTx) member(ctx context.Context, uid int64) (activityMember, error) {
+func (tx *activityTx) member(ctx context.Context, uid int64, allowInactive bool) (activityMember, error) {
 	m := activityMember{uid: uid}
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(m.inviter_id,0),m.state,m.risk,m.ip_tag,m.device_tag,m.newcomer_applied
- FROM activity_members m JOIN users u ON u.id=m.user_id AND u.deleted_at IS NULL AND u.status='active'
- WHERE m.campaign_id=$1 AND m.user_id=$2 FOR UPDATE OF m`, tx.ID, uid).Scan(&m.inviter, &m.state, &m.risk, &m.ip, &m.device, &m.applied)
+ FROM activity_members m JOIN users u ON u.id=m.user_id
+ WHERE m.campaign_id=$1 AND m.user_id=$2 AND ($3 OR (u.deleted_at IS NULL AND u.status='active'))
+ FOR UPDATE OF m`, tx.ID, uid, allowInactive).Scan(&m.inviter, &m.state, &m.risk, &m.ip, &m.device, &m.applied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrActivityMissing
 	}
@@ -217,7 +218,7 @@ func (tx *activityTx) member(ctx context.Context, uid int64) (activityMember, er
 // provider is a manual-review result, never a successful captcha.
 func (s *ActivityService) Unlock(ctx context.Context, id, uid int64, client ActivityClient, passed bool) error {
 	return s.withCampaign(ctx, id, func(tx *activityTx) error {
-		m, err := tx.member(ctx, uid)
+		m, err := tx.member(ctx, uid, false)
 		if err != nil {
 			return err
 		}

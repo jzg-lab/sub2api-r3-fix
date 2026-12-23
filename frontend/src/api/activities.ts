@@ -43,6 +43,7 @@ export interface ActivityProgress {
   pending: number
   deadline: string
   can_unlock: boolean
+  key_count?: number
   grants: ActivityLot[]
 }
 export type Decision = 'approve' | 'reject' | 'freeze' | 'unfreeze' | 'revoke'
@@ -58,6 +59,8 @@ export interface ActivityReport {
     members: number; registrations: number; converted: number; in_review: number
     available: number; budget: number; reserved: number; issued: number
     used: number; held: number; frozen: number; rejected: number
+    requests: number; logged_tokens: number; zero_token_requests: number
+    estimated_cost_usd: number | null; price_fallbacks: number
     oldest_review: string | null
     risks: { risk: string; total: number; pending: number; approved: number }[]
   }
@@ -70,6 +73,8 @@ export interface ActivityReport {
 }
 
 export const activityAPI = {
+  createKey: async (id: number, operation: string) =>
+    (await apiClient.post<{ id: number }>(`/activities/${id}/keys`, {}, { headers: { 'Idempotency-Key': operation } })).data,
   landing: async (id: number, code: string) => (await apiClient.get<{ item: Activity; valid: boolean }>('/auth/activities/' + id, { params: { code } })).data,
   progress: async (id: number) => (await apiClient.get<ActivityProgress>(`/activities/${id}/progress`)).data,
   share: async (id: number) => (await apiClient.post<ActivityProgress>(`/activities/${id}/share`)).data,

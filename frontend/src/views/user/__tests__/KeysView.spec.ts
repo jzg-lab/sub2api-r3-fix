@@ -241,6 +241,7 @@ const mountView = async (realGroupControls = false) => {
   const wrapper = mount(KeysView, {
     global: {
       stubs: {
+        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
@@ -606,6 +607,25 @@ describe('user KeysView column settings', () => {
     await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
     expect(wrapper.get<HTMLInputElement>('[data-testid="smart-routing-toggle"]').element.checked).toBe(true)
     expect(wrapper.findAll('[data-testid="smart-routing-groups"] li')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('keeps the assigned group and funding on an activity key while editing its name', async () => {
+    listKeys.mockResolvedValue({ items: [{ ...createApiKey(), billing_source: 'activity', activity: { campaign_id: 31, remaining: 7000, next_expiry: null }, group_id: 12, group: providerGroups[1] }], total: 1 })
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('activities.keySource')
+    expect(wrapper.get('[data-test="usage"] a').attributes('href')).toBe('/activities?campaign=31')
+    expect(wrapper.get('[data-test="usage"]').text()).not.toContain('$')
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    expect(wrapper.find('#api-key-billing-source').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="smart-routing-toggle"]').exists()).toBe(false)
+    await wrapper.get('[data-tour="key-form-name"]').setValue('Benefit')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Benefit' }))
+    for (const field of ['billing_source', 'billing_subscription_id', 'group_id', 'group_ids', 'quota', 'rate_limit_5h']) {
+      expect(updateKey.mock.calls[0][1]).not.toHaveProperty(field)
+    }
     wrapper.unmount()
   })
 

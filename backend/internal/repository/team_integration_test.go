@@ -57,7 +57,7 @@ func TestTeamCollaboration(t *testing.T) {
 	cfg := &config.Config{}
 	kr := NewAPIKeyRepository(c, db)
 	users := NewUserRepository(c, db)
-	billing := service.ProvideBillingCacheService(service.NewTeamGate(db), nil, users, nil, kr, nil, nil, cfg, nil)
+	billing := service.ProvideBillingCacheService(service.NewTeamGate(db), nil, nil, users, nil, kr, nil, nil, cfg, nil)
 	defer billing.Stop()
 	keys := service.ProvideAPIKeyService(kr, users, NewGroupRepository(c, db), nil, nil, nil, cfg, billing, nil)
 	teams := service.NewTeamService(db, keys, billing, cfg)
