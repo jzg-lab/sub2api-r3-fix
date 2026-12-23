@@ -32,6 +32,12 @@ const routes: RouteRecordRaw[] = [
 
   // ==================== Public Routes ====================
   {
+    path: '/invite/:id/:code',
+    name: 'ActivityInvitation',
+    component: () => import('@/views/ActivityInvitationView.vue'),
+    meta: { requiresAuth: false, titleKey: 'activities.invitation', title: 'Invitation' }
+  },
+  {
     path: '/home',
     name: 'Home',
     component: () => import('@/views/HomeView.vue'),

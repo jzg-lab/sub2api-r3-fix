@@ -25,12 +25,13 @@
     <ol class="list-decimal space-y-2 pl-5 leading-relaxed">
       <li>{{ t('activities.eligibility', { email: 'name@qq.com' }) }}</li>
       <li>{{ t('activities.network') }}</li>
+      <li>{{ t('activities.deadline') }}</li>
       <li>{{ t('activities.extension') }}</li>
       <li>{{ t('activities.restrictions', { group: item.group_name || t('activities.noGroup') }) }}</li>
     </ol>
     <details class="rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
       <summary class="cursor-pointer font-medium">{{ t('activities.limits') }}</summary>
-      <p class="mt-2 leading-6">{{ t('activities.limitText', { concurrency: item.concurrency, tpm: item.tpm.toLocaleString(locale), burst: item.burst.toLocaleString(locale) }) }}</p>
+      <p class="mt-2 leading-6">{{ t('activities.limitText') }}</p>
     </details>
   </div>
 </template>

@@ -3,10 +3,48 @@
 package service
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/stretchr/testify/require"
 )
+
+func TestActivityCampaignScopedEvidence(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.JWT.Secret = "synthetic-activity-test"
+	s := NewActivityService(nil, cfg)
+	c := ActivityClient{IP: "::ffff:192.0.2.1", Device: "client"}
+	a := s.evidence(1, c, "NAME@qq.com")
+	require.NotEmpty(t, a.ip)
+	require.NotEqual(t, c.Device, a.device)
+	require.NotEqual(t, "name@qq.com", a.email)
+	c.IP = "192.0.2.1"
+	require.Equal(t, a, s.evidence(1, c, "name@qq.com"))
+	b := s.evidence(2, c, "name@qq.com")
+	require.NotEqual(t, a.ip, b.ip)
+	require.NotEqual(t, a.email, b.email)
+	require.NotEqual(t, a.device, b.device)
+	require.Equal(t, s.evidence(1, ActivityClient{IP: "2001:db8::1"}, "").ip, s.evidence(1, ActivityClient{IP: "2001:db8::2"}, "").ip)
+	require.Empty(t, s.evidence(1, ActivityClient{IP: "invalid"}, "").ip)
+}
+
+func TestActivityChallengePolicy(t *testing.T) {
+	ctx := t.Context()
+	s := newAuthServiceForCaptchaTest(map[string]string{}, false, nil, nil)
+	passed, err := s.VerifyActivityCaptcha(ctx, CaptchaProof{}, "192.0.2.1")
+	require.NoError(t, err)
+	require.False(t, passed)
+	verifier := &tencentCaptchaVerifierStub{response: &TencentCaptchaVerifyResponse{CaptchaCode: 1}}
+	s = newAuthServiceForCaptchaTest(tencentCaptchaSettings(), false, nil, verifier)
+	passed, err = s.VerifyActivityCaptcha(ctx, CaptchaProof{}, "192.0.2.1")
+	require.Error(t, err)
+	require.False(t, passed)
+	passed, err = s.VerifyActivityCaptcha(ctx, CaptchaProof{TencentTicket: "ticket", TencentRandstr: "rand"}, "192.0.2.1")
+	require.NoError(t, err)
+	require.True(t, passed)
+	require.Equal(t, 1, verifier.calls)
+}
 
 func TestActivityClockAndImmutablePublication(t *testing.T) {
 	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -30,9 +68,6 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 		func(c *ActivityConfig) { c.GroupID++ },
 		func(c *ActivityConfig) { c.EndsAt = c.EndsAt.Add(-time.Minute) },
 		func(c *ActivityConfig) { c.StartsAt = c.StartsAt.Add(-time.Hour) },
-		func(c *ActivityConfig) { c.Concurrency++ },
-		func(c *ActivityConfig) { c.TPM-- },
-		func(c *ActivityConfig) { c.Burst++ },
 		func(c *ActivityConfig) { c.Rules.Inviter[0].Tokens++ },
 		func(c *ActivityConfig) { c.Rules.Newcomer.Hours++ },
 	} {
@@ -63,8 +98,6 @@ func TestActivityRejectsUnusableSettings(t *testing.T) {
 		func(c *ActivityConfig) { c.StartsAt = c.EndsAt },
 		func(c *ActivityConfig) { c.Budget = 29_999_999 },
 		func(c *ActivityConfig) { c.Budget = 1 << 53 },
-		func(c *ActivityConfig) { c.Concurrency = 0 },
-		func(c *ActivityConfig) { c.Burst = c.TPM - 1 },
 		func(c *ActivityConfig) { c.Rules.Inviter = nil },
 	} {
 		cfg := ActivityTemplate()

@@ -1,4 +1,18 @@
-import type { Activity, ActivityConfig, Phase, Step } from '@/api/activities'
+import type { Activity, ActivityConfig, ActivityInvite, Phase, Step } from '@/api/activities'
+
+export function activityInvite(id: unknown, code: unknown): ActivityInvite | undefined {
+  if ((typeof id !== 'number' && typeof id !== 'string') || !/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id))) return
+  if (typeof code !== 'string' || !/^[a-f0-9]{12}$/i.test(code)) return
+  return { activity_id: Number(id), activity_code: code.toUpperCase() }
+}
+
+export function inviteURL(id: number, code: string) {
+  return new URL(`/invite/${id}/${encodeURIComponent(code)}`, window.location.origin).href
+}
+
+export function available(item: Activity) {
+  return Math.max(0, item.budget - item.issued - (item.reserved || 0))
+}
 
 export function tokens(value: number, locale: string) {
   if (locale.startsWith('zh')) {
@@ -35,14 +49,14 @@ export function currentPhase(item: Activity, now: number): Phase {
   if (now >= Date.parse(item.ends_at)) return 'ended'
   if (item.state === 'paused') return 'paused'
   if (now < Date.parse(item.starts_at)) return 'upcoming'
-  if (item.budget - item.issued < item.rules.newcomer.tokens) return 'exhausted'
+  if (available(item) < item.rules.newcomer.tokens) return 'exhausted'
   return 'active'
 }
 
 export function copySettings(item: ActivityConfig): ActivityConfig {
-  const { title, description, theme, group_id, starts_at, ends_at, budget, concurrency, tpm, burst, rules } = item
+  const { title, description, theme, group_id, starts_at, ends_at, budget, rules } = item
   return {
-    title, description, theme, group_id, starts_at, ends_at, budget, concurrency, tpm, burst,
+    title, description, theme, group_id, starts_at, ends_at, budget,
     rules: { newcomer: { ...rules.newcomer }, inviter: rules.inviter.map(step => ({ ...step })) }
   }
 }

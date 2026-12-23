@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	ErrActivityInvalid   = infraerrors.BadRequest("ACTIVITY_INVALID", "请检查活动时间、奖励、预算和限流配置")
+	ErrActivityInvalid   = infraerrors.BadRequest("ACTIVITY_INVALID", "请检查活动时间、分组、奖励和预算")
 	ErrActivityGroup     = infraerrors.BadRequest("ACTIVITY_GROUP", "请选择已启用的标准分组，暂不支持组合分组")
 	ErrActivityMissing   = infraerrors.NotFound("ACTIVITY_MISSING", "找不到活动")
 	ErrActivityStale     = infraerrors.Conflict("ACTIVITY_STALE", "活动已更新，请刷新后重试")
@@ -41,9 +41,6 @@ type ActivitySettings struct {
 	Description string                  `json:"description"`
 	Theme       string                  `json:"theme"`
 	Rules       ActivityInvitationRules `json:"rules"`
-	Concurrency int                     `json:"concurrency"`
-	TPM         int64                   `json:"tpm"`
-	Burst       int64                   `json:"burst"`
 }
 
 type ActivityConfig struct {
@@ -61,6 +58,7 @@ type Activity struct {
 	Phase     string `json:"phase"`
 	GroupName string `json:"group_name"`
 	Issued    int64  `json:"issued"`
+	Reserved  int64  `json:"reserved"`
 	ActivityConfig
 }
 
@@ -76,7 +74,7 @@ func ActivityTemplate() ActivityConfig {
 		Budget: 10_000_000_000,
 		ActivitySettings: ActivitySettings{
 			Title: "元旦算力盛典", Theme: "midnight", Description: "邀请好友，解锁限时专属算力。每多一位好友，奖励和使用时间一起增加。",
-			Rules: NewYearInvitationRules(), Concurrency: 1, TPM: 1_000_000, Burst: 1_500_000,
+			Rules: NewYearInvitationRules(),
 		},
 	}
 }
@@ -91,7 +89,7 @@ func (a Activity) phaseAt(now time.Time) string {
 		return "paused"
 	case now.Before(a.StartsAt):
 		return "upcoming"
-	case a.Budget-a.Issued < a.Rules.Newcomer.Tokens:
+	case a.Budget-a.Issued-a.Reserved < a.Rules.Newcomer.Tokens:
 		return "exhausted"
 	default:
 		return "active"
@@ -104,8 +102,7 @@ func (c ActivityConfig) validate() error {
 	if strings.TrimSpace(c.Title) == "" || utf8.RuneCountInString(c.Title) > 60 || utf8.RuneCountInString(c.Description) > 500 ||
 		!slices.Contains([]string{"midnight", "ruby", "jade"}, c.Theme) ||
 		c.StartsAt.IsZero() || !c.EndsAt.After(c.StartsAt) || c.GroupID < 0 ||
-		c.Budget <= 0 || c.Budget > maxTokens || c.Concurrency < 1 || c.Concurrency > 100 ||
-		c.TPM <= 0 || c.Burst < c.TPM || c.Burst > maxTokens || len(c.Rules.Inviter) > 100 ||
+		c.Budget <= 0 || c.Budget > maxTokens || len(c.Rules.Inviter) > 100 ||
 		c.Rules.Validate() != nil {
 		return ErrActivityInvalid
 	}
@@ -121,8 +118,7 @@ func (c ActivityConfig) validate() error {
 
 func (c ActivityConfig) sameCore(prev ActivityConfig) bool {
 	return c.GroupID == prev.GroupID && c.StartsAt.Equal(prev.StartsAt) && c.Title == prev.Title &&
-		c.Description == prev.Description && c.Theme == prev.Theme && c.Concurrency == prev.Concurrency &&
-		c.TPM == prev.TPM && c.Burst == prev.Burst && c.Rules.Newcomer == prev.Rules.Newcomer &&
+		c.Description == prev.Description && c.Theme == prev.Theme && c.Rules.Newcomer == prev.Rules.Newcomer &&
 		slices.Equal(c.Rules.Inviter, prev.Rules.Inviter)
 }
 
@@ -175,13 +171,13 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 	return nil
 }
 
-const activitySelect = `SELECT c.id,c.revision,c.state,COALESCE(c.group_id,0),COALESCE(g.name,''),c.starts_at,c.ends_at,c.budget,c.issued,c.settings
+const activitySelect = `SELECT c.id,c.revision,c.state,COALESCE(c.group_id,0),COALESCE(g.name,''),c.starts_at,c.ends_at,c.budget,c.issued,c.reserved,c.settings
  FROM activity_campaigns c LEFT JOIN groups g ON g.id=c.group_id`
 
 func readActivity(row interface{ Scan(...any) error }, now time.Time) (Activity, error) {
 	var a Activity
 	var data []byte
-	err := row.Scan(&a.ID, &a.Revision, &a.State, &a.GroupID, &a.GroupName, &a.StartsAt, &a.EndsAt, &a.Budget, &a.Issued, &data)
+	err := row.Scan(&a.ID, &a.Revision, &a.State, &a.GroupID, &a.GroupName, &a.StartsAt, &a.EndsAt, &a.Budget, &a.Issued, &a.Reserved, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrActivityMissing
 	}

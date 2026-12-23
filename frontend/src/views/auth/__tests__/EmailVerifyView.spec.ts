@@ -135,6 +135,21 @@ describe('EmailVerifyView', () => {
     setTokenMock.mockResolvedValue({})
   })
 
+  it('submits the campaign code separately from an existing referral and opens reward progress', async () => {
+    const data = { email: 'new@qq.com', password: 'secret-123', aff_code: 'OTHER123', activity_id: 15, activity_code: 'A0B1C2D3E4F5' }
+    sessionStorage.setItem('register_data', JSON.stringify(data))
+    const wrapper = mount(EmailVerifyView, {
+      global: { stubs: { AuthLayout: { template: '<div><slot /></div>' }, Icon: true, TurnstileWidget: true, transition: false } }
+    })
+    await flushPromises()
+    await wrapper.get('#code').setValue('123456')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    expect(registerMock).toHaveBeenCalledWith(expect.objectContaining({ ...data, verify_code: '123456' }))
+    expect(pushMock).toHaveBeenCalledWith('/activities?campaign=15')
+    wrapper.unmount()
+  })
+
   it('acquires a fresh Tencent proof for each resend action', async () => {
     getPublicSettingsMock.mockResolvedValue({
       turnstile_enabled: false,

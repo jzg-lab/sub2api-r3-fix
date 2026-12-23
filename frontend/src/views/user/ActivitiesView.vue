@@ -19,9 +19,13 @@
         {{ t('activities.empty') }}
       </p>
       <ActivityCard v-for="item in visible" :key="item.id" :item="item">
-        <button class="rules-link" @click="selected = item.id">
-          {{ t('activities.view') }} <Icon name="arrowRight" size="sm" />
-        </button>
+        <div class="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
+          <button v-if="item.phase === 'active'" class="invite-link" @click="open(item, 'share')">
+            {{ t('activities.share') }} <Icon name="arrowRight" size="sm" />
+          </button>
+          <button v-if="item.phase !== 'upcoming'" class="detail-link" @click="open(item, 'progress')">{{ t('activities.progress') }}</button>
+          <button class="rules-link detail-link" @click="open(item, 'view')">{{ t('activities.view') }}</button>
+        </div>
       </ActivityCard>
       <div v-if="evergreen" class="grid gap-4 md:grid-cols-2">
         <RouterLink v-for="entry of daily" :key="entry.name" :to="entry.path" class="daily card group" :class="entry.name">
@@ -34,16 +38,26 @@
         </RouterLink>
       </div>
     </div>
-    <BaseDialog :show="!!detail" :title="detail?.title ?? ''" width="wide" @close="selected = undefined">
-      <RewardRules v-if="detail" :item="detail" />
+    <BaseDialog :show="!!detail" :title="detail?.title ?? ''" width="wide" @close="close">
+      <template v-if="detail">
+        <nav class="mb-5 flex flex-wrap gap-x-5 gap-y-2 border-b border-gray-200 dark:border-dark-700">
+          <button v-for="name of panels" :key="name" class="filter" :aria-pressed="panel === name" @click="open(detail, name)">{{ t('activities.' + name) }}</button>
+        </nav>
+        <RewardRules v-if="panel === 'view'" :item="detail" />
+        <p v-else-if="problem" role="alert" class="text-sm text-red-600">{{ problem }} <button class="underline" @click="open(detail, panel)">{{ t('activities.retry') }}</button></p>
+        <p v-else-if="!progress" role="status">{{ t('activities.loading') }}</p>
+        <InvitationShare v-else-if="panel === 'share' && progress.code" :item="detail" :code="progress.code" />
+        <RewardProgress v-else :key="detail.id" :item="detail" :progress="progress" @updated="onUpdate" />
+      </template>
     </BaseDialog>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { activityAPI, type Activity } from '@/api/activities'
+import { activityAPI, type Activity, type ActivityProgress } from '@/api/activities'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -51,6 +65,14 @@ import ActivityCard from '@/features/activities/ActivityCard.vue'
 import RewardRules from '@/features/activities/RewardRules.vue'
 import { currentPhase } from '@/features/activities/format'
 
+const InvitationShare = defineAsyncComponent(() => import('@/features/activities/InvitationShare.vue'))
+const RewardProgress = defineAsyncComponent(() => import('@/features/activities/RewardProgress.vue'))
+const route = useRoute()
+type Panel = 'view' | 'share' | 'progress'
+const panel = ref<Panel>('view')
+const progress = ref<ActivityProgress>()
+const problem = ref('')
+let request = 0
 const { t } = useI18n()
 const filters = ['all', 'active', 'upcoming', 'ended'] as const
 const daily = [
@@ -66,12 +88,38 @@ const error = ref(false)
 const items = ref<Activity[]>([])
 const now = ref(Date.now())
 const detail = computed(() => items.value.find(item => item.id === selected.value))
+const panels = computed<Panel[]>(() => detail.value?.phase === 'active'
+  ? ['share', 'progress', 'view'] : detail.value?.phase === 'upcoming' ? ['view'] : ['progress', 'view'])
 const order = ['active', 'upcoming', 'paused', 'exhausted', 'ended']
 const visible = computed(() => items.value.map(item => ({ ...item, phase: currentPhase(item, now.value) }))
   .filter(item => filter.value === 'all' || item.phase === filter.value || (filter.value === 'ended' && item.phase === 'exhausted'))
   .sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase)))
 let timer: ReturnType<typeof setTimeout>
 let mounted = false
+
+function close() {
+  request++
+  selected.value = undefined
+  progress.value = undefined
+}
+async function open(item: Activity, name: Panel) {
+  const seq = ++request
+  selected.value = item.id
+  panel.value = name
+  progress.value = undefined
+  problem.value = ''
+  if (name === 'view') return
+  try {
+    const data = await (name === 'share' ? activityAPI.share(item.id) : activityAPI.progress(item.id))
+    if (seq === request) progress.value = data
+  } catch (e) {
+    if (seq === request) problem.value = (e as { message?: string }).message || t('activities.loadError')
+  }
+}
+function onUpdate(data: ActivityProgress) {
+  progress.value = data
+  void load()
+}
 
 async function load() {
   if (loading.value || !mounted) return
@@ -82,6 +130,12 @@ async function load() {
     const data = await activityAPI.list()
     if (!mounted) return
     items.value = data.items
+    if (!loaded.value && route?.query.campaign) {
+      const campaign = items.value.find(item => item.id === Number(route.query.campaign))
+      if (campaign) void open(campaign, 'progress')
+    } else if (detail.value && panel.value === 'share' && detail.value.phase !== 'active') {
+      void open(detail.value, 'view')
+    }
     loaded.value = true
     now.value = Date.parse(data.now)
     const transitions = data.items.flatMap(item => [Date.parse(item.starts_at), Date.parse(item.ends_at)])
@@ -110,9 +164,11 @@ onBeforeUnmount(() => {
 .filter { @apply relative whitespace-nowrap pb-4 pt-2 text-sm font-medium text-gray-500 transition-colors hover:text-gray-900 dark:text-dark-300 dark:hover:text-white; }
 .filter[aria-pressed="true"] { @apply text-primary-700 dark:text-primary-300; }
 .filter[aria-pressed="true"]::after { content: ''; position: absolute; inset: auto 0 0; height: 3px; border-radius: 2px; background: currentColor; }
-.rules-link { display: inline-flex; align-items: center; gap: .75rem; background: linear-gradient(110deg, #ffe9b7, #edc27a); color: #281e14; padding: 11px 20px; font-size: .9rem; font-weight: 600; border-radius: .75rem; margin-top: 1.4rem; }
-.rules-link:hover { filter: brightness(1.06); }
-.rules-link:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+.invite-link { display: inline-flex; align-items: center; gap: .75rem; background: linear-gradient(110deg, #ffe9b7, #edc27a); color: #281e14; padding: 11px 20px; font-size: .9rem; font-weight: 600; border-radius: .75rem; }
+.invite-link:hover { filter: brightness(1.06); }
+.detail-link { color: #fff1d2; font-size: .875rem; padding: 10px 0; }
+.detail-link:hover { text-decoration: underline; text-underline-offset: .35rem; }
+.invite-link:focus-visible,.detail-link:focus-visible { outline: 2px solid white; outline-offset: 4px; }
 .daily { display: flex; padding: clamp(16px,2.4vw,28px); align-items: center; gap: 1rem; }
 .stamp { display: grid; place-items: center; flex-shrink: 0; border-radius: 1rem; width: 3.4rem; height: 3.4rem; }
 .checkin .stamp { @apply bg-teal-50 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300; }

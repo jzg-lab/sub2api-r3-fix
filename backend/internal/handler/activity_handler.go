@@ -1,19 +1,31 @@
 package handler
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"strconv"
+	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
-type ActivityHandler struct{ activities *service.ActivityService }
+type ActivityHandler struct {
+	cfg        *config.Config
+	activities *service.ActivityService
+	auth       *service.AuthService
+}
 
-func NewActivityHandler(activities *service.ActivityService) *ActivityHandler {
-	return &ActivityHandler{activities: activities}
+func NewActivityHandler(activities *service.ActivityService, auth *service.AuthService, cfg *config.Config) *ActivityHandler {
+	return &ActivityHandler{activities: activities, auth: auth, cfg: cfg}
 }
 
 func (h *ActivityHandler) actor(c *gin.Context, admin bool) (int64, bool) {
@@ -62,5 +74,193 @@ func (h *ActivityHandler) Change(c *gin.Context) {
 	result, err := h.activities.Change(c.Request.Context(), actor, id, change)
 	if !response.ErrorFrom(c, err) {
 		response.Success(c, result)
+	}
+}
+
+// Use a first-party random identifier. Never accept device or address claims
+// from the request body. Losing the cookie leads to review, not a new identity.
+func activityClient(c *gin.Context, cfg *config.Config, issue bool) service.ActivityClient {
+	const name = "activity_device"
+	out := service.ActivityClient{IP: ip.GetTrustedClientIP(c)}
+	if cfg == nil || cfg.JWT.Secret == "" {
+		return out
+	}
+	sign := func(device string) []byte {
+		mac := hmac.New(sha256.New, []byte(cfg.JWT.Secret))
+		_, _ = mac.Write([]byte("activity/device/v1/" + device))
+		return mac.Sum(nil)
+	}
+	cookie, _ := c.Cookie(name)
+	if device, encoded, ok := strings.Cut(cookie, "."); ok && len(device) == 32 && len(encoded) == 64 {
+		if sig, err := hex.DecodeString(encoded); err == nil && hmac.Equal(sig, sign(device)) {
+			out.Device = device
+			return out
+		}
+	}
+	if !issue {
+		return out
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return out
+	}
+	out.Device = hex.EncodeToString(id[:])
+	http.SetCookie(c.Writer, &http.Cookie{Name: name, Value: out.Device + "." + hex.EncodeToString(sign(out.Device)), Path: "/api/v1", MaxAge: 90 * 86400, Secure: isRequestHTTPS(c), HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	return out
+}
+
+func activityID(c *gin.Context) int64 {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.ErrorFrom(c, service.ErrActivityInvalid)
+		return 0
+	}
+	return id
+}
+
+func (h *ActivityHandler) Public(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	ctx := c.Request.Context()
+	a, err := h.activities.Public(ctx, id)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	valid, err := h.activities.ValidInvite(ctx, id, c.Query("code"))
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	if valid && a.Phase == "active" {
+		activityClient(c, h.cfg, true)
+	}
+	response.Success(c, gin.H{"item": a, "valid": valid})
+}
+
+func (h *ActivityHandler) Progress(c *gin.Context) {
+	uid, ok := h.actor(c, false)
+	if !ok {
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	h.progress(c, id, uid)
+}
+
+func (h *ActivityHandler) progress(c *gin.Context, id, uid int64) {
+	p, err := h.activities.Progress(c.Request.Context(), id, uid)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, p)
+	}
+}
+
+func (h *ActivityHandler) Share(c *gin.Context) {
+	uid, ok := h.actor(c, false)
+	if !ok {
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	if response.ErrorFrom(c, h.activities.Join(c.Request.Context(), id, uid, activityClient(c, h.cfg, true))) {
+		return
+	}
+	h.progress(c, id, uid)
+}
+
+func (h *ActivityHandler) Unlock(c *gin.Context) {
+	uid, ok := h.actor(c, false)
+	if !ok {
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+	var req struct {
+		TurnstileToken string `json:"turnstile_token"`
+		TencentTicket  string `json:"tencent_captcha_ticket"`
+		TencentRandstr string `json:"tencent_captcha_randstr"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.ErrorFrom(c, service.ErrActivityInvalid)
+		return
+	}
+	client := activityClient(c, h.cfg, false)
+	ctx := c.Request.Context()
+	passed, err := h.auth.VerifyActivityCaptcha(ctx, captchaProof(req.TurnstileToken, req.TencentTicket, req.TencentRandstr), client.IP)
+	if response.ErrorFrom(c, err) || response.ErrorFrom(c, h.activities.Unlock(ctx, id, uid, client, passed)) {
+		return
+	}
+	h.progress(c, id, uid)
+}
+
+func (h *ActivityHandler) Decide(c *gin.Context) {
+	actor, ok := h.actor(c, true)
+	if !ok {
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	var req service.ActivityDecision
+	if c.ShouldBindJSON(&req) != nil {
+		response.ErrorFrom(c, service.ErrActivityInvalid)
+		return
+	}
+	if !response.ErrorFrom(c, h.activities.Decide(c.Request.Context(), id, actor, req)) {
+		response.Success(c, gin.H{"ok": true})
+	}
+}
+
+func (h *ActivityHandler) Report(c *gin.Context) {
+	if _, ok := h.actor(c, true); !ok {
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	uid, uidErr := strconv.ParseInt(c.DefaultQuery("user_id", "0"), 10, 64)
+	if err != nil || uidErr != nil {
+		response.ErrorFrom(c, service.ErrActivityInvalid)
+		return
+	}
+	data, err := h.activities.Report(c.Request.Context(), id, page, c.Query("state"), uid)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, data)
+	}
+}
+
+// Only interactive admins and scoped keys granted this single read permission.
+// The full panel report also contains free-text reasons and stays browser-only.
+func (h *ActivityHandler) Monitor(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	ctx := c.Request.Context()
+	if p := adminaccess.FromContext(ctx); p != nil {
+		role, _ := middleware.GetUserRoleFromContext(c)
+		if role != service.RoleAdmin || !adminaccess.RouteAllowed(p.Policy, c.Request.Method, c.FullPath()) || !h.activities.Enabled() {
+			response.ErrorFrom(c, service.ErrActivityForbidden)
+			return
+		}
+	} else if _, ok := h.actor(c, true); !ok {
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	data, err := h.activities.Monitor(ctx, id)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, data)
 	}
 }

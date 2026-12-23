@@ -1,15 +1,16 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Activity, ActivityConfig } from '@/api/activities'
+import type { Activity, ActivityConfig, ActivityReport } from '@/api/activities'
 import { activityAPI } from '@/api/activities'
 import { getAll } from '@/api/admin/groups'
 import Activities from '@/views/user/ActivitiesView.vue'
 import Admin from '@/views/admin/ActivitiesView.vue'
 import activities from '@/i18n/locales/zh/activities'
-import { beijing, copySettings, currentPhase, fromBeijing, tokens, total } from '../format'
+import { activityInvite, available, beijing, copySettings, currentPhase, fromBeijing, inviteURL, tokens, total } from '../format'
 
 vi.mock('@/api/client', () => ({ apiClient: {} }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn() }))
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -19,10 +20,10 @@ vi.mock('@/components/common/BaseDialog.vue', () => ({
 
 const now = '2027-01-03T00:00:00.000Z'
 const item: Activity = {
-  title: '新年派对', description: '限时活动', theme: 'midnight', concurrency: 1, tpm: 1_000_000, burst: 1_500_000,
+  title: '新年派对', description: '限时活动', theme: 'midnight',
   starts_at: '2027-01-01T00:00:00.000Z', ends_at: '2027-01-07T16:00:00.000Z', budget: 10_000_000_000,
   rules: { newcomer: { tokens: 10_000_000, hours: 24 }, inviter: [{ tokens: 10_000_000, hours: 24 }, { tokens: 90_000_000, hours: 72 }] },
-  id: 11, group_id: 1, group_name: '专属线路', state: 'published', issued: 0, revision: 3, phase: 'active'
+  id: 11, group_id: 1, group_name: '专属线路', state: 'published', issued: 0, reserved: 0, revision: 3, phase: 'active'
 }
 const global = {
   plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: {
@@ -50,6 +51,8 @@ it('keeps Beijing times and exact counts across locales and state boundaries', (
   expect(currentPhase(item, Date.parse(item.ends_at))).toBe('ended')
   expect(currentPhase({ ...item, state: 'paused' }, Date.parse(now))).toBe('paused')
   expect(currentPhase({ ...item, issued: item.budget }, Date.parse(now))).toBe('exhausted')
+  expect(currentPhase({ ...item, reserved: item.budget }, Date.parse(now))).toBe('exhausted')
+  expect(available({ ...item, reserved: 100, issued: 40 })).toBe(item.budget - 140)
 })
 
 it('filters, shows the real reward table and keeps both daily shortcuts', async () => {
@@ -112,5 +115,41 @@ it('requires confirmation before publishing and can pause a live activity', asyn
   await wrapper.findAll('button').find(b => b.text() === '暂停')!.trigger('click')
   await flushPromises()
   expect(change).toHaveBeenLastCalledWith(12, 3, 'pause', undefined)
+  wrapper.unmount()
+})
+
+it('ignores malformed activity fields and builds an independent public invitation', () => {
+  expect(activityInvite('1', '123456abcdef')).toEqual({ activity_id: 1, activity_code: '123456ABCDEF' })
+  for (const id of [-1, [], ['12'], {}, '1.0', '1e2', null, '9007199254740993']) expect(activityInvite(id, '123456abcdef')).toBeUndefined()
+  expect(activityInvite('1', 'NOT-A-CODE')).toBeUndefined()
+  const url = new URL(inviteURL(7, '123456ABCDEF'))
+  expect(url.pathname).toBe('/invite/7/123456ABCDEF')
+  expect(url.search).toBe('')
+})
+
+it('requires a written exception before the admin can approve a duplicated device', async () => {
+  const report: ActivityReport = {
+    total: 1, metrics: { registrations: 1, converted: 0, in_review: 1, frozen: 0, members: 2, rejected: 0, available: 30, budget: 50, used: 0, held: 0, reserved: 20, issued: 0, oldest_review: now, risks: [] },
+    members: [{ user_id: 3, inviter_id: 2, state: 'review', risk: 'duplicate_device', method: '', joined_at: now, applied_at: now, verified_at: null, ordinal: null, same_network: 0, same_device: 1, grants: [] }],
+    reviews: []
+  }
+  vi.spyOn(activityAPI, 'report').mockResolvedValue(report)
+  const decide = vi.spyOn(activityAPI, 'decide').mockResolvedValue({} as Awaited<ReturnType<typeof activityAPI.decide>>)
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '发放与风控')!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('与其他新人同设备')
+  await wrapper.findAll('button').find(b => b.text() === '通过')!.trigger('click')
+  const dialog = wrapper.get('[role=dialog]')
+  expect(dialog.text()).toContain('破例')
+  await dialog.get('textarea').setValue(' ')
+  await dialog.get('form').trigger('submit')
+  expect(decide).not.toHaveBeenCalled()
+  await dialog.get('textarea').setValue('已核验使用人')
+  await dialog.get('form').trigger('submit')
+  await flushPromises()
+  expect(decide).toHaveBeenCalledWith(11, expect.objectContaining({ user_id: 3, decision: 'approve', reason: '已核验使用人' }))
+  expect(wrapper.text()).toContain('操作已记录')
   wrapper.unmount()
 })

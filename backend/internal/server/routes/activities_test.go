@@ -8,6 +8,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -16,7 +17,7 @@ import (
 
 func TestActivityAuthAndStepUp(t *testing.T) {
 	cfg := &config.Config{}
-	h := handler.NewActivityHandler(service.NewActivityService(nil, cfg))
+	h := handler.NewActivityHandler(service.NewActivityService(nil, cfg), nil, cfg)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		if role := c.GetHeader("Role"); role != "" {
@@ -39,6 +40,14 @@ func TestActivityAuthAndStepUp(t *testing.T) {
 		{"GET", "/activities", "", "", "", 403},
 		{"GET", "/admin/activities", "user", "jwt", "", 403},
 		{"GET", "/admin/activities", "admin", service.AuditAuthMethodAdminAPIKey, "", 403},
+		{"GET", "/admin/activities/1/report", "admin", service.AuditAuthMethodAdminAPIKey, "", 403},
+		{"GET", "/admin/activities/1/monitor", "user", "jwt", "", 403},
+		{"GET", "/admin/activities/1/monitor", "admin", service.AuditAuthMethodAdminAPIKey, "", 403},
+		{"POST", "/admin/activities/1/reviews", "admin", "jwt", "", 401},
+		{"POST", "/admin/activities/1/reviews", "admin", service.AuditAuthMethodAdminAPIKey, "yes", 403},
+		{"POST", "/activities/1/share", "user", service.AuditAuthMethodMCPOAuth, "", 403},
+		{"POST", "/activities/1/unlock", "", "", "", 403},
+		{"GET", "/activities/1/progress", "", "", "", 403},
 		{"POST", "/activities", "admin", "jwt", "", 404},
 		{"PUT", "/admin/activities/1", "admin", "jwt", "", 401},
 		{"POST", "/admin/activities", "admin", "jwt", "", 401},
@@ -60,4 +69,16 @@ func TestActivityAuthAndStepUp(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	require.Equal(t, 403, w.Code)
+}
+
+func TestActivityScopedMonitorIsReadOnly(t *testing.T) {
+	p := adminaccess.Policy{GlobalPermissions: []string{"activities.monitor.read"}}
+	require.NoError(t, adminaccess.ValidatePolicy(p))
+	const path = "/api/v1/admin/activities/:id/"
+	require.True(t, adminaccess.RouteAllowed(p, "GET", path+"monitor"))
+	require.False(t, adminaccess.RouteAllowed(p, "POST", path+"monitor"))
+	require.False(t, adminaccess.RouteAllowed(p, "GET", path+"report"))
+	require.False(t, adminaccess.RouteAllowed(p, "POST", path+"reviews"))
+	require.False(t, adminaccess.RouteAllowed(p, "PUT", "/api/v1/admin/activities/:id"))
+	require.False(t, adminaccess.RouteAllowed(p, "GET", "/api/v1/admin/users"))
 }

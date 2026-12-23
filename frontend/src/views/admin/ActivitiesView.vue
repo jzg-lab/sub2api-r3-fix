@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-7xl space-y-5">
+    <ActivityReport v-if="reportItem" class="mx-auto max-w-7xl" :item="reportItem" @close="closeReport" />
+    <div v-else class="mx-auto max-w-7xl space-y-5">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 class="text-xl font-semibold">{{ draft ? t('activities.' + (source ? 'edit' : 'create')) : t('activities.campaigns') }}</h1>
@@ -43,6 +44,7 @@
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button v-if="item.state !== 'draft'" class="btn btn-secondary btn-sm" :disabled="busy" @click="reportItem = item">{{ t('activities.report') }}</button>
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="open(item, true)"><Icon name="copy" size="sm" />{{ t('activities.copy') }}</button>
             <template v-if="item.phase !== 'ended'">
               <button v-if="item.state !== 'draft'" class="btn btn-secondary btn-sm" :disabled="busy" @click="toggle(item)">{{ t('activities.' + (item.state === 'paused' ? 'resume' : 'pause')) }}</button>
@@ -101,14 +103,7 @@
               <button type="button" class="btn btn-secondary btn-sm" :disabled="draft.rules.inviter.length <= 1" @click="draft.rules.inviter.pop()">{{ t('activities.removeStep') }}</button>
             </div>
           </fieldset>
-          <fieldset :disabled="locked" class="card min-w-0 space-y-4 p-5">
-            <h2>{{ t('activities.limits') }}</h2>
-            <div class="grid gap-3 sm:grid-cols-3">
-              <label>{{ t('activities.concurrency') }}<input v-model.number="draft.concurrency" required class="input" type="number" step="1" min="1" max="100" /></label>
-              <label>{{ t('activities.tpm') }}<input v-model.number="draft.tpm" required class="input" type="number" step="1" min="1" /></label>
-              <label>{{ t('activities.burst') }}<input v-model.number="draft.burst" required class="input" type="number" step="1" :min="draft.tpm" /></label>
-            </div>
-          </fieldset>
+          <p class="text-sm leading-6 text-gray-500 dark:text-dark-300">{{ t('activities.groupHint') }}</p>
         </fieldset>
         <aside v-if="preview" class="min-w-0 space-y-4 xl:sticky xl:top-24">
           <h2>{{ t('activities.preview') }}</h2>
@@ -147,6 +142,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
 import ActivityCard from '@/features/activities/ActivityCard.vue'
+import ActivityReport from '@/features/activities/ActivityReport.vue'
 import RewardRules from '@/features/activities/RewardRules.vue'
 import { activityAPI, type Action, type ActivityConfig, type Activity } from '@/api/activities'
 import { getAll } from '@/api/admin/groups'
@@ -158,6 +154,7 @@ const groups = ref<{ id: number; name: string }[]>([])
 const template = ref<ActivityConfig>()
 const draft = ref<ActivityConfig>()
 const source = ref<Activity>()
+const reportItem = ref<Activity>()
 const themes = ['midnight', 'ruby', 'jade']
 const busy = ref(false)
 const showRules = ref(false)
@@ -169,7 +166,7 @@ const locked = computed(() => !!source.value && source.value.state !== 'draft')
 const preview = computed<Activity | undefined>(() => {
   if (!draft.value) return
   const result: Activity = {
-    ...draft.value, state: source.value?.state === 'paused' ? 'paused' : 'published',
+    ...draft.value, reserved: source.value?.reserved ?? 0, state: source.value?.state === 'paused' ? 'paused' : 'published',
     group_name: groups.value.find(group => group.id === draft.value?.group_id)?.name ?? '',
     revision: source.value?.revision ?? 0, id: source.value?.id ?? 0, issued: source.value?.issued ?? 0, phase: 'active'
   }
@@ -205,6 +202,10 @@ function close() {
   draft.value = source.value = undefined
   showRules.value = publishing.value = false
   problem.value = ''
+}
+function closeReport() {
+  reportItem.value = undefined
+  void load()
 }
 function addStep() {
   const steps = draft.value?.rules.inviter

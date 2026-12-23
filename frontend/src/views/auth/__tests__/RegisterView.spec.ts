@@ -40,9 +40,10 @@ const publicSettings = {
   google_oauth_enabled: false
 }
 
+const invitationQuery = vi.hoisted(() => ({ value: {} as Record<string, string> }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
-  useRoute: () => ({ query: {} })
+  useRoute: () => ({ query: invitationQuery.value })
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -97,6 +98,7 @@ function mountRegister() {
 
 describe('RegisterView', () => {
   beforeEach(() => {
+    invitationQuery.value = {}
     getPublicSettingsMock.mockReset()
     registerMock.mockReset()
     showErrorMock.mockReset()
@@ -206,6 +208,25 @@ describe('RegisterView', () => {
     })
     expect(pushMock).toHaveBeenCalledWith('/email-verify')
     expect(registerMock).not.toHaveBeenCalled()
+  })
+
+  it('passes a campaign code independently through email signup with affiliate referrals off', async () => {
+    invitationQuery.value = { activity_id: '13', activity_code: '1A2B3C4D5E6F' }
+    getPublicSettingsMock.mockResolvedValueOnce({
+      ...publicSettings, turnstile_enabled: false, email_verify_enabled: true, affiliate_enabled: false
+    })
+    const wrapper = mountRegister()
+    await flushPromises()
+    await wrapper.get('#email').setValue('new-user@qq.com')
+    await wrapper.get('#password').setValue('secret-123')
+    await wrapper.get('#confirmPassword').setValue('secret-123')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = JSON.parse(sessionStorage.getItem('register_data')!)
+    expect(saved).toMatchObject({ activity_id: 13, activity_code: '1A2B3C4D5E6F' })
+    expect(saved).not.toHaveProperty('aff_code')
+    expect(pushMock).toHaveBeenCalledWith('/email-verify')
+    wrapper.unmount()
   })
 
   it('keeps the optional affiliate invitation field before Turnstile', async () => {

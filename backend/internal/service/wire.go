@@ -77,6 +77,7 @@ func ProvideAuthService(
 	affiliateService *AffiliateService,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 	mcpOAuthService *MCPOAuthService,
+	activities *ActivityService,
 ) *AuthService {
 	svc := NewAuthService(
 		entClient,
@@ -94,6 +95,7 @@ func ProvideAuthService(
 		userPlatformQuotaRepo,
 	)
 	svc.SetTencentCaptchaService(tencentCaptchaService)
+	svc.activities = activities
 	svc.SetAliyunCaptchaService(aliyunCaptchaService)
 	if mcpOAuthService != nil {
 		svc.SetMCPGrantRevoker(mcpOAuthService)
@@ -919,7 +921,7 @@ func ProvideAPIKeyService(
 var ProviderSet = wire.NewSet(
 	// Core services
 	NewTeamGate, NewTeamService,
-	NewActivityService,
+	ProvideActivityService,
 	NewAccountTOTPService,
 	ProvideOpenAIAuthBrowserLauncher,
 	NewAuthPendingIdentityService,

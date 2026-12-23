@@ -1,0 +1,338 @@
+//go:build integration
+
+package repository
+
+import (
+	"encoding/json"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+type activityFixture struct {
+	*service.ActivityService
+	t                         *testing.T
+	id, inviter, actor, group int64
+	code                      string
+	users                     []int64
+}
+
+func (f *activityFixture) user(u service.User) int64 {
+	f.t.Helper()
+	u.Email = uuid.NewString() + u.Email
+	id := mustCreateUser(f.t, testEntClient(f.t), &u).ID
+	f.users = append(f.users, id)
+	return id
+}
+
+func newActivityFixture(t *testing.T, paid bool, budget int64) *activityFixture {
+	t.Helper()
+	ctx := t.Context()
+	cfg := &config.Config{}
+	cfg.JWT.Secret = uuid.NewString()
+	f := &activityFixture{ActivityService: service.NewActivityService(integrationDB, cfg), t: t}
+	f.actor = f.user(service.User{Email: "@example.test", Role: service.RoleAdmin})
+	f.inviter = f.user(service.User{Email: "@example.test", CreatedAt: time.Now().Add(-30 * 24 * time.Hour)})
+	if paid {
+		_, err := integrationDB.Exec("INSERT INTO membership_accounts(user_id,total) VALUES($1,1)", f.inviter)
+		require.NoError(t, err)
+	}
+	f.group = mustCreateGroup(t, testEntClient(t), &service.Group{Name: uuid.NewString(), RateMultiplier: 1, IsExclusive: true}).ID
+	c := service.ActivityTemplate()
+	if budget > 0 {
+		c.Budget = budget
+	}
+	c.StartsAt = time.Now().Add(-time.Hour)
+	c.EndsAt = time.Now().Add(24 * time.Hour)
+	c.GroupID = f.group
+	draft, err := f.Change(ctx, f.actor, 0, service.ActivityChange{Action: "save", Config: c})
+	require.NoError(t, err)
+	f.id = draft.ID
+	t.Cleanup(func() {
+		for _, table := range []string{"activity_reviews", "activity_grants", "activity_members", "activity_revisions"} {
+			_, err := integrationDB.Exec("DELETE FROM "+table+" WHERE campaign_id=$1", f.id)
+			require.NoError(t, err)
+		}
+		_, err := integrationDB.Exec("DELETE FROM activity_campaigns WHERE id=$1", f.id)
+		require.NoError(t, err)
+		_, err = integrationDB.Exec("DELETE FROM groups WHERE id=$1", f.group)
+		require.NoError(t, err)
+		for _, uid := range f.users {
+			_, err = integrationDB.Exec("DELETE FROM users WHERE id=$1", uid)
+			require.NoError(t, err)
+		}
+	})
+	_, err = f.Change(ctx, f.actor, f.id, service.ActivityChange{Action: "publish", Revision: draft.Revision, Config: c})
+	require.NoError(t, err)
+	require.NoError(t, f.Join(ctx, f.id, f.inviter, activityBrowser(1)))
+	p := f.progress(f.inviter)
+	require.Len(t, p.Code, 12)
+	if paid {
+		require.Equal(t, "approved", p.State)
+	} else {
+		require.Equal(t, "pending", p.State)
+	}
+	f.code = p.Code
+	return f
+}
+func activityBrowser(n int) service.ActivityClient {
+	return service.ActivityClient{IP: fmt.Sprintf("192.0.2.%d", n), Device: fmt.Sprintf("browser-%d", n)}
+}
+func (f *activityFixture) register(client service.ActivityClient) int64 {
+	f.t.Helper()
+	uid := f.user(service.User{Email: "@qq.com"})
+	require.NoError(f.t, f.RecordSignup(f.t.Context(), service.ActivitySignup{CampaignID: f.id, Code: f.code, Client: client}, uid, true))
+	return uid
+}
+func (f *activityFixture) progress(uid int64) service.ActivityProgress {
+	f.t.Helper()
+	p, err := f.Progress(f.t.Context(), f.id, uid)
+	require.NoError(f.t, err)
+	return p
+}
+func (f *activityFixture) budget(issued, reserved int64) service.ActivityMetrics {
+	f.t.Helper()
+	m, err := f.Monitor(f.t.Context(), f.id)
+	require.NoError(f.t, err)
+	require.Equal(f.t, issued, m.Issued)
+	require.Equal(f.t, reserved, m.Reserved)
+	require.Equal(f.t, m.Budget-issued-reserved, m.Available)
+	return m
+}
+func (f *activityFixture) decide(uid int64, decision string) error {
+	return f.Decide(f.t.Context(), f.id, f.actor, service.ActivityDecision{UserID: uid, Decision: decision, Reason: "人工核对"})
+}
+
+func TestActivitySplitAwards(t *testing.T) {
+	f := newActivityFixture(t, false, 0)
+	ctx := t.Context()
+	uid := f.register(activityBrowser(2))
+	require.NoError(t, f.Join(ctx, f.id, uid, activityBrowser(2)))
+	p := f.progress(uid)
+	require.True(t, p.Newcomer)
+	require.NotEmpty(t, p.Code)
+	require.NotEqual(t, f.code, p.Code)
+	// No old affiliate records exist. A newcomer can invite immediately.
+	child := f.user(service.User{Email: "@QQ.COM"})
+	require.NoError(t, f.RecordSignup(ctx, service.ActivitySignup{CampaignID: f.id, Code: p.Code, Client: activityBrowser(3)}, child, true))
+	require.NoError(t, f.Unlock(ctx, f.id, child, activityBrowser(3), true))
+	f.budget(10_000_000, 10_000_000)
+	wp := f.progress(uid)
+	require.Len(t, wp.Grants, 1)
+	require.Equal(t, "waiting", wp.Grants[0].State)
+	require.Nil(t, wp.Grants[0].GrantedAt)
+	require.Nil(t, wp.Grants[0].ExpiresAt)
+	require.NoError(t, f.Unlock(ctx, f.id, uid, activityBrowser(2), true))
+	f.budget(30_000_000, 10_000_000)
+	p = f.progress(uid)
+	require.Len(t, p.Grants, 2)
+	for _, lot := range p.Grants {
+		require.Equal(t, "active", lot.State)
+		require.Equal(t, 24*time.Hour, lot.ExpiresAt.Sub(*lot.GrantedAt))
+	}
+	require.NoError(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), false))
+	f.budget(30_000_000, 10_000_000)
+	require.NoError(t, f.decide(f.inviter, "approve"))
+	f.budget(40_000_000, 0)
+	require.Equal(t, 1, f.progress(f.inviter).Invited)
+	require.ErrorIs(t, f.decide(f.inviter, "approve"), service.ErrActivityReview)
+	var count int
+	require.NoError(t, integrationDB.QueryRow("SELECT count(*) FROM user_affiliates WHERE user_id=$1 OR user_id=$2", f.inviter, uid).Scan(&count))
+	require.Zero(t, count)
+}
+
+func TestActivityEligibilityAndOverride(t *testing.T) {
+	f := newActivityFixture(t, true, 0)
+	ctx := t.Context()
+	signup := service.ActivitySignup{CampaignID: f.id, Code: f.code, Client: activityBrowser(2)}
+	outsider := f.user(service.User{Email: "@example.test"})
+	require.ErrorIs(t, f.RecordSignup(ctx, signup, outsider, true), service.ErrActivityAttribution)
+	require.Equal(t, "none", f.progress(outsider).State)
+	before := f.user(service.User{Email: "@qq.com", CreatedAt: time.Now().Add(-24 * time.Hour)})
+	require.ErrorIs(t, f.RecordSignup(ctx, signup, before, true), service.ErrActivityAttribution)
+	uid := f.user(service.User{Email: "@qq.com"})
+	require.ErrorIs(t, f.RecordSignup(ctx, signup, uid, false), service.ErrActivityAttribution)
+	bad := signup
+	bad.Code = "INVALIDTOKEN"
+	require.ErrorIs(t, f.RecordSignup(ctx, bad, uid, true), service.ErrActivityAttribution)
+	require.ErrorIs(t, f.Unlock(ctx, f.id, uid, signup.Client, true), service.ErrActivityMissing)
+	require.NoError(t, f.RecordSignup(ctx, signup, uid, true))
+	require.NoError(t, f.Unlock(ctx, f.id, uid, signup.Client, true))
+	f.budget(20_000_000, 0)
+	dup := activityBrowser(3)
+	dup.IP = signup.Client.IP
+	next := f.register(dup)
+	require.NoError(t, f.Unlock(ctx, f.id, next, dup, true))
+	require.Equal(t, "review", f.progress(next).State)
+	f.budget(20_000_000, 25_000_000)
+	decision := service.ActivityDecision{Decision: "approve", UserID: next, Reason: " "}
+	require.ErrorIs(t, f.Decide(ctx, f.id, f.actor, decision), service.ErrActivityInvalid)
+	decision.Reason = "已核对共享网络的不同使用人"
+	require.ErrorIs(t, f.Decide(ctx, f.id, f.inviter, decision), service.ErrActivityForbidden)
+	require.NoError(t, f.Decide(ctx, f.id, f.actor, decision))
+	f.budget(45_000_000, 0)
+	inv := f.progress(f.inviter)
+	require.Len(t, inv.Grants, 2)
+	for _, lot := range inv.Grants {
+		require.Equal(t, 32*time.Hour, lot.ExpiresAt.Sub(*lot.GrantedAt))
+	}
+	other := activityBrowser(4)
+	other.Device = signup.Client.Device
+	third := f.register(other)
+	require.NoError(t, f.Unlock(ctx, f.id, third, other, true))
+	report, err := f.Report(ctx, f.id, 1, "review", 0)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Total)
+	require.Contains(t, string(report.Members), "duplicate_device")
+	require.NotContains(t, string(report.Members), other.Device)
+	require.Contains(t, string(report.Reviews), decision.Reason)
+	data, err := json.Marshal(report.Metrics)
+	require.NoError(t, err)
+	for _, secret := range []string{f.code, "user_id", signup.Client.IP, signup.Client.Device, "@qq.com", decision.Reason, "reviewer_id", "device_tag", "ip_tag"} {
+		require.NotContains(t, string(data), secret)
+	}
+	require.NoError(t, f.decide(third, "reject"))
+	f.budget(45_000_000, 0)
+	lot := inv.Grants[0]
+	for _, action := range []string{"freeze", "unfreeze", "revoke"} {
+		req := service.ActivityDecision{UserID: f.inviter, GrantID: lot.ID, Decision: action, Reason: "核对用量"}
+		require.NoError(t, f.Decide(ctx, f.id, f.actor, req))
+		require.ErrorIs(t, f.Decide(ctx, f.id, f.actor, req), service.ErrActivityReview)
+	}
+	f.budget(45_000_000, 0)
+}
+
+func TestActivityConcurrentUnlockAndCap(t *testing.T) {
+	f := newActivityFixture(t, true, 0)
+	ctx := t.Context()
+	users := make([]int64, 10)
+	for i := range users {
+		users[i] = f.register(activityBrowser(2 + i))
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(users)*2)
+	for n := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			i := n % len(users)
+			errs[n] = f.Unlock(ctx, f.id, users[i], activityBrowser(i+2), true)
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	f.budget(200_000_000, 0)
+	p := f.progress(f.inviter)
+	require.Equal(t, 10, p.Invited)
+	require.Len(t, p.Grants, 8)
+	for _, lot := range p.Grants {
+		require.Equal(t, 72, lot.Hours)
+	}
+	for _, uid := range users {
+		require.Len(t, f.progress(uid).Grants, 1)
+	}
+}
+
+func TestActivityReviewOutOfOrderAndLastBudget(t *testing.T) {
+	f := newActivityFixture(t, false, 45_000_000)
+	ctx := t.Context()
+	a := f.register(activityBrowser(2))
+	b := f.register(activityBrowser(3))
+	c := f.register(activityBrowser(4))
+	require.NoError(t, f.Unlock(ctx, f.id, a, activityBrowser(2), false))
+	require.NoError(t, f.Unlock(ctx, f.id, b, activityBrowser(3), false))
+	require.ErrorIs(t, f.Unlock(ctx, f.id, c, activityBrowser(4), true), service.ErrActivityEmpty)
+	f.budget(0, 45_000_000)
+	require.NoError(t, f.decide(b, "approve"))
+	f.budget(10_000_000, 35_000_000)
+	require.NoError(t, f.decide(a, "reject"))
+	f.budget(10_000_000, 10_000_000)
+	require.NoError(t, f.Unlock(ctx, f.id, c, activityBrowser(4), true))
+	f.budget(20_000_000, 25_000_000)
+	require.NoError(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), true))
+	f.budget(45_000_000, 0)
+	require.Empty(t, f.progress(a).Grants)
+	require.Len(t, f.progress(f.inviter).Grants, 2)
+}
+
+func TestActivityConcurrentBudget(t *testing.T) {
+	f := newActivityFixture(t, true, 30_000_000)
+	ctx := t.Context()
+	ids := []int64{f.register(activityBrowser(2)), f.register(activityBrowser(3))}
+	var errs [2]error
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = f.Unlock(ctx, f.id, ids[i], activityBrowser(i+2), true)
+		}()
+	}
+	wg.Wait()
+	require.ElementsMatch(t, []error{nil, service.ErrActivityEmpty}, errs[:])
+	f.budget(20_000_000, 0)
+	require.Equal(t, 1, len(f.progress(ids[0]).Grants)+len(f.progress(ids[1]).Grants))
+}
+
+func (f *activityFixture) endedAgo(hours int) {
+	f.t.Helper()
+	_, err := integrationDB.Exec("UPDATE activity_campaigns SET starts_at=now()-interval '90 days',ends_at=now()-$2::integer*interval '1 hour' WHERE id=$1", f.id, hours)
+	require.NoError(f.t, err)
+}
+
+func TestActivityInviterGrace(t *testing.T) {
+	for _, hours := range []int{47, 48} {
+		t.Run(fmt.Sprint(hours), func(t *testing.T) {
+			f := newActivityFixture(t, false, 0)
+			ctx := t.Context()
+			a := f.register(activityBrowser(2))
+			b := f.register(activityBrowser(3))
+			require.NoError(t, f.Unlock(ctx, f.id, a, activityBrowser(2), true))
+			require.NoError(t, f.Unlock(ctx, f.id, b, activityBrowser(3), false))
+			f.budget(10_000_000, 35_000_000)
+			f.endedAgo(hours)
+			require.Equal(t, hours < 48, f.progress(f.inviter).CanUnlock)
+			err := f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), false)
+			if hours >= 48 {
+				require.ErrorIs(t, err, service.ErrActivityUnavailable)
+				require.NoError(t, f.Expire(ctx))
+				f.budget(10_000_000, 25_000_000)
+				require.Equal(t, "lapsed", f.progress(f.inviter).Grants[0].State)
+				require.NoError(t, f.decide(b, "approve"))
+				f.budget(20_000_000, 0)
+			} else {
+				require.NoError(t, err)
+				f.endedAgo(100)
+				require.NoError(t, f.Expire(ctx))
+				f.budget(10_000_000, 35_000_000)
+				require.NoError(t, f.decide(b, "approve"))
+				require.NoError(t, f.decide(f.inviter, "approve"))
+				f.budget(45_000_000, 0)
+			}
+			require.NoError(t, f.Expire(ctx))
+		})
+	}
+}
+
+func TestActivityApprovalRollback(t *testing.T) {
+	f := newActivityFixture(t, true, 0)
+	ctx := t.Context()
+	uid := f.register(activityBrowser(2))
+	require.NoError(t, f.Unlock(ctx, f.id, uid, activityBrowser(2), false))
+	// A missing reviewer fails the audit FK after the award statements.
+	err := f.Decide(ctx, f.id, 1<<59, service.ActivityDecision{Decision: "approve", UserID: uid, Reason: "审核"})
+	require.Error(t, err)
+	f.budget(0, 20_000_000)
+	require.Empty(t, f.progress(uid).Grants)
+	require.Equal(t, "review", f.progress(uid).State)
+	require.NoError(t, f.decide(uid, "approve"))
+	f.budget(20_000_000, 0)
+}

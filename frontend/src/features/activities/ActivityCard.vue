@@ -14,7 +14,7 @@
     </div>
     <footer>
       <span><Icon name="clock" size="sm" />{{ t('activities.' + (item.phase === 'upcoming' ? 'starts' : 'ends'), { time: displayTime(item.phase === 'upcoming' ? item.starts_at : item.ends_at) }) }}</span>
-      <span>{{ t('activities.left', { amount: tokens(item.budget - item.issued, locale), budget: tokens(item.budget, locale) }) }}</span>
+      <span>{{ t('activities.left', { amount: tokens(available(item), locale), budget: tokens(item.budget, locale) }) }}</span>
     </footer>
   </article>
 </template>
@@ -23,7 +23,7 @@
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { Activity } from '@/api/activities'
-import { displayTime, tokens, total } from './format'
+import { available, displayTime, tokens, total } from './format'
 
 defineProps<{ item: Activity }>()
 const { t, locale } = useI18n()
