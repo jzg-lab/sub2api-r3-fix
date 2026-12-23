@@ -32,6 +32,10 @@ func (f *activityFixture) user(u service.User) int64 {
 }
 
 func newActivityFixture(t *testing.T, paid bool, budget int64) *activityFixture {
+	return newBudgetFixture(t, paid, budget, 0)
+}
+
+func newBudgetFixture(t *testing.T, paid bool, budget, daily int64) *activityFixture {
 	t.Helper()
 	ctx := t.Context()
 	cfg := &config.Config{}
@@ -45,6 +49,7 @@ func newActivityFixture(t *testing.T, paid bool, budget int64) *activityFixture 
 	}
 	f.group = mustCreateGroup(t, testEntClient(t), &service.Group{Name: uuid.NewString(), RateMultiplier: 1, IsExclusive: true}).ID
 	c := service.ActivityTemplate()
+	c.DailyBudget = daily
 	if budget > 0 {
 		c.Budget = budget
 	}
@@ -266,31 +271,72 @@ func TestActivityEligibilityAndOverride(t *testing.T) {
 	f.budget(45_000_000, 0)
 }
 
+func TestActivityDailyBudgetCommitsOnce(t *testing.T) {
+	f := newBudgetFixture(t, false, 0, 45_000_000)
+	ctx := t.Context()
+	users := []int64{f.register(activityBrowser(2)), f.register(activityBrowser(3)), f.register(activityBrowser(4))}
+	errs := make([]error, len(users))
+	var wg sync.WaitGroup
+	for i, u := range users {
+		wg.Go(func() { errs[i] = f.Unlock(ctx, f.id, u, activityBrowser(i+2), false) })
+	}
+	wg.Wait()
+	var retry int
+	var waiting []int64
+	for i, err := range errs {
+		if err == nil {
+			waiting = append(waiting, users[i])
+			require.NoError(t, f.Unlock(ctx, f.id, users[i], activityBrowser(i+2), true))
+		} else {
+			require.ErrorIs(t, err, service.ErrActivityDailyLimit)
+			retry = i
+		}
+	}
+	require.Len(t, waiting, 2)
+	require.Equal(t, int64(45_000_000), f.budget(0, 45_000_000).DailyCommitted)
+	require.NoError(t, f.decide(waiting[0], "approve"))
+	require.Equal(t, int64(45_000_000), f.budget(10_000_000, 35_000_000).DailyCommitted)
+	require.Equal(t, "pending", f.progress(users[retry]).State)
+	// Move the first commitments to yesterday. Processing existing holds
+	// must not use the new day's capacity.
+	_, err := integrationDB.Exec("UPDATE activity_daily_budgets SET day=day-1 WHERE campaign_id=$1", f.id)
+	require.NoError(t, err)
+	require.NoError(t, f.decide(waiting[1], "approve"))
+	require.NoError(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), true))
+	require.Zero(t, f.budget(45_000_000, 0).DailyCommitted)
+	require.NoError(t, f.Unlock(ctx, f.id, users[retry], activityBrowser(retry+2), true))
+	require.Equal(t, int64(25_000_000), f.budget(70_000_000, 0).DailyCommitted)
+}
+
 func TestActivityConcurrentUnlockAndCap(t *testing.T) {
 	f := newActivityFixture(t, true, 0)
 	ctx := t.Context()
-	users := make([]int64, 10)
+	users := make([]int64, 49)
 	for i := range users {
 		users[i] = f.register(activityBrowser(2 + i))
 	}
 	var wg sync.WaitGroup
 	errs := make([]error, len(users)*2)
+	// Exercise duplicate submissions concurrently without requiring 98 free
+	// connections on a shared test database.
+	slots := make(chan struct{}, 16)
 	for n := range errs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			i := n % len(users)
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			i := n / 2
 			errs[n] = f.Unlock(ctx, f.id, users[i], activityBrowser(i+2), true)
-		}()
+		})
 	}
 	wg.Wait()
 	for _, err := range errs {
 		require.NoError(t, err)
 	}
-	f.budget(200_000_000, 0)
+	f.budget(990_000_000, 0)
 	p := f.progress(f.inviter)
-	require.Equal(t, 10, p.Invited)
-	require.Len(t, p.Grants, 8)
+	require.Equal(t, 49, p.Invited)
+	require.Len(t, p.Grants, 48)
+	require.Equal(t, int64(500_000_000), f.summary(f.inviter).Usable)
 	for _, lot := range p.Grants {
 		require.Equal(t, 72, lot.Hours)
 	}

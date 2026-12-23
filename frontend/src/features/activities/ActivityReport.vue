@@ -5,12 +5,20 @@
         <h1 class="text-xl font-semibold">{{ item.title }} · {{ t('activities.report') }}</h1>
         <p class="mt-1 text-sm text-gray-500 dark:text-dark-300">{{ t('activities.reportIntro') }}</p>
       </div>
-      <button class="btn btn-secondary" :disabled="busy" @click="emit('close')"><Icon name="arrowLeft" size="sm" />{{ t('activities.back') }}</button>
+      <div class="flex flex-wrap gap-2">
+        <RouterLink class="btn btn-secondary" :to="{ path: '/admin/risk-control/calls', query: { campaign: item.id } }">
+          <Icon name="shield" size="sm" />{{ t('callRisk.link') }}
+        </RouterLink>
+        <button class="btn btn-secondary" :disabled="busy" @click="emit('close')"><Icon name="arrowLeft" size="sm" />{{ t('activities.back') }}</button>
+      </div>
     </header>
     <p v-if="notice" role="status" class="text-sm text-emerald-700 dark:text-emerald-300">{{ notice }}</p>
     <p v-if="problem && !review" role="alert" class="text-sm text-red-600">{{ problem }} <button class="underline" @click="load(page)">{{ t('activities.retry') }}</button></p>
     <p v-if="!report && busy" role="status">{{ t('activities.loading') }}</p>
     <template v-if="report">
+      <p v-if="report.metrics.daily_budget" class="text-sm tabular-nums">{{ t('activities.dailyUsage', {
+        amount: tokens(report.metrics.daily_committed ?? 0, locale), limit: tokens(report.metrics.daily_budget, locale)
+      }) }}</p>
       <section class="card grid grid-cols-2 gap-5 p-5 sm:grid-cols-4 lg:grid-cols-5">
         <div v-for="key in metrics" :key="key">
           <div class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.metrics.' + key) }}</div>
@@ -131,7 +139,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { displayTime, tokens } from './format'
 
-const props = defineProps<{ item: Activity }>()
+const props = defineProps<{ item: Activity; initialUser?: number }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, locale } = useI18n()
 const metrics = ['registrations', 'converted', 'in_review', 'frozen', 'issued', 'reserved', 'available', 'used'] as const
@@ -140,7 +148,7 @@ const report = ref<ActivityReport>()
 const review = ref<Review>()
 const state = ref('')
 const page = ref(1)
-const userID = ref<number | ''>('')
+const userID = ref<number | ''>(props.initialUser ?? '')
 const problem = ref('')
 const notice = ref('')
 const busy = ref(false)

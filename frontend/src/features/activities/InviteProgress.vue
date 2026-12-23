@@ -19,6 +19,11 @@
         </template>
         <span v-else><i class="earned" :style="{ width: tier / steps.length * 100 + '%' }" /></span>
       </div>
+      <div v-if="steps.length > 16" class="flex flex-wrap justify-between gap-x-2 text-xs tabular-nums">
+        <span v-for="point in milestones(steps)" :key="point.to" :class="tier >= point.to ? 'text-emerald-700 dark:text-emerald-300' : 'muted'">
+          {{ t('activities.milestone', { count: point.to, amount: tokens(point.sum, locale) }) }}
+        </span>
+      </div>
       <p v-if="canInvite" class="muted text-xs leading-5">
         {{ next ? t('activities.upcomingTier', { amount: tokens(next.tokens, locale), hours: next.hours }) : t('activities.capped') }}
       </p>
@@ -31,7 +36,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Activity, ActivityProgress } from '@/api/activities'
 import Icon from '@/components/icons/Icon.vue'
-import { tokens } from './format'
+import { milestones, tokens } from './format'
 
 const props = defineProps<{
   campaign?: Activity

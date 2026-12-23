@@ -29,6 +29,32 @@ export function total(steps: Step[]) {
   return steps.reduce((sum, step) => sum + Number(step.tokens), 0)
 }
 
+// Keep individual milestones and collapse only long runs of identical rewards.
+export function rewardBands(steps: Step[]) {
+  const bands: (Step & { from: number; to: number; first: number; sum: number })[] = []
+  let sum = 0
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]
+    const start = i
+    if (steps.length > 16) {
+      while (steps[i + 1]?.tokens === step.tokens && steps[i + 1]?.hours === step.hours) i++
+      if (i - start < 2) i = start
+    }
+    const first = sum + Number(step.tokens)
+    sum += Number(step.tokens) * (i - start + 1)
+    bands.push({ ...step, from: start + 1, to: i + 1, first, sum })
+  }
+  return bands
+}
+
+export function milestones(steps: Step[]) {
+  if (steps.length <= 16) return []
+  const bands = rewardBands(steps)
+  const last = bands[bands.length - 1]
+  const base = last.from > 1 && last.to > last.from ? bands[bands.length - 2] : undefined
+  return base ? [base, last] : [last]
+}
+
 // All campaigns use the same Beijing clock regardless of the browser timezone.
 export function beijing(date: string | number) {
   const ms = new Date(date).getTime()
@@ -62,6 +88,7 @@ export function copySettings(item: ActivityConfig): ActivityConfig {
   const { title, description, theme, group_id, starts_at, ends_at, budget, rules } = item
   return {
     title, description, theme, group_id, starts_at, ends_at, budget,
+    ...(item.daily_budget ? { daily_budget: item.daily_budget } : {}),
     rules: { newcomer: { ...rules.newcomer }, inviter: rules.inviter.map(step => ({ ...step })) }
   }
 }

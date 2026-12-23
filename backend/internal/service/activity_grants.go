@@ -30,7 +30,26 @@ func (tx *activityTx) reserve(ctx context.Context, inviter int64, direction int)
 	if err != nil {
 		return err
 	}
-	tx.Reserved += int64(direction) * (quote.Inviter.Tokens + quote.Newcomer.Tokens)
+	amount := quote.Inviter.Tokens + quote.Newcomer.Tokens
+	// Only new commitments consume today's allowance. A review, retry or
+	// release must neither charge again nor replenish a different day's cap.
+	if direction > 0 && tx.DailyBudget > 0 {
+		if amount > tx.DailyBudget {
+			return ErrActivityDailyLimit
+		}
+		var committed int64
+		err = tx.QueryRowContext(ctx, `INSERT INTO activity_daily_budgets AS d(campaign_id,day,committed)
+ VALUES($1,($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date,$3)
+ ON CONFLICT(campaign_id,day) DO UPDATE SET committed=d.committed+EXCLUDED.committed
+ WHERE d.committed <= $4-EXCLUDED.committed RETURNING committed`, tx.ID, tx.now, amount, tx.DailyBudget).Scan(&committed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrActivityDailyLimit
+		}
+		if err != nil {
+			return err
+		}
+	}
+	tx.Reserved += int64(direction) * amount
 	return tx.persistPool(ctx)
 }
 

@@ -97,29 +97,33 @@ func (s *ActivityService) Progress(ctx context.Context, id, uid int64) (Activity
 // These aggregates are safe for the monitoring credential. Do not select
 // reviewer notes, invitation codes, user identifiers or registration tags.
 type ActivityMetrics struct {
-	CampaignID        int64           `json:"campaign_id"`
-	Phase             string          `json:"phase"`
-	Hidden            bool            `json:"hidden"`
-	Budget            int64           `json:"budget"`
-	Issued            int64           `json:"issued"`
-	Reserved          int64           `json:"reserved"`
-	Available         int64           `json:"available"`
-	Used              int64           `json:"used"`
-	Held              int64           `json:"held"`
-	Requests          int64           `json:"requests"`
-	LoggedTokens      int64           `json:"logged_tokens"`
-	ZeroTokenRequests int64           `json:"zero_token_requests"`
-	EstimatedCost     *float64        `json:"estimated_cost_usd"`
-	PriceFallbacks    int64           `json:"price_fallbacks"`
-	Members           int             `json:"members"`
-	Registrations     int             `json:"registrations"`
-	Converted         int             `json:"converted"`
-	InReview          int             `json:"in_review"`
-	OldestReview      *time.Time      `json:"oldest_review"`
-	Rejected          int             `json:"rejected"`
-	Frozen            int             `json:"frozen"`
-	Risks             json.RawMessage `json:"risks"`
-	Events            json.RawMessage `json:"events"`
+	CallRisk            *CallRiskSummary `json:"call_risk,omitempty"`
+	CallRiskUnavailable bool             `json:"call_risk_unavailable,omitempty"`
+	CampaignID          int64            `json:"campaign_id"`
+	Phase               string           `json:"phase"`
+	Hidden              bool             `json:"hidden"`
+	Budget              int64            `json:"budget"`
+	DailyBudget         int64            `json:"daily_budget,omitempty"`
+	DailyCommitted      int64            `json:"daily_committed,omitempty"`
+	Issued              int64            `json:"issued"`
+	Reserved            int64            `json:"reserved"`
+	Available           int64            `json:"available"`
+	Used                int64            `json:"used"`
+	Held                int64            `json:"held"`
+	Requests            int64            `json:"requests"`
+	LoggedTokens        int64            `json:"logged_tokens"`
+	ZeroTokenRequests   int64            `json:"zero_token_requests"`
+	EstimatedCost       *float64         `json:"estimated_cost_usd"`
+	PriceFallbacks      int64            `json:"price_fallbacks"`
+	Members             int              `json:"members"`
+	Registrations       int              `json:"registrations"`
+	Converted           int              `json:"converted"`
+	InReview            int              `json:"in_review"`
+	OldestReview        *time.Time       `json:"oldest_review"`
+	Rejected            int              `json:"rejected"`
+	Frozen              int              `json:"frozen"`
+	Risks               json.RawMessage  `json:"risks"`
+	Events              json.RawMessage  `json:"events"`
 }
 
 func (s *ActivityService) Monitor(ctx context.Context, id int64) (ActivityMetrics, error) {
@@ -135,7 +139,22 @@ func (s *ActivityService) Monitor(ctx context.Context, id int64) (ActivityMetric
 	if err != nil {
 		return out, err
 	}
-	return out, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return out, err
+	}
+	// Only the monitoring endpoint needs the extra scan. Never forward evidence.
+	calls, err := ReadCallRisk(ctx, s.db, CallRiskFilter{Scope: "activity", CampaignID: id})
+	if err != nil {
+		// A slow or oversized usage query must not take down existing reward
+		// monitoring. Missing call_risk means unavailable, never zero alerts.
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		out.CallRiskUnavailable = true
+		return out, nil
+	}
+	out.CallRisk = &calls.CallRiskSummary
+	return out, nil
 }
 
 func activityMetrics(ctx context.Context, tx *sql.Tx, id int64) (ActivityMetrics, error) {
@@ -146,6 +165,7 @@ func activityMetrics(ctx context.Context, tx *sql.Tx, id int64) (ActivityMetrics
 	}
 	out.CampaignID, out.Phase, out.Budget, out.Issued, out.Reserved = a.ID, a.Phase, a.Budget, a.Issued, a.Reserved
 	out.Hidden = a.Hidden
+	out.DailyBudget, out.DailyCommitted = a.DailyBudget, a.DailyCommitted
 	out.Available = a.Budget - a.Issued - a.Reserved
 	err = tx.QueryRowContext(ctx, `SELECT count(*),count(inviter_id),count(ordinal),count(*) FILTER(WHERE state='review'),
  min(applied_at) FILTER(WHERE state='review'),count(*) FILTER(WHERE state='rejected')

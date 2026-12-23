@@ -18,7 +18,7 @@ type ActivityInvitationRules struct {
 }
 
 func NewYearInvitationRules() ActivityInvitationRules {
-	return ActivityInvitationRules{
+	rules := ActivityInvitationRules{
 		Newcomer: ActivityInvitationStep{Tokens: 10_000_000, Hours: 24},
 		Inviter: []ActivityInvitationStep{
 			{Tokens: 10_000_000, Hours: 24},
@@ -31,6 +31,10 @@ func NewYearInvitationRules() ActivityInvitationRules {
 			{Tokens: 20_000_000, Hours: 72},
 		},
 	}
+	for len(rules.Inviter) < 48 {
+		rules.Inviter = append(rules.Inviter, ActivityInvitationStep{Tokens: 10_000_000, Hours: 72})
+	}
+	return rules
 }
 
 func (s ActivityInvitationStep) valid() bool {

@@ -33,6 +33,7 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 }
 
 type APIKey struct {
+	CallSource            []byte              `json:"-"` // Request-only, never part of the auth snapshot.
 	Activity              *ActivityAllowance  `json:"-"`
 	ActivitySummary       *ActivityKeySummary `json:"-"`
 	ID                    int64

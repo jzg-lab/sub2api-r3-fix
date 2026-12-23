@@ -144,7 +144,8 @@ async function unlock() {
     } else if (settings.value.turnstile_enabled) proof = { turnstile_token: token.value }
     emit('updated', await activityAPI.unlock(props.item.id, proof))
   } catch (e) {
-    problem.value = (e as { message?: string }).message || t('activities.evidenceError')
+    const err = e as { reason?: string; message?: string }
+    problem.value = err.reason === 'ACTIVITY_DAILY_LIMIT' ? t('activities.dailyFull') : err.message || t('activities.evidenceError')
   } finally {
     busy.value = false
     token.value = ''

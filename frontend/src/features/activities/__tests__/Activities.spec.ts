@@ -12,6 +12,8 @@ import Activities from '@/views/user/ActivitiesView.vue'
 import Admin from '@/views/admin/ActivitiesView.vue'
 import Invitation from '@/views/ActivityInvitationView.vue'
 import activities from '@/i18n/locales/zh/activities'
+import callRisk from '@/i18n/locales/zh/callRisk'
+import { milestones, rewardBands } from '../format'
 import { activityInvite, available, beijing, copySettings, currentPhase, fromBeijing, inviteURL, tokens, total } from '../format'
 
 vi.mock('@/api/client', () => ({ apiClient: {} }))
@@ -37,7 +39,7 @@ const item: Activity = {
 }
 const global = {
   plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: {
-    activities, dashboard: { checkin: { title: '每日签到' }, boxes: { title: '充值盲盒' } }
+    activities, callRisk, dashboard: { checkin: { title: '每日签到' }, boxes: { title: '充值盲盒' } }
   } } })],
   stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot/></a>' } }
 }
@@ -501,6 +503,38 @@ it('preserves the draft and never replays a blocked save after acknowledgement',
   expect(change).toHaveBeenCalledOnce()
   expect(activityAPI.admin).toHaveBeenCalledOnce()
   expect(wrapper.get<HTMLInputElement>('input[maxlength="60"]').element.value).toBe('未提交的活动')
+  wrapper.unmount()
+})
+
+it('edits a long invitation ladder by range without changing published rewards or enabling the daily cap', async () => {
+  const config = copySettings(item)
+  config.rules.inviter = Array.from({ length: 48 }, (_, i) => ({
+    tokens: i === 7 ? 30_000_000 : 10_000_000, hours: Math.min(72, (i + 1) * 9)
+  }))
+  const steps = config.rules.inviter
+  expect(milestones(steps).map(p => [p.to, p.sum])).toEqual([[8, 100_000_000], [48, 500_000_000]])
+  expect(rewardBands(steps)).toHaveLength(9)
+  expect(rewardBands(steps)[8]).toMatchObject({ from: 9, to: 48, first: 110_000_000, sum: 500_000_000 })
+  expect(copySettings({ ...config, daily_budget: 100_000_000 }).daily_budget).toBe(100_000_000)
+  vi.mocked(activityAPI.admin).mockResolvedValue({ items: [item], template: config, now })
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === activities.create)!.trigger('click')
+  expect(wrapper.text()).toContain('48 人累计 5 亿')
+  await wrapper.findAll('button').find(b => b.text() === activities.batch)!.trigger('click')
+  const inputs = wrapper.findAll<HTMLInputElement>('[role=dialog] input')
+  expect(inputs.map(el => el.element.value)).toEqual(['9', '48', '10000000', '72'])
+  await inputs[2].setValue('5000000')
+  await wrapper.get('[role=dialog] form').trigger('submit')
+  expect(wrapper.text()).toContain('48 人累计 3 亿')
+  await wrapper.get('form').trigger('submit')
+  const saved = change.mock.calls[0][3] as ActivityConfig
+  expect(saved.daily_budget).toBeUndefined()
+  expect(saved.rules.inviter[7].tokens).toBe(30_000_000)
+  expect(saved.rules.inviter[8].tokens).toBe(5_000_000)
+  expect(saved.rules.inviter[47].tokens).toBe(5_000_000)
+  expect(steps[8].tokens).toBe(10_000_000)
   wrapper.unmount()
 })
 

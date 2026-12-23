@@ -91,6 +91,22 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 	require.ErrorIs(t, a.apply(ActivityChange{Revision: 5, Action: "save", Config: cfg}, cfg.EndsAt), ErrActivityLocked)
 }
 
+func TestActivityDailyLimitOptionalAndLocked(t *testing.T) {
+	c := ActivityTemplate()
+	require.Zero(t, c.DailyBudget)
+	now := time.Now()
+	c.GroupID, c.StartsAt, c.EndsAt = 1, now, now.Add(time.Hour)
+	for _, limit := range []int64{-1, 29_999_999, c.Budget + 1} {
+		c.DailyBudget = limit
+		require.ErrorIs(t, c.validate(), ErrActivityInvalid)
+	}
+	c.DailyBudget = 30_000_000
+	a := Activity{State: "draft"}
+	require.NoError(t, a.apply(ActivityChange{Action: "publish", Config: c}, now))
+	c.DailyBudget = 0
+	require.ErrorIs(t, a.apply(ActivityChange{Action: "save", Revision: a.Revision, Config: c}, now), ErrActivityLocked)
+}
+
 func TestActivityVisibilityIndependentOfPublicationAndClock(t *testing.T) {
 	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	c := ActivityTemplate()

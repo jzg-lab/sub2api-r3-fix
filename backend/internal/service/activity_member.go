@@ -18,6 +18,7 @@ import (
 var (
 	ErrActivityUnavailable = infraerrors.Conflict("ACTIVITY_UNAVAILABLE", "活动未开放或已暂停")
 	ErrActivityEmpty       = infraerrors.Conflict("ACTIVITY_EMPTY", "本次奖励的可用奖池不足")
+	ErrActivityDailyLimit  = infraerrors.Conflict("ACTIVITY_DAILY_LIMIT", "今日新增奖励额度不足，活动期间可于北京时间次日零点后重试")
 	ErrActivityReview      = infraerrors.Conflict("ACTIVITY_REVIEW", "该记录的状态已改变，请刷新后复核")
 	ErrActivityAttribution = infraerrors.Conflict("ACTIVITY_ATTRIBUTION", "尚未确认本次邀请关系")
 )

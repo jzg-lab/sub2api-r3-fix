@@ -37,6 +37,7 @@ func (s *ActivityService) Enabled() bool {
 }
 
 type ActivitySettings struct {
+	DailyBudget int64                   `json:"daily_budget,omitempty"`
 	Title       string                  `json:"title"`
 	Description string                  `json:"description"`
 	Theme       string                  `json:"theme"`
@@ -52,14 +53,15 @@ type ActivityConfig struct {
 }
 
 type Activity struct {
-	ID        int64  `json:"id"`
-	Revision  int64  `json:"revision"`
-	State     string `json:"state"`
-	Phase     string `json:"phase"`
-	Hidden    bool   `json:"hidden"`
-	GroupName string `json:"group_name"`
-	Issued    int64  `json:"issued"`
-	Reserved  int64  `json:"reserved"`
+	ID             int64  `json:"id"`
+	Revision       int64  `json:"revision"`
+	State          string `json:"state"`
+	Phase          string `json:"phase"`
+	Hidden         bool   `json:"hidden"`
+	GroupName      string `json:"group_name"`
+	Issued         int64  `json:"issued"`
+	Reserved       int64  `json:"reserved"`
+	DailyCommitted int64  `json:"daily_committed,omitempty"`
 	ActivityConfig
 }
 
@@ -74,7 +76,7 @@ func ActivityTemplate() ActivityConfig {
 	return ActivityConfig{
 		Budget: 10_000_000_000,
 		ActivitySettings: ActivitySettings{
-			Title: "元旦算力盛典", Theme: "midnight", Description: "邀请好友，解锁限时专属算力。每多一位好友，奖励和使用时间一起增加。",
+			Title: "元旦算力盛典", Theme: "midnight", Description: "邀请好友，解锁限时专属算力。邀请奖励逐档累加，到账后限时使用。",
 			Rules: NewYearInvitationRules(),
 		},
 	}
@@ -103,13 +105,14 @@ func (c ActivityConfig) validate() error {
 	if strings.TrimSpace(c.Title) == "" || utf8.RuneCountInString(c.Title) > 60 || utf8.RuneCountInString(c.Description) > 500 ||
 		!slices.Contains([]string{"midnight", "ruby", "jade"}, c.Theme) ||
 		c.StartsAt.IsZero() || !c.EndsAt.After(c.StartsAt) || c.GroupID < 0 ||
-		c.Budget <= 0 || c.Budget > maxTokens || len(c.Rules.Inviter) > 100 ||
+		c.Budget <= 0 || c.Budget > maxTokens || c.DailyBudget < 0 || c.DailyBudget > c.Budget || len(c.Rules.Inviter) > 100 ||
 		c.Rules.Validate() != nil {
 		return ErrActivityInvalid
 	}
 	var total int64
 	for _, step := range c.Rules.Inviter {
-		if step.Tokens > maxTokens-total || step.Tokens+c.Rules.Newcomer.Tokens > c.Budget {
+		pair := step.Tokens + c.Rules.Newcomer.Tokens
+		if step.Tokens > maxTokens-total || pair > c.Budget || (c.DailyBudget > 0 && pair > c.DailyBudget) {
 			return ErrActivityInvalid
 		}
 		total += step.Tokens
@@ -118,7 +121,7 @@ func (c ActivityConfig) validate() error {
 }
 
 func (c ActivityConfig) sameCore(prev ActivityConfig) bool {
-	return c.GroupID == prev.GroupID && c.StartsAt.Equal(prev.StartsAt) && c.Title == prev.Title &&
+	return c.GroupID == prev.GroupID && c.DailyBudget == prev.DailyBudget && c.StartsAt.Equal(prev.StartsAt) && c.Title == prev.Title &&
 		c.Description == prev.Description && c.Theme == prev.Theme && c.Rules.Newcomer == prev.Rules.Newcomer &&
 		slices.Equal(c.Rules.Inviter, prev.Rules.Inviter)
 }
@@ -197,14 +200,15 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 	return nil
 }
 
-const activityColumns = `SELECT c.id,c.revision,c.state,c.hidden,COALESCE(c.group_id,0),COALESCE(g.name,''),c.starts_at,c.ends_at,c.budget,c.issued,c.reserved,c.settings`
+const activityColumns = `SELECT c.id,c.revision,c.state,c.hidden,COALESCE(c.group_id,0),COALESCE(g.name,''),c.starts_at,c.ends_at,c.budget,c.issued,c.reserved,c.settings,
+ COALESCE((SELECT committed FROM activity_daily_budgets d WHERE d.campaign_id=c.id AND d.day=(now() AT TIME ZONE 'Asia/Shanghai')::date),0)`
 const activityFrom = ` FROM activity_campaigns c LEFT JOIN groups g ON g.id=c.group_id`
 const activitySelect = activityColumns + activityFrom
 
 func readActivity(row interface{ Scan(...any) error }, now time.Time, extra ...any) (Activity, error) {
 	var a Activity
 	var data []byte
-	fields := []any{&a.ID, &a.Revision, &a.State, &a.Hidden, &a.GroupID, &a.GroupName, &a.StartsAt, &a.EndsAt, &a.Budget, &a.Issued, &a.Reserved, &data}
+	fields := []any{&a.ID, &a.Revision, &a.State, &a.Hidden, &a.GroupID, &a.GroupName, &a.StartsAt, &a.EndsAt, &a.Budget, &a.Issued, &a.Reserved, &data, &a.DailyCommitted}
 	err := row.Scan(append(fields, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrActivityMissing

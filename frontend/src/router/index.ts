@@ -708,6 +708,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/risk-control/calls',
+    name: 'AdminCallRisk',
+    component: () => import('@/views/admin/CallRiskView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Call alerts',
+      titleKey: 'callRisk.title',
+      descriptionKey: 'callRisk.description'
+    }
+  },
+  {
     path: '/admin/risk-control',
     name: 'AdminRiskControl',
     component: () => import('@/views/admin/RiskControlView.vue'),

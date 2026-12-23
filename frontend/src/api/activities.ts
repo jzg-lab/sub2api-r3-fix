@@ -11,6 +11,7 @@ export interface ActivityConfig {
   starts_at: string
   ends_at: string
   budget: number
+  daily_budget?: number
   rules: { newcomer: Step; inviter: Step[] }
 }
 export interface Activity extends ActivityConfig {
@@ -20,6 +21,7 @@ export interface Activity extends ActivityConfig {
   state: 'draft' | 'published' | 'paused'
   hidden: boolean
   issued: number
+  daily_committed?: number
   reserved: number
   group_name: string
 }
@@ -72,6 +74,7 @@ export interface ActivityReport {
   metrics: {
     members: number; registrations: number; converted: number; in_review: number
     available: number; budget: number; reserved: number; issued: number
+    daily_budget?: number; daily_committed?: number
     used: number; held: number; frozen: number; rejected: number
     requests: number; logged_tokens: number; zero_token_requests: number
     estimated_cost_usd: number | null; price_fallbacks: number

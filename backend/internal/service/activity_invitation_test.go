@@ -16,7 +16,7 @@ func TestActivityInvitationNewYearLadder(t *testing.T) {
 	totals := []int64{10, 25, 40, 50, 60, 70, 80, 100}
 	hours := []int{24, 32, 40, 48, 54, 60, 66, 72}
 	var earned int64
-	pool := int64(180 * million)
+	pool := int64(980 * million)
 	for i, total := range totals {
 		q, err := rules.Quote(i, pool)
 		require.NoError(t, err)
@@ -26,8 +26,18 @@ func TestActivityInvitationNewYearLadder(t *testing.T) {
 		require.Equal(t, total*million, earned)
 		pool -= q.Inviter.Tokens + q.Newcomer.Tokens
 	}
+	require.Equal(t, int64(100*million), earned)
+	require.Len(t, rules.Inviter, 48)
+	for i := 8; i < 48; i++ {
+		q, err := rules.Quote(i, pool)
+		require.NoError(t, err)
+		require.Equal(t, ActivityInvitationStep{Tokens: 10 * million, Hours: 72}, q.Inviter)
+		earned += q.Inviter.Tokens
+		pool -= q.Inviter.Tokens + q.Newcomer.Tokens
+	}
 	require.Zero(t, pool)
-	q, err := rules.Quote(8, 10*million)
+	require.Equal(t, int64(500*million), earned)
+	q, err := rules.Quote(48, 10*million)
 	require.NoError(t, err)
 	require.Zero(t, q.Inviter)
 	require.Equal(t, rules.Newcomer, q.Newcomer)
@@ -38,7 +48,7 @@ func TestActivityInvitationPoolAllOrNothing(t *testing.T) {
 	for _, tt := range []struct {
 		before int
 		need   int64
-	}{{0, 20_000_000}, {1, 25_000_000}, {7, 30_000_000}, {8, 10_000_000}} {
+	}{{0, 20_000_000}, {1, 25_000_000}, {7, 30_000_000}, {8, 20_000_000}, {47, 20_000_000}, {48, 10_000_000}} {
 		q, err := rules.Quote(tt.before, tt.need-1)
 		require.ErrorIs(t, err, ErrActivityPoolInsufficient)
 		require.Zero(t, q)
@@ -68,9 +78,9 @@ func TestActivityInvitationExpiry(t *testing.T) {
 	capped := last.ExtendExpiry(start, extended, extended.Add(-time.Second))
 	require.Equal(t, start.Add(72*time.Hour), capped)
 	require.Equal(t, capped, second.ExtendExpiry(start, capped, now))
-	ninth, err := rules.Quote(8, math.MaxInt64)
+	afterCap, err := rules.Quote(48, math.MaxInt64)
 	require.NoError(t, err)
-	require.Equal(t, firstEnd, ninth.ExtendExpiry(start, firstEnd, now))
+	require.Equal(t, firstEnd, afterCap.ExtendExpiry(start, firstEnd, now))
 }
 
 func TestActivityInvitationCustomRules(t *testing.T) {

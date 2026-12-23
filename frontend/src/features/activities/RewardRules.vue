@@ -6,6 +6,7 @@
       <p>{{ t('activities.pool', { amount: tokens(available(item), locale), budget: tokens(item.budget, locale) }) }}</p>
     </template>
     <p>{{ t('activities.both', { newbie: tokens(item.rules.newcomer.tokens, locale), hours: item.rules.newcomer.hours, count: item.rules.inviter.length }) }}</p>
+    <p v-if="item.daily_budget">{{ t('activities.dailyRule', { n: tokens(item.daily_budget, locale) }) }}</p>
     <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-dark-700">
       <table class="w-full text-center tabular-nums">
         <thead class="bg-gray-50 text-xs font-medium text-gray-500 dark:bg-dark-800 dark:text-dark-300">
@@ -17,10 +18,10 @@
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
-          <tr v-for="(step, i) of item.rules.inviter" :key="i" :class="{ 'bg-primary-50 dark:bg-primary-900/20': i === item.rules.inviter.length - 1 }">
-            <th scope="row">{{ i + 1 }}</th>
-            <td>+{{ tokens(step.tokens, locale) }}</td>
-            <td class="font-semibold">{{ tokens(total(item.rules.inviter.slice(0, i + 1)), locale) }}</td>
+          <tr v-for="step in rewardBands(item.rules.inviter)" :key="step.from" :class="{ 'bg-primary-50 dark:bg-primary-900/20': step.to === item.rules.inviter.length }">
+            <th scope="row">{{ step.from === step.to ? step.from : step.from + '–' + step.to }}</th>
+            <td><span v-if="step.from !== step.to">{{ t('activities.each') }}</span>+{{ tokens(step.tokens, locale) }}</td>
+            <td class="font-semibold"><span v-if="step.from !== step.to">{{ tokens(step.first, locale) }}–</span>{{ tokens(step.sum, locale) }}</td>
             <td>{{ t('activities.hours', { n: step.hours }) }}</td>
           </tr>
         </tbody>
@@ -29,6 +30,7 @@
     <ol class="list-decimal space-y-2 pl-5 leading-relaxed">
       <li>{{ t('activities.eligibility', { email: 'name@qq.com' }) }}</li>
       <li>{{ t('activities.network') }}</li>
+      <li>{{ t('activities.callPrivacy') }}</li>
       <li>{{ t('activities.deadline') }}</li>
       <li>{{ t('activities.extension') }}</li>
       <li>{{ t('activities.restrictions', { group: item.group_name || t('activities.noGroup') }) }}</li>
@@ -43,7 +45,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { Activity } from '@/api/activities'
-import { available, displayTime, tokens, total } from './format'
+import { available, displayTime, tokens, rewardBands } from './format'
 
 defineProps<{ item: Activity; showOverview?: boolean }>()
 const { t, locale } = useI18n()

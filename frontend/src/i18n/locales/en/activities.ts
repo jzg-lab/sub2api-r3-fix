@@ -1,4 +1,12 @@
 export default {
+  dailyBudget: 'Limit daily reward commitments (optional)', dailyAmount: 'Daily cap (tokens)',
+  dailyHint: 'Resets at midnight UTC+8. Allow at least {n} tokens for the largest pair. Reservations count once. Rejection or revocation does not refill the daily cap. Locked after publication.',
+  dailyRule: 'Up to {n} tokens in new reward commitments per day, counted when first reserved. Resets at midnight UTC+8. Existing reservations and grants are unaffected.',
+  dailyFull: 'Insufficient daily allowance. Try again after midnight UTC+8 while the campaign is open.',
+  dailyUsage: 'Committed today {amount} / {limit} tokens · Resets at midnight UTC+8',
+  callPrivacy: 'For personal use only. Pseudonymous network origins, timestamps and usage are checked for shared use and reviewed by admins. Origin data is deleted with the usage logs.',
+  each: 'Each ', milestone: '{count} referrals · {amount} total', batch: 'Edit range', rangeFrom: 'First referral', rangeTo: 'Last referral (inclusive)',
+  batchHint: 'Set the individual reward and validity for this range. You may extend the ladder. Other tiers stay unchanged. Save the draft to persist your changes.', applyBatch: 'Apply to draft',
   sharedTokens: 'Shared · {n} tokens left', nextExpiry: 'Next reward expiry', noTokens: 'No rewards available', checkBenefits: 'View campaign rewards',
   myProgress: 'My reward progress', rewardDetails: 'Reward details', useReward: 'Use rewards', verifyNow: 'Verify now',
   granted: 'Total credited', availableNow: 'Available now', pool: 'Pool remaining · {amount} of {budget} tokens',

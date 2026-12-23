@@ -1,15 +1,18 @@
 <template>
   <AppLayout>
-    <ActivityReport v-if="reportItem" class="mx-auto max-w-7xl" :item="reportItem" @close="closeReport" />
+    <ActivityReport v-if="reportItem" class="mx-auto max-w-7xl" :item="reportItem" :initial-user="reportUser" @close="closeReport" />
     <div v-else class="mx-auto max-w-7xl space-y-5">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 class="text-xl font-semibold">{{ draft ? t('activities.' + (source ? 'edit' : 'create')) : t('activities.campaigns') }}</h1>
           <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-dark-300">{{ t('activities.' + (locked ? 'locked' : 'adminHint')) }}</p>
         </div>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <button v-if="draft" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('activities.back') }}</button>
           <template v-else>
+            <RouterLink class="btn btn-secondary" to="/admin/risk-control/calls?scope=activity">
+              <Icon name="shield" size="sm" />{{ t('callRisk.link') }}
+            </RouterLink>
             <button type="button" class="btn btn-secondary" :disabled="busy || compliance.shouldShow" @click="load">
               <Icon name="refresh" size="sm" />{{ t('activities.refresh') }}
             </button>
@@ -103,6 +106,15 @@
               <input v-model.number="draft.budget" required class="input" type="number" step="1" :min="locked ? source?.budget : 1" :max="Number.MAX_SAFE_INTEGER" />
               <span class="font-normal text-gray-500 dark:text-dark-300">{{ tokens(Number(draft.budget), locale) }} Token</span>
             </label>
+            <label>
+              <input type="checkbox" :checked="dailyEnabled" :disabled="locked" @change="toggleDaily" />
+              {{ t('activities.dailyBudget') }}
+            </label>
+            <label v-if="dailyEnabled">{{ t('activities.dailyAmount') }}
+              <input v-model.number="draft.daily_budget" class="input" type="number" required step="1" :disabled="locked"
+                :min="largestPair" :max="draft.budget" />
+              <span class="font-normal text-gray-500 dark:text-dark-300">{{ t('activities.dailyHint', { n: tokens(largestPair, locale) }) }}</span>
+            </label>
           </section>
           <fieldset :disabled="locked" class="card min-w-0 space-y-4 p-5">
             <h2>{{ t('activities.newcomerReward') }}</h2>
@@ -110,10 +122,18 @@
               <label>{{ t('activities.tokenCount') }}<input v-model.number="draft.rules.newcomer.tokens" required class="input" type="number" min="1" step="1" /></label>
               <label>{{ t('activities.validity') }}<input v-model.number="draft.rules.newcomer.hours" required class="input" type="number" min="1" step="1" /></label>
             </div>
-            <h2>{{ t('activities.ladder') }}</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2>{{ t('activities.ladder') }}</h2>
+              <button v-if="!locked" type="button" class="btn btn-secondary btn-sm" @click="startBatch">{{ t('activities.batch') }}</button>
+            </div>
             <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.ladderHint') }}</p>
-            <div class="space-y-2">
-              <div class="step-row text-xs text-gray-500 dark:text-dark-300">
+            <div v-if="draft.rules.inviter.length > 16" class="flex flex-wrap gap-2">
+              <span v-for="point of milestones(draft.rules.inviter)" :key="point.to" class="badge badge-gray">
+                {{ t('activities.milestone', { count: point.to, amount: tokens(point.sum, locale) }) }}
+              </span>
+            </div>
+            <div class="space-y-2" :class="{ 'max-h-[30rem] overflow-y-auto pr-1': draft.rules.inviter.length > 16 }">
+              <div class="step-row sticky top-0 bg-white py-1 text-xs text-gray-500 dark:bg-dark-800 dark:text-dark-300">
                 <span>#</span><span>{{ t('activities.gain') }}</span><span>{{ t('activities.validity') }}</span><span>{{ t('activities.total') }}</span>
               </div>
               <div v-for="(step, i) of draft.rules.inviter" :key="i" class="step-row text-sm">
@@ -165,6 +185,26 @@
         </BaseDialog>
       </form>
     </div>
+    <BaseDialog v-if="batch && draft" :show="true" :title="t('activities.batch')" @close="batch = undefined">
+      <form class="grid grid-cols-2 gap-4" @submit.prevent="applyBatch">
+        <label>{{ t('activities.rangeFrom') }}
+          <input v-model.number="batch.from" required class="input" type="number" min="1" :max="draft.rules.inviter.length + 1" />
+        </label>
+        <label>{{ t('activities.rangeTo') }}
+          <input v-model.number="batch.to" required class="input" type="number" :min="batch.from" max="100" />
+        </label>
+        <label>{{ t('activities.gain') }}
+          <input v-model.number="batch.tokens" required class="input" type="number" min="1" :max="Number.MAX_SAFE_INTEGER" />
+        </label>
+        <label>{{ t('activities.validity') }}
+          <input v-model.number="batch.hours" required class="input" type="number"
+            :min="draft.rules.inviter[batch.from - 2]?.hours || 1" :max="draft.rules.inviter[batch.to]?.hours" />
+        </label>
+        <p class="col-span-2 text-sm text-gray-500 dark:text-dark-300">{{ t('activities.batchHint') }}</p>
+        <button class="btn btn-secondary" type="button" @click="batch = undefined">{{ t('activities.back') }}</button>
+        <button class="btn btn-primary" type="submit">{{ t('activities.applyBatch') }}</button>
+      </form>
+    </BaseDialog>
     <TotpStepUpDialog :controller="stepUp" />
   </AppLayout>
 </template>
@@ -172,6 +212,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -184,14 +225,26 @@ import RewardRules from '@/features/activities/RewardRules.vue'
 import { activityAPI, type Action, type ActivityConfig, type Activity } from '@/api/activities'
 import { getAll } from '@/api/admin/groups'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
-import { beijing, copySettings, currentPhase, displayTime, fromBeijing, tokens, total } from '@/features/activities/format'
+import { beijing, copySettings, currentPhase, displayTime, fromBeijing, milestones, rewardBands, tokens, total } from '@/features/activities/format'
 
 const { t, locale } = useI18n()
+const route = useRoute()
+let openRequested = true
+const reportUser = ref<number>()
 const compliance = useAdminComplianceStore()
 const items = ref<Activity[]>([])
 const groups = ref<{ id: number; name: string }[]>([])
 const template = ref<ActivityConfig>()
 const draft = ref<ActivityConfig>()
+const dailyEnabled = ref(false)
+const largestPair = computed(() => draft.value ? Number(draft.value.rules.newcomer.tokens) +
+  Math.max(...draft.value.rules.inviter.map(step => Number(step.tokens))) : 0)
+function toggleDaily() {
+  if (!draft.value || locked.value) return
+  dailyEnabled.value = !dailyEnabled.value
+  if (dailyEnabled.value) draft.value.daily_budget = Math.max(largestPair.value, Math.floor(draft.value.budget / 10))
+  else delete draft.value.daily_budget
+}
 const source = ref<Activity>()
 const reportItem = ref<Activity>()
 const previewItem = ref<Activity>()
@@ -243,6 +296,13 @@ async function load() {
   try {
     const [data, all] = await Promise.all([activityAPI.admin(), getAll()])
     items.value = data.items
+    if (openRequested && route.query.campaign) {
+      openRequested = false
+      reportItem.value = items.value.find(item => item.id === Number(route.query.campaign) && item.state !== 'draft')
+      const uid = Number(route.query.user_id)
+      if (reportItem.value && Number.isSafeInteger(uid) && uid > 0) reportUser.value = uid
+      if (!reportItem.value) problem.value = t('callRisk.missingCampaign')
+    }
     clockOffset = Date.parse(data.now) - Date.now()
     syncClock()
     template.value = data.template
@@ -257,6 +317,7 @@ function open(item?: Activity, copy = false) {
   source.value = copy ? undefined : item
   publishHidden.value = false
   draft.value = copySettings(base)
+  dailyEnabled.value = !!base.daily_budget
   if (!source.value) {
     const start = Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000
     draft.value.starts_at = new Date(start).toISOString()
@@ -271,8 +332,22 @@ function close() {
   problem.value = ''
 }
 function closeReport() {
+  reportUser.value = undefined
   reportItem.value = undefined
   void load()
+}
+const batch = ref<{ from: number; to: number; tokens: number; hours: number }>()
+function startBatch() {
+  if (!draft.value || locked.value) return
+  const bands = rewardBands(draft.value.rules.inviter)
+  const { from, to, tokens, hours } = bands[bands.length - 1]
+  batch.value = { from, to, tokens, hours }
+}
+function applyBatch() {
+  if (!batch.value || !draft.value || locked.value) return
+  const { from, to, tokens, hours } = batch.value
+  for (let i = from - 1; i < to; i++) draft.value.rules.inviter[i] = { tokens, hours }
+  batch.value = undefined
 }
 function addStep() {
   const steps = draft.value?.rules.inviter
