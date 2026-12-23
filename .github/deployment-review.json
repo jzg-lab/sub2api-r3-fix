@@ -1,20 +1,22 @@
 {
   "status": "approved",
-  "channel": "ordinary",
-  "source": "15bc1157bdd1f0d745a06b14ee32fcbcbe9112b0",
-  "previous_source": "f2cd07f58ca169ecea7ba012937f88c863bf1567",
+  "channel": "special",
+  "source": "7b540dc4685904b7c77d4cf13edafaaf949ee49f",
+  "previous_source": "a641c827a7dd5ad0de66417b9d24b6ddc5732889",
   "official_version": "0.2.30",
   "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
   "integration_source": "407a6e011592367c4f120483c0652f1619308cbf",
   "official_evidence": "沿用官方 v0.2.30 的既有整合，详见 docs/upstream-sync-state.md。此次仅本地修订，无新上游。",
-  "reviewed_by": "Codex 按用户授权核对当前绿槽 r17.43 与本次统计修复的全部差异。",
-  "summary": "修复账号近期表现漏计上游断流、超时和服务错误的问题。分别显示成功和失败次数，有失败时避免舍入到 100%。",
-  "evidence": "仅修订转发失败归类和近期展示。按账号尝试写入原 Redis 分钟桶，保留取消、请求级错误和公共插件故障排除。现有调度读取更正后的统计，权重、亲和、重试与计费流程不变。无持久数据、配置、依赖、插件、运行层或迁移变化，旧版可读取相同的缓存。r17.43 源码应用补丁后 372 项后端定向测试与 21 项前端测试通过。主线默认构建标签复测服务、仓储和管理接口通过。",
+  "reviewed_by": "Codex 按用户授权核对 r17.44 至活动中心合并提交的差异与旧网关计费风险。",
+  "summary": "活动中心、分组活动 Key、活动与日常调用风控、排行榜展示调整及计费回退保护。",
+  "evidence": "主线前端构建、3866 项前端测试、Go 单测、隔离仓储回归、部署工具和候选测试通过。原推广与历史迁移保留。旧版不识别活动 Key，禁止直接退回。",
   "compatibility": {
-    "data": "unchanged",
+    "data": "reviewed_change",
     "config": "unchanged",
     "plugins": "unchanged",
-    "runtime": "unchanged",
-    "rollback": "compatible"
-  }
+    "runtime": "reviewed_change",
+    "rollback": "conditional"
+  },
+  "special_plan": "固定 303 至 310 摘要，断网空库、备份恢复库和现场签名插件演练。备份并更新控制器回退保护，备份生产，锁内核验账本并迁移，临时禁止活动 Key 写入。蓝绿交接验收、旧槽排空与核验门禁后解除临时约束。",
+  "rollback_plan": "禁用本次一键回退。异常先冻结活动 Key 写入与接入，排空在途与待结算任务并人工核账，确认旧网关无法接收活动 Key 才能人工恢复，否则向前修复。"
 }
