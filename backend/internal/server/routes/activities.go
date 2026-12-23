@@ -19,6 +19,8 @@ func registerActivities(parent *gin.RouterGroup, h *handler.ActivityHandler, adm
 		g.POST("", gin.HandlerFunc(step), h.Change)
 		g.PUT("/:id", gin.HandlerFunc(step), h.Change)
 	} else {
+		g.GET("/freeze-warnings", h.FreezeWarnings)
+		g.POST("/:id/freeze-warnings/:warning/read", h.ReadFreezeWarning)
 		g.GET("/:id/progress", h.Progress)
 		g.POST("/:id/share", h.Share)
 		g.POST("/:id/unlock", h.Unlock)

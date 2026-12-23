@@ -237,6 +237,7 @@ type ActivityRewardEntry struct {
 type ActivityRewardSummary struct {
 	ActivityParticipation
 	Usable     int64      `json:"usable"`
+	Frozen     int64      `json:"frozen,omitempty"`
 	Waiting    int64      `json:"waiting"`
 	Used       int64      `json:"used"`
 	Granted    int64      `json:"granted"`
@@ -246,10 +247,11 @@ type ActivityRewardSummary struct {
 // One snapshot per page. Aggregate friends and grants separately so multiple
 // referrals never multiply a user's balances, even on a hidden campaign.
 const activityMemberList = activityColumns + `,` + activityParticipationColumns + `,
- lots.usable,lots.waiting,lots.used,lots.granted,lots.next_expiry` + activityFrom + `
+ lots.usable,lots.frozen,lots.waiting,lots.used,lots.granted,lots.next_expiry` + activityFrom + `
  LEFT JOIN activity_members m ON m.campaign_id=c.id AND m.user_id=$1` + activityInviteCounts + `
  CROSS JOIN LATERAL (
   SELECT COALESCE(sum(g.tokens-g.used-g.held) FILTER (WHERE ` + activityUsableGrant + `),0) AS usable,
+   COALESCE(sum(g.tokens-g.used-g.held) FILTER (WHERE g.state='frozen' AND g.expires_at>now()),0) AS frozen,
    COALESCE(sum(g.tokens) FILTER (WHERE g.state='waiting' AND NOT (` + activityLapsedGrant + `)),0) AS waiting,
    COALESCE(sum(g.used),0) AS used,
    COALESCE(sum(g.tokens) FILTER (WHERE g.granted_at IS NOT NULL),0) AS granted,
@@ -286,7 +288,7 @@ func (s *ActivityService) List(ctx context.Context, uid int64, admin bool) (Acti
 		var summary ActivityRewardSummary
 		var fields []any
 		if !admin {
-			fields = append(summary.fields(), &summary.Usable, &summary.Waiting, &summary.Used, &summary.Granted, &summary.NextExpiry)
+			fields = append(summary.fields(), &summary.Usable, &summary.Frozen, &summary.Waiting, &summary.Used, &summary.Granted, &summary.NextExpiry)
 		}
 		a, err := readActivity(rows, out.Now, fields...)
 		if err != nil {

@@ -10,7 +10,7 @@
         <div class="flex flex-wrap gap-2">
           <button v-if="draft" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('activities.back') }}</button>
           <template v-else>
-            <RouterLink class="btn btn-secondary" to="/admin/risk-control/calls?scope=activity">
+            <RouterLink class="btn btn-secondary" to="/admin/risk-control/calls">
               <Icon name="shield" size="sm" />{{ t('callRisk.link') }}
             </RouterLink>
             <button type="button" class="btn btn-secondary" :disabled="busy || compliance.shouldShow" @click="load">

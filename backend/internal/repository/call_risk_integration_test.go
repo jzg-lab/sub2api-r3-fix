@@ -32,6 +32,10 @@ func TestCallRiskCommonProxyAndMonitorFallback(t *testing.T) {
 	require.Equal(t, int64(27), all.ProxyRequests)
 	require.Equal(t, 3, all.FlaggedUsers)
 	require.Equal(t, 1, all.Shared)
+	daily, err := service.ReadAdminCallRisk(ctx, db, service.CallRiskFilter{Scope: "daily"})
+	require.NoError(t, err)
+	require.Equal(t, all.Requests, daily.Requests)
+	require.Nil(t, daily.Signals[0].Evidence[0].Reward)
 	group, err := service.ReadCallRisk(ctx, db, service.CallRiskFilter{GroupID: 1})
 	require.NoError(t, err)
 	require.Equal(t, int64(13), group.ProxyRequests)
@@ -106,6 +110,22 @@ func TestCallRiskActivityFundingAndSource(t *testing.T) {
 	require.Equal(t, f.inviter, first.InviterID)
 	require.Equal(t, f.id, first.CampaignID)
 	require.Equal(t, int64(300), first.Tokens)
+	regular := read(service.CallRiskFilter{Scope: "daily", GroupID: f.group})
+	require.Equal(t, int64(1200), regular.Tokens)
+	require.Equal(t, int64(3), regular.Requests)
+	require.Equal(t, 1, regular.Shared)
+	require.Zero(t, regular.Signals[0].CampaignID)
+	require.Zero(t, regular.Clusters)
+	require.Nil(t, regular.Signals[0].Evidence[0].Reward)
+	admin, err := service.ReadAdminCallRisk(ctx, integrationDB, service.CallRiskFilter{Scope: "activity", CampaignID: f.id})
+	require.NoError(t, err)
+	for _, e := range admin.Signals[0].Evidence {
+		require.NotNil(t, e.Reward)
+		require.Equal(t, int64(10_000_000), e.Reward.Available)
+		require.Len(t, e.Reward.GrantIDs, 1)
+		require.Positive(t, e.Minutes)
+		require.Less(t, e.Minutes, 1<<30)
+	}
 	for _, e := range first.Evidence {
 		require.Equal(t, 2, e.Keys)
 		require.Equal(t, int64(5), e.Requests)
@@ -163,4 +183,108 @@ func TestCallRiskActivityFundingAndSource(t *testing.T) {
 	site := read(service.CallRiskFilter{GroupID: f.group})
 	require.Equal(t, 1, site.Shared)
 	require.Zero(t, site.Clusters)
+}
+
+func TestCallRiskFreezeOnlyCurrentRewardsAndWarnOwner(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	friend := f.earn(2)
+	f.earn(3)
+	k := f.create(f.inviter)
+	key2 := f.create(f.inviter)
+	account := mustCreateAccount(t, testEntClient(t), &service.Account{Name: uuid.NewString()})
+	t.Cleanup(func() {
+		_, err := integrationDB.Exec("DELETE FROM usage_logs WHERE account_id=$1", account.ID)
+		require.NoError(t, err)
+		_, err = integrationDB.Exec("DELETE FROM accounts WHERE id=$1", account.ID)
+		require.NoError(t, err)
+	})
+	repo := NewUsageLogRepository(testEntClient(t), integrationDB)
+	read := func() *service.CallRewardBalance {
+		t.Helper()
+		r, err := service.ReadAdminCallRisk(ctx, integrationDB, service.CallRiskFilter{Scope: "activity", CampaignID: f.id})
+		require.NoError(t, err)
+		require.Len(t, r.Signals, 1)
+		require.Equal(t, "many_sources", r.Signals[0].Kind)
+		return r.Signals[0].Evidence[0].Reward
+	}
+	warnings := func(uid int64) []service.ActivityFreezeWarning {
+		t.Helper()
+		result, err := f.FreezeWarnings(ctx, uid)
+		require.NoError(t, err)
+		return result
+	}
+	d := service.ActivityDecision{UserID: f.inviter, Reason: "private admin note", Decision: "freeze_balance", WarningKind: "many_sources", GrantIDs: []int64{f.progress(f.inviter).Grants[0].ID}}
+	require.ErrorIs(t, f.Decide(ctx, f.id, f.actor, d), service.ErrActivityReview)
+	for i := 0; i < 8; i++ {
+		ok, err := repo.Create(ctx, &service.UsageLog{UserID: k.UserID, APIKeyID: k.ID, GroupID: k.GroupID, AccountID: account.ID, RequestID: uuid.NewString(), Model: "risk-test", BillingType: service.BillingTypeActivity,
+			CallSource: []byte{byte(i%4 + 1)}, InputTokens: 200, CreatedAt: time.Now().Add(-time.Duration(i+1) * time.Minute)})
+		require.NoError(t, err)
+		require.True(t, ok)
+	}
+	before := read()
+	require.Len(t, before.GrantIDs, 2)
+	require.Equal(t, int64(25_000_000), before.Available)
+	d.GrantIDs = before.GrantIDs
+	d.WarningKind = "shared_source"
+	require.ErrorIs(t, f.Decide(ctx, f.id, f.actor, d), service.ErrActivityReview)
+	d.WarningKind = "many_sources"
+	require.ErrorIs(t, f.Decide(ctx, f.id, f.inviter, d), service.ErrActivityInvalid)
+	f.earn(4)
+	require.ErrorIs(t, f.Decide(ctx, f.id, f.actor, d), service.ErrActivityReview)
+	require.Empty(t, warnings(f.inviter))
+	require.Equal(t, int64(40_000_000), f.summary(f.inviter).Usable)
+	d.GrantIDs = read().GrantIDs
+	require.Len(t, d.GrantIDs, 3)
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { results <- f.Decide(ctx, f.id, f.actor, d) }()
+	}
+	err1, err2 := <-results, <-results
+	if err1 != nil {
+		err1, err2 = err2, err1
+	}
+	require.NoError(t, err1)
+	require.ErrorIs(t, err2, service.ErrActivityReview)
+	after := read()
+	require.Empty(t, after.GrantIDs)
+	require.Equal(t, int64(40_000_000), after.Frozen)
+	require.Zero(t, after.Available)
+	require.Equal(t, after.Frozen, f.summary(f.inviter).Frozen)
+	require.Equal(t, int64(10_000_000), f.summary(friend).Usable)
+	for _, key := range []*service.APIKey{k, key2} {
+		require.ErrorIs(t, f.billing.CheckBillingEligibility(ctx, key.User, key, key.Group, nil, key.Group.Platform), service.ErrActivityAllowance)
+	}
+	var audits int
+	require.NoError(t, integrationDB.QueryRow("SELECT count(*) FROM activity_reviews WHERE campaign_id=$1 AND warning_kind='many_sources' AND decision='freeze'", f.id).Scan(&audits))
+	require.Equal(t, 3, audits)
+	list := warnings(f.inviter)
+	require.Len(t, list, 1)
+	w := list[0]
+	require.Equal(t, f.id, w.CampaignID)
+	require.Equal(t, after.Frozen, w.Tokens)
+	require.Equal(t, d.WarningKind, w.Kind)
+	raw, err := json.Marshal(list)
+	require.NoError(t, err)
+	for _, hidden := range []string{"private admin note", "reviewer_id", "grant_id", "user_id", "evidence", "inviter_id"} {
+		require.NotContains(t, string(raw), hidden)
+	}
+	require.Empty(t, warnings(friend))
+	require.ErrorIs(t, f.ReadFreezeWarning(ctx, f.id, friend, w.ID), service.ErrActivityMissing)
+	require.ErrorIs(t, f.ReadFreezeWarning(ctx, f.id+1, f.inviter, w.ID), service.ErrActivityMissing)
+	require.NoError(t, f.ReadFreezeWarning(ctx, f.id, f.inviter, w.ID))
+	require.Empty(t, warnings(f.inviter))
+	require.Zero(t, f.summary(f.inviter).Usable)
+	one := service.ActivityDecision{UserID: f.inviter, GrantID: d.GrantIDs[0], Decision: "unfreeze", Reason: "checked"}
+	require.NoError(t, f.Decide(ctx, f.id, f.actor, one))
+	require.Equal(t, int64(10_000_000), f.summary(f.inviter).Usable)
+	d.GrantIDs = read().GrantIDs
+	require.NoError(t, f.Decide(ctx, f.id, f.actor, d))
+	require.NoError(t, f.ReadFreezeWarning(ctx, f.id, f.inviter, w.ID))
+	require.Len(t, warnings(f.inviter), 1)
+	require.NoError(t, f.Decide(ctx, f.id, f.actor, one))
+	require.Empty(t, warnings(f.inviter))
+	one.Decision = "freeze"
+	require.NoError(t, f.Decide(ctx, f.id, f.actor, one))
+	require.Empty(t, warnings(f.inviter))
 }

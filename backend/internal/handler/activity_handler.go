@@ -224,6 +224,36 @@ func (h *ActivityHandler) Unlock(c *gin.Context) {
 	h.progress(c, id, uid)
 }
 
+func (h *ActivityHandler) FreezeWarnings(c *gin.Context) {
+	uid, ok := h.actor(c, false)
+	if !ok {
+		return
+	}
+	warnings, err := h.activities.FreezeWarnings(c.Request.Context(), uid)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, warnings)
+	}
+}
+
+func (h *ActivityHandler) ReadFreezeWarning(c *gin.Context) {
+	uid, ok := h.actor(c, false)
+	if !ok {
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	warning, err := strconv.ParseInt(c.Param("warning"), 10, 64)
+	if err != nil || warning <= 0 {
+		response.ErrorFrom(c, service.ErrActivityInvalid)
+		return
+	}
+	if !response.ErrorFrom(c, h.activities.ReadFreezeWarning(c.Request.Context(), id, uid, warning)) {
+		response.Success(c, gin.H{"ok": true})
+	}
+}
+
 func (h *ActivityHandler) Decide(c *gin.Context) {
 	actor, ok := h.actor(c, true)
 	if !ok {
@@ -233,10 +263,14 @@ func (h *ActivityHandler) Decide(c *gin.Context) {
 	if id == 0 {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
 	var req service.ActivityDecision
 	if c.ShouldBindJSON(&req) != nil {
 		response.ErrorFrom(c, service.ErrActivityInvalid)
+		return
+	}
+	if req.Decision == "freeze_balance" && c.GetString("auth_method") != service.AuditAuthMethodJWT {
+		response.ErrorFrom(c, service.ErrActivityForbidden)
 		return
 	}
 	if !response.ErrorFrom(c, h.activities.Decide(c.Request.Context(), id, actor, req)) {

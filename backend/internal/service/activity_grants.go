@@ -145,15 +145,23 @@ func (tx *activityTx) approve(ctx context.Context, m activityMember, method stri
 }
 
 type ActivityDecision struct {
-	UserID   int64  `json:"user_id"`
-	GrantID  int64  `json:"grant_id"`
-	Decision string `json:"decision"`
-	Reason   string `json:"reason"`
+	UserID      int64   `json:"user_id"`
+	GrantID     int64   `json:"grant_id"`
+	GrantIDs    []int64 `json:"grant_ids,omitempty"`
+	WarningKind string  `json:"warning_kind,omitempty"`
+	Decision    string  `json:"decision"`
+	Reason      string  `json:"reason"`
 }
 
 func (s *ActivityService) Decide(ctx context.Context, id, actor int64, d ActivityDecision) error {
 	d.Reason = strings.TrimSpace(d.Reason)
 	if actor <= 0 || d.UserID <= 0 || actor == d.UserID || d.GrantID < 0 || d.Reason == "" || utf8.RuneCountInString(d.Reason) > 500 {
+		return ErrActivityInvalid
+	}
+	if d.Decision == "freeze_balance" {
+		return s.freezeActivityBalance(ctx, id, actor, d)
+	}
+	if len(d.GrantIDs) > 0 || d.WarningKind != "" {
 		return ErrActivityInvalid
 	}
 	return s.withCampaign(ctx, id, func(tx *activityTx) error {

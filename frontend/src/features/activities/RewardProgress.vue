@@ -7,6 +7,10 @@
       </span>
     </div>
     <InviteProgress :campaign="'rules' in item ? item : undefined" :progress="progress" />
+    <div v-if="frozen" class="rounded-xl bg-amber-50 p-4 leading-relaxed text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+      <strong>{{ t('activities.freezeNotice.summary', { n: tokens(frozen, locale) }) }}</strong>
+      <p>{{ t('activities.freezeNotice.guide') }}</p>
+    </div>
     <p v-if="!('rules' in item)" class="text-gray-500 dark:text-dark-300">{{ t('activities.closedInvitations') }}</p>
     <p v-if="progress.state === 'none'" class="rounded-xl bg-amber-50 p-4 leading-relaxed text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">{{ t('activities.noEntry') }}</p>
     <div class="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 dark:bg-dark-800 sm:grid-cols-3">
@@ -111,6 +115,8 @@ async function createKey() {
   }
 }
 const problem = ref('')
+const frozen = computed(() => props.progress.grants.reduce((sum, lot) =>
+  sum + (lot.state === 'frozen' ? lot.tokens - lot.used - lot.held : 0), 0))
 const canShare = computed(() => 'rules' in props.item && props.item.phase === 'active' && !props.item.hidden)
 const hasCaptcha = computed(() => !!(settings.value?.turnstile_enabled || settings.value?.tencent_captcha_enabled || settings.value?.aliyun_captcha_enabled))
 const totals = computed(() => props.progress.grants.reduce((result, lot) => {

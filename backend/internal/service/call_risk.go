@@ -10,6 +10,7 @@ import (
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/lib/pq"
 )
 
 type CallRiskFilter struct {
@@ -50,15 +51,24 @@ type CallRiskSignal struct {
 }
 
 type CallRiskEvidence struct {
-	UserID      int64     `json:"user_id"`
-	Source      string    `json:"source"`
-	Keys        int       `json:"keys"`
-	Requests    int64     `json:"requests"`
-	Recent      int64     `json:"recent"`
-	Tokens      int64     `json:"tokens"`
-	TotalTokens int64     `json:"total_tokens"`
-	FirstAt     time.Time `json:"first_at"`
-	LastAt      time.Time `json:"last_at"`
+	UserID      int64              `json:"user_id"`
+	Source      string             `json:"source"`
+	Keys        int                `json:"keys"`
+	Requests    int64              `json:"requests"`
+	Recent      int64              `json:"recent"`
+	Minutes     int                `json:"minutes"` // Bit 0 is the oldest of the last 30 minutes.
+	Reward      *CallRewardBalance `json:"reward,omitempty"`
+	Tokens      int64              `json:"tokens"`
+	TotalTokens int64              `json:"total_tokens"`
+	FirstAt     time.Time          `json:"first_at"`
+	LastAt      time.Time          `json:"last_at"`
+}
+
+type CallRewardBalance struct {
+	Available int64   `json:"available"`
+	Held      int64   `json:"held"`
+	Frozen    int64   `json:"frozen"`
+	GrantIDs  []int64 `json:"grant_ids"`
 }
 
 type callRiskRow struct {
@@ -74,24 +84,27 @@ WITH per_key AS (
  SELECT ul.user_id,ul.api_key_id,ul.call_source,ul.billing_type=$4 AS activity,
    count(*) AS logs, count(*) FILTER (WHERE tokens>0) AS requests,
    count(*) FILTER (WHERE tokens>0 AND ul.created_at >= $1::timestamptz-interval '30 minutes') AS recent,
+   bit_or(1 << floor(extract(epoch FROM (ul.created_at-($1::timestamptz-interval '30 minutes')))/60)::int)
+    FILTER (WHERE tokens>0 AND ul.created_at >= $1::timestamptz-interval '30 minutes') AS minutes,
    sum(tokens) AS tokens,min(ul.created_at) FILTER (WHERE tokens>0) AS first_at,
    max(ul.created_at) FILTER (WHERE tokens>0) AS last_at
  FROM usage_logs ul
  CROSS JOIN LATERAL (SELECT ul.input_tokens::bigint+ul.output_tokens+ul.cache_creation_tokens+ul.cache_read_tokens AS tokens) t
  WHERE ul.created_at >= $1::timestamptz-interval '24 hours' AND ul.created_at < $1
    AND ($2::bigint=0 OR ul.group_id=$2)
-   AND (NOT $3::boolean OR ul.billing_type=$4)
+   AND ($3::text='all' OR ($3='activity' AND ul.billing_type=$4)
+        OR ($3='daily' AND ul.billing_type IS DISTINCT FROM $4))
    AND ($5::bigint=0 OR ul.api_key_id IN (SELECT id FROM api_keys WHERE activity_campaign_id=$5))
  GROUP BY ul.user_id,ul.api_key_id,ul.call_source,ul.billing_type=$4
 )
 SELECT p.user_id,p.call_source,COALESCE(m.campaign_id,0),COALESCE(m.inviter_id,0),
  count(DISTINCT p.api_key_id) FILTER (WHERE p.requests>0),
- sum(p.logs),sum(p.requests),sum(p.recent),sum(p.tokens),
+ sum(p.logs),sum(p.requests),sum(p.recent),COALESCE(bit_or(p.minutes),0),sum(p.tokens),
  COALESCE(min(p.first_at),$1),COALESCE(max(p.last_at),$1)
 FROM per_key p
 LEFT JOIN api_keys k ON p.activity AND k.id=p.api_key_id AND k.user_id=p.user_id AND k.billing_source='activity'
 LEFT JOIN activity_members m ON m.campaign_id=k.activity_campaign_id AND m.user_id=p.user_id
-WHERE (NOT $3 OR m.campaign_id IS NOT NULL) AND ($5=0 OR m.campaign_id=$5)
+WHERE ($3<>'activity' OR m.campaign_id IS NOT NULL) AND ($5=0 OR m.campaign_id=$5)
 GROUP BY p.user_id,p.call_source,m.campaign_id,m.inviter_id
 LIMIT 100001`
 
@@ -113,7 +126,7 @@ func ReadCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskRe
 	if f.Scope == "" {
 		f.Scope = "all"
 	}
-	if f.GroupID < 0 || f.CampaignID < 0 || (f.Scope != "all" && f.Scope != "activity") || (f.CampaignID > 0 && f.Scope != "activity") {
+	if f.GroupID < 0 || f.CampaignID < 0 || (f.Scope != "all" && f.Scope != "activity" && f.Scope != "daily") || (f.CampaignID > 0 && f.Scope != "activity") {
 		return CallRiskReport{}, ErrCallRiskFilter
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
@@ -123,7 +136,7 @@ func ReadCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskRe
 	if err := db.QueryRowContext(ctx, callRiskProxyQuery, now).Scan(&proxy); err != nil && err != sql.ErrNoRows {
 		return CallRiskReport{}, err
 	}
-	rows, err := db.QueryContext(ctx, callRiskQuery, now, f.GroupID, f.Scope == "activity", BillingTypeActivity, f.CampaignID)
+	rows, err := db.QueryContext(ctx, callRiskQuery, now, f.GroupID, f.Scope, BillingTypeActivity, f.CampaignID)
 	if err != nil {
 		return CallRiskReport{}, err
 	}
@@ -135,7 +148,7 @@ func ReadCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskRe
 		}
 		var row callRiskRow
 		var source []byte
-		if err = rows.Scan(&row.UserID, &source, &row.campaign, &row.inviter, &row.Keys, &row.logs, &row.Requests, &row.Recent, &row.Tokens, &row.FirstAt, &row.LastAt); err != nil {
+		if err = rows.Scan(&row.UserID, &source, &row.campaign, &row.inviter, &row.Keys, &row.logs, &row.Requests, &row.Recent, &row.Minutes, &row.Tokens, &row.FirstAt, &row.LastAt); err != nil {
 			return CallRiskReport{}, err
 		}
 		row.Source = string(source)
@@ -148,6 +161,57 @@ func ReadCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskRe
 }
 
 type callAccount struct{ campaign, uid int64 }
+
+// Load only the displayed account/campaign pairs, in one query. Monitoring and
+// daily calls never need a grant list. The write rechecks the exact grants.
+func ReadAdminCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter) (CallRiskReport, error) {
+	report, err := ReadCallRisk(ctx, db, f)
+	if err != nil || f.Scope != "activity" || len(report.Signals) == 0 {
+		return report, err
+	}
+	var campaigns, users []int64
+	balances := make(map[callAccount]*CallRewardBalance)
+	for _, signal := range report.Signals {
+		for i := range signal.Evidence {
+			row := &signal.Evidence[i]
+			k := callAccount{signal.CampaignID, row.UserID}
+			if balances[k] == nil {
+				balances[k] = &CallRewardBalance{GrantIDs: []int64{}}
+				campaigns, users = append(campaigns, k.campaign), append(users, k.uid)
+			}
+			row.Reward = balances[k]
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	rows, err := db.QueryContext(ctx, `SELECT g.campaign_id,g.user_id,g.id,g.state,g.tokens-g.used-g.held,g.held
+ FROM unnest($1::bigint[],$2::bigint[]) AS p(campaign_id,user_id)
+ JOIN activity_grants g USING(campaign_id,user_id)
+ WHERE g.state IN ('active','frozen') AND g.expires_at>now() AND g.tokens>g.used
+ ORDER BY g.id`, pq.Array(campaigns), pq.Array(users))
+	if err != nil {
+		return CallRiskReport{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k callAccount
+		var id, remaining, held int64
+		var state string
+		if err := rows.Scan(&k.campaign, &k.uid, &id, &state, &remaining, &held); err != nil {
+			return CallRiskReport{}, err
+		}
+		b := balances[k]
+		if state == "active" {
+			b.Available += remaining
+			b.Held += held
+			b.GrantIDs = append(b.GrantIDs, id)
+		} else {
+			b.Frozen += remaining
+		}
+	}
+	return report, rows.Err()
+}
+
 type callEndpoint struct {
 	campaign int64
 	source   string
@@ -209,6 +273,7 @@ func analyzeCallRisk(now time.Time, f CallRiskFilter, rows []callRiskRow, proxy 
 		e.Keys += r.Keys
 		e.Requests += r.Requests
 		e.Recent += r.Recent
+		e.Minutes |= r.Minutes
 		e.Tokens += r.Tokens
 		if e.FirstAt.IsZero() || r.FirstAt.Before(e.FirstAt) {
 			e.FirstAt = r.FirstAt

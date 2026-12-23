@@ -52,6 +52,7 @@ interface ActivityParticipation {
 }
 export interface ActivityRewardSummary extends ActivityParticipation {
   usable: number
+  frozen?: number
   waiting: number
   used: number
   granted: number
@@ -63,6 +64,22 @@ export interface ActivityProgress extends ActivityParticipation {
   grants: ActivityLot[]
 }
 export type Decision = 'approve' | 'reject' | 'freeze' | 'unfreeze' | 'revoke'
+export type WarningKind = 'invite_cluster' | 'shared_source' | 'many_sources'
+export interface ActivityFreezeWarning {
+  id: number
+  campaign_id: number
+  title: string
+  kind: WarningKind
+  tokens: number
+  created_at: string
+}
+export interface FreezeBalance {
+  decision: 'freeze_balance'
+  user_id: number
+  grant_ids: number[]
+  warning_kind: WarningKind
+  reason: string
+}
 export interface Review {
   user_id: number
   decision: Decision
@@ -86,10 +103,12 @@ export interface ActivityReport {
     joined_at: string; applied_at: string | null; verified_at: string | null; ordinal: number | null
     same_network: number; same_device: number; grants: ActivityLot[]
   }[]
-  reviews: (Review & { id: number; reviewer_id: number; created_at: string })[]
+  reviews: (Review & { id: number; reviewer_id: number; created_at: string; warning_kind?: WarningKind })[]
 }
 
 export const activityAPI = {
+  freezeWarnings: async () => (await apiClient.get<ActivityFreezeWarning[]>('/activities/freeze-warnings')).data,
+  readFreezeWarning: (id: number, warning: number) => apiClient.post(`/activities/${id}/freeze-warnings/${warning}/read`),
   createKey: async (id: number, operation: string) =>
     (await apiClient.post<{ id: number }>(`/activities/${id}/keys`, {}, { headers: { 'Idempotency-Key': operation } })).data,
   landing: async (id: number, code: string) => (await apiClient.get<{ item: Activity; valid: boolean }>('/auth/activities/' + id, { params: { code } })).data,
@@ -98,7 +117,7 @@ export const activityAPI = {
   unlock: async (id: number, proof: ActionCaptchaRequestProof) => (await apiClient.post<ActivityProgress>(`/activities/${id}/unlock`, proof)).data,
   report: async (id: number, page: number, state: string, user_id?: number) =>
     (await apiClient.get<ActivityReport>(`/admin/activities/${id}/report`, { params: { page, state, user_id } })).data,
-  decide: async (id: number, review: Review) => apiClient.post(`/admin/activities/${id}/reviews`, review),
+  decide: async (id: number, review: Review | FreezeBalance) => apiClient.post(`/admin/activities/${id}/reviews`, review),
   list: async () => (await apiClient.get<ActivityList>('/activities')).data,
   admin: async () => (await apiClient.get<ActivityList>('/admin/activities')).data,
   change: async (id: number, revision: number, action: Action, config?: ActivityConfig) => {

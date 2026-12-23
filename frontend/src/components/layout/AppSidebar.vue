@@ -734,7 +734,8 @@ const adminNavItems = computed((): NavItem[] => {
       icon: ShieldIcon,
       expandOnly: true,
       children: [
-        { path: '/admin/risk-control/calls', label: t('callRisk.title'), icon: SignalIcon },
+        { path: '/admin/risk-control/calls', label: t('callRisk.activity'), icon: GiftIcon, featureFlag: () => !authStore.isSimpleMode },
+        { path: '/admin/risk-control/daily', label: t('callRisk.daily'), icon: SignalIcon },
         { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon, featureFlag: flagRiskControl },
         { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: ShieldIcon, featureFlag: flagRiskControl },
       ],

@@ -38,6 +38,11 @@ func TestActivityAuthAndStepUp(t *testing.T) {
 		want                               int
 	}{
 		{"GET", "/activities", "", "", "", 403},
+		{"GET", "/activities/freeze-warnings", "", "", "", 403},
+		{"GET", "/activities/freeze-warnings", "user", service.AuditAuthMethodMCPOAuth, "", 403},
+		{"POST", "/activities/1/freeze-warnings/8/read", "", "", "", 403},
+		{"POST", "/activities/1/freeze-warnings/0/read", "user", "jwt", "", 400},
+		{"POST", "/activities/1/freeze-warnings/8/read", "admin", service.AuditAuthMethodAdminAPIKey, "", 403},
 		{"GET", "/admin/activities", "user", "jwt", "", 403},
 		{"GET", "/admin/activities", "admin", service.AuditAuthMethodAdminAPIKey, "", 403},
 		{"GET", "/admin/activities/1/report", "admin", service.AuditAuthMethodAdminAPIKey, "", 403},

@@ -38,7 +38,7 @@ func (h *CallRiskHandler) List(c *gin.Context) {
 			return
 		}
 	}
-	result, err := service.ReadCallRisk(c.Request.Context(), h.db, f)
+	result, err := service.ReadAdminCallRisk(c.Request.Context(), h.db, f)
 	if !response.ErrorFrom(c, err) {
 		response.Success(c, result)
 	}

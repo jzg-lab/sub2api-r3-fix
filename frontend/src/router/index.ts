@@ -714,9 +714,21 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: 'Call alerts',
-      titleKey: 'callRisk.title',
-      descriptionKey: 'callRisk.description'
+      title: 'Campaign risk',
+      titleKey: 'callRisk.activity',
+      descriptionKey: 'callRisk.activityDescription'
+    }
+  },
+  {
+    path: '/admin/risk-control/daily',
+    name: 'AdminDailyCallRisk',
+    component: () => import('@/views/admin/CallRiskView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Daily risk',
+      titleKey: 'callRisk.daily',
+      descriptionKey: 'callRisk.dailyDescription'
     }
   },
   {

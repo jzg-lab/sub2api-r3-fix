@@ -1,4 +1,13 @@
 export default {
+  freezeNotice: {
+    title: 'Campaign reward notice', amount: '{n} tokens frozen', acknowledge: 'Got it', details: 'View my rewards',
+    intro: 'An administrator has temporarily frozen these rewards for review. Your wallet, subscriptions and other campaigns are unaffected.',
+    guide: 'Rewards keep their original expiry dates. To request a review, contact support with the campaign name and the time of this notice.',
+    summary: '{n} tokens in this campaign are currently frozen.',
+    invite_cluster: 'Several related accounts used this campaign from the same network.',
+    shared_source: 'Your rewards and several other accounts were used from the same network within a short period.',
+    many_sources: 'Your rewards were used frequently from several networks within a short period.'
+  },
   dailyBudget: 'Limit daily reward commitments (optional)', dailyAmount: 'Daily cap (tokens)',
   dailyHint: 'Resets at midnight UTC+8. Allow at least {n} tokens for the largest pair. Reservations count once. Rejection or revocation does not refill the daily cap. Locked after publication.',
   dailyRule: 'Up to {n} tokens in new reward commitments per day, counted when first reserved. Resets at midnight UTC+8. Existing reservations and grants are unaffected.',

@@ -1,7 +1,7 @@
 import { apiClient } from '../client'
 
 export interface CallRiskFilter {
-  scope: 'all' | 'activity'
+  scope: 'daily' | 'activity'
   group_id?: number
   campaign_id?: number
 }
@@ -12,6 +12,8 @@ export interface CallEvidence {
   keys: number
   requests: number
   recent: number
+  minutes: number
+  reward?: { available: number; held: number; frozen: number; grant_ids: number[] }
   tokens: number
   total_tokens: number
   first_at: string

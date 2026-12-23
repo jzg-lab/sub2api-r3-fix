@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
+import { reactive } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Activity, ActivityConfig, ActivityList, ActivityProgress, ActivityReport, ActivityRewardSummary } from '@/api/activities'
 import RewardProgress from '../RewardProgress.vue'
@@ -21,7 +22,7 @@ vi.mock('@/stores', () => ({
   useAppStore: () => ({ fetchPublicSettings: async () => ({ registration_enabled: true, email_verify_enabled: true }) }),
   useAuthStore: () => ({ isAuthenticated: false })
 }))
-const route = vi.hoisted(() => ({ query: {} as Record<string, string>, params: { id: '11', code: '123456ABCDEF' } }))
+const route = reactive({ query: {} as Record<string, string>, params: { id: '11', code: '123456ABCDEF' } })
 vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn() }))
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
@@ -78,6 +79,28 @@ it('keeps Beijing times and exact counts across locales and state boundaries', (
   expect(currentPhase({ ...item, issued: item.budget }, Date.parse(now))).toBe('exhausted')
   expect(currentPhase({ ...item, reserved: item.budget }, Date.parse(now))).toBe('exhausted')
   expect(available({ ...item, reserved: 100, issued: 40 })).toBe(item.budget - 140)
+})
+
+it('opens the warned grant even when already viewing My Rewards and the campaign is hidden', async () => {
+  route.query = { tab: 'rewards' }
+  const frozen = { ...credited, frozen: 8_000_000, used: 2_000_000, usable: 0, next_expiry: null }
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({ now, items: [], rewards: [reward(item, frozen)] })
+  const get = vi.spyOn(activityAPI, 'progress').mockResolvedValue({
+    ...frozen, key_count: 0, grants: [{
+      id: 1, kind: 'newcomer', tokens: 10_000_000, used: 2_000_000, held: 0,
+      hours: 24, state: 'frozen', granted_at: now, expires_at: '2027-01-04T00:00:00Z'
+    }]
+  })
+  const wrapper = mount(Activities, { global })
+  await flushPromises()
+  expect(wrapper.text()).toContain('已冻结 800 万 Token')
+  expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  route.query = { tab: 'rewards', campaign: '11', notice: '37' }
+  await flushPromises()
+  expect(get).toHaveBeenCalledWith(11)
+  expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+  expect(wrapper.find('.invite-link').exists()).toBe(false)
+  wrapper.unmount()
 })
 
 it('filters, shows the real reward table and keeps both daily shortcuts', async () => {

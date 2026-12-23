@@ -106,7 +106,9 @@
             {{ displayTime(r.created_at) }} · {{ t('activities.reviewer', { id: r.reviewer_id }) }} · {{ t('activities.record', { id: r.id }) }}
           </div>
           <p class="break-words">{{ t('activities.user', { id: r.user_id }) }} <span v-if="r.grant_id">{{ t('activities.lot', { id: r.grant_id }) }}</span>
-            · <strong>{{ t('activities.operation.' + r.decision) }}</strong> · {{ r.reason }}</p>
+            · <strong>{{ t('activities.operation.' + r.decision) }}</strong>
+            <span v-if="r.warning_kind"> · {{ t('callRisk.warned') }} · {{ t('callRisk.' + r.warning_kind) }}</span>
+            · {{ r.reason }}</p>
         </div>
       </section>
     </template>

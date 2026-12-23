@@ -24,6 +24,7 @@ func TestCallRiskRequiresInteractiveAdmin(t *testing.T) {
 		{"admin", service.AuditAuthMethodMCPOAuth, "", 403},
 		{"admin", "jwt", "scope=other", 400},
 		{"admin", "jwt", "campaign_id=1", 400},
+		{"admin", "jwt", "scope=daily&campaign_id=1", 400},
 		{"admin", "jwt", "scope=activity&campaign_id=0", 400},
 		{"admin", "jwt", "group_id=-1", 400},
 		{"admin", "jwt", "scope=all&scope=activity", 400},

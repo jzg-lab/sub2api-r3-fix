@@ -1150,11 +1150,14 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 
 新建元旦草稿采用 48 档模板，第 8 人累计 1 亿，第 48 人累计 5 亿 Token。第 49 人起仍发合格新人的 1000 万。后台可逐档或批量改区间。用户规则表把连续相同的长区间合并展示，进度里程碑和邀请上限从实际档位计算。已发布样例和复制来源都保留原规则。
 
-- 管理员独立页面 `/admin/risk-control/calls` 与同路径的 `GET /api/v1/admin/risk-control/calls` 只读分析全站。可选 `group_id` 与 `scope=activity`，仅活动范围接受 `campaign_id`。不依赖内容审核开关。入口读取记入管理审计，要求管理员交互会话，拒绝管理密钥及 MCP 身份。活动管理可跳至本期预警，预警可跳至本期指定参与者、邀请人或按账号、分组、计费类型筛选的使用记录。使用记录仍按原日期筛选，复用同组的其他期次可能同时出现，逐笔处置须在对应活动内核对。
+- 「风控中心」下的活动风控 `/admin/risk-control/calls` 和日常风控 `/admin/risk-control/daily` 共用 `CallRiskView.vue`。`GET /api/v1/admin/risk-control/calls` 按 `scope=activity`、`scope=daily` 分别查询活动与非活动计费，保留旧 `scope=all` 和缺省值的全站只读查询。支持 `group_id`，仅活动范围接受 `campaign_id`，仅活动页批量加载预警账号本期赠额。查询记入管理审计，要求管理员交互会话，拒绝管理密钥及 MCP 身份，不依赖内容审核开关。
+- 两页均可点关系图定位账号或出口，按用量占比和近 30 分钟的实际调用逐分钟核查。日常仅可查看使用记录。活动可跳转本期参与者、邀请人或按活动计费筛选的使用记录。原使用记录按账号、分组及原日期范围筛选，日常链接可能包含活动消费，活动链接也可能包含同组的其他期次。
 - 迁移 `307_usage_call_source.sql` 为 `usage_logs` 增加可空二进制来源标签。两条 Key 鉴权中间件从受信代理链取公网 IP，按站点密钥做 HMAC，常规网关与 OpenAI 用量写入时随日志保存。原日志 IP 兼容逻辑、计量与扣费保持原样。原始标签不返回、随日志清理，历史日志不回填。详情显示按查询范围、活动与日期区分的短标签。入口配置不当、缺失、内网、本机或不经过上述写入流程的调用会影响覆盖率。
-- `service/call_risk.go` 使用留存的 24 小时日志按用户、来源聚合。跨账号与多出口观察看近 30 分钟。全站观察可合并不同资金来源，活动福利即使选择全部期次也逐期计算。活动集中预警看 24 小时且按实际资金来源、期次与邀请人隔离。相同账号集合的短时共用出口提示并入对应优先预警。缺少来源的用量仍计入占比分母。近 2000 次调用内若一个出口覆盖至少 20 个账号且占已识别来源的 90% 以上，提示检查代理并从关联判断中排除。保护性查询限时 12 秒，超过 10 万组聚合提示缩小范围，最多展示 100 条预警、每条最近 50 行依据。
+- `service/call_risk.go` 使用留存的 24 小时日志按用户、来源聚合。跨账号与多出口观察看近 30 分钟。日常排除活动福利，活动即使选择全部期次也逐期计算。活动集中预警看 24 小时且按实际资金来源、期次与邀请人隔离。相同账号集合的短时共用出口提示并入对应优先预警。缺少来源的用量仍计入占比分母。近 2000 次调用内若一个出口覆盖至少 20 个账号且占已识别来源的 90% 以上，提示检查代理并从关联判断中排除。保护性查询限时 12 秒，超过 10 万组聚合提示缩小范围，最多展示 100 条预警、每条最近 50 行依据，关系图显示前 6 个节点。
 - `activities.monitor.read` 只能获取本期 `call_risk` 汇总，不返回网络标签或账号列表。若只有调用分析失败，监控接口仍返回原有奖励指标，标记 `call_risk_unavailable=true` 并省略 `call_risk`。此时不能按零预警处理。
 - 迁移 `308_activity_daily_budget.sql` 新增按活动、北京时间自然日唯一的新增承诺计数。`daily_budget` 为零或缺省时关闭。启用后至少覆盖最大一档双方合计，不高于总预算，发布后锁定。首次预留与总奖池同事务计入，超限返回 `ACTIVITY_DAILY_LIMIT`，用户可在活动截止前次日重试。审核、重试、解锁不重复计数。拒绝、撤销和超时不补回当日额度，原总池释放逻辑保留。`daily_committed` 与实际到账、消费分列。
+- 迁移 `309_activity_freeze_warnings.sql` 记录预设警告类型和每期每人的已读位置。「冻结赠额」沿用 `POST /api/v1/admin/activities/:id/reviews` 与后台二次验证。`activity_freeze.go` 对 `freeze_balance` 复查本期本人仍命中同类预警，校验管理员身份、审核理由和奖励批次。一次事务冻结该账号本期当前有效、尚有余额的所有已到账批次，逐笔留痕。批次变化时整笔回滚。普通余额、订阅、其他期次、新到账奖励和原有效期不变。解冻沿用「查看奖励」逐笔处理。
+- `GET /api/v1/activities/freeze-warnings` 按期返回登录者本人仍有效、未读的风控冻结提醒。`POST /api/v1/activities/:id/freeze-warnings/:warning/read` 仅确认自己的提醒。`ActivityFreezePopup.vue` 在登录后的会员页、切回可见页、资料同步或奖励冻结状态更新时检查，避让既有公告。警告展示原因类别、金额和复核指引，不含后台备注、其他账号、出口或阈值。本人可直达「我的奖励」查看 `summary.frozen` 和逐笔状态，隐藏期仍可查。解冻或过期后不再提醒。原逐笔手动冻结不触发调用预警弹窗。
 
 - 迁移 `303_activity_campaigns.sql` 增加活动与版本快照。管理端 `/admin/activities` 配置已有分组、时间、预算、奖励、时长和三种邀请函主题。草稿可不选分组，发布须选择启用的标准分组。写操作复用后台权限和二次验证，按活动行锁与版本号拒绝过期编辑。发布后同一版核心规则锁定，暂停不停止结束时间的计算。
 - 迁移 `306_activity_visibility.sql` 新增 `hidden`，保留原已发布活动的展示状态，草稿始终私有。管理页可预览用户卡片和规则，发布确认框可选「暂时隐藏」。`hide`、`show` 独立控制展示，`shorten` 单独调早截止时间，`end_now` 按服务端时间立即结束，操作均进入版本快照。结束后只允许调整展示。提前结束不回收已发额度，已提交审核继续，邀请人解锁期限随新截止时间调整。
@@ -1175,4 +1178,4 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 - 「我的奖励」弹窗打开时，切回标签页会同步审核结果、活动 Key 数量和福利包余量。进行中的验证会保留，提交成功后的状态不被更早发起的进度查询覆盖。
 - 个人和管理端的使用记录均可按「活动福利」筛选。独立的 `/key-usage` 查询页将本期共享余量显示为 Token，额度为零时显示暂无可用奖励。
 
-回归入口为 `TestActivity*`、`TestCallRisk*`、`TestCallSource*`、`TestPrepareUsageLog*`（service、handler、server/middleware、server/routes 单测及 repository 隔离数据库集成）、`views/admin/__tests__/CallRiskView.spec.ts`、`features/activities/__tests__/Activities.spec.ts`、`KeysView.spec.ts`、`KeyUsageView.spec.ts`、`views/user/__tests__/UsageView.spec.ts`、`AdminAccessKeysSettings.i18n.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。
+回归入口为 `TestActivity*`、`TestCallRisk*`、`TestCallSource*`、`TestPrepareUsageLog*`（service、handler、server/middleware、server/routes 单测及 repository 隔离数据库集成）、`views/admin/__tests__/CallRiskView.spec.ts`、`features/activities/__tests__/{Activities,ActivityFreezePopup}.spec.ts`、`KeysView.spec.ts`、`KeyUsageView.spec.ts`、`views/user/__tests__/UsageView.spec.ts`、`AdminAccessKeysSettings.i18n.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。

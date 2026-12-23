@@ -244,7 +244,7 @@ func (s *ActivityService) Report(ctx context.Context, id int64, page int, state 
 		return out, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(json_agg(r),'[]') FROM (
- SELECT id,user_id,grant_id,reviewer_id,decision,reason,created_at FROM activity_reviews
+ SELECT id,user_id,grant_id,reviewer_id,decision,reason,created_at,warning_kind FROM activity_reviews
  WHERE campaign_id=$1 AND ($2::bigint=0 OR user_id=$2) ORDER BY id DESC LIMIT 50) r`, id, uid).Scan(&reviews)
 	if err != nil {
 		return out, err

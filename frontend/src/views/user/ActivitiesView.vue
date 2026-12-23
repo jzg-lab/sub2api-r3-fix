@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { activityAPI, type Activity, type ActivityProgress, type ActivityRewardEntry, type ActivityRewardSummary } from '@/api/activities'
@@ -119,7 +119,7 @@ const panels = computed<Panel[]>(() => detail.value?.phase === 'active'
 const order = ['active', 'upcoming', 'paused', 'exhausted', 'ended']
 function priority(s?: ActivityRewardSummary) {
   if (!s) return 2
-  if (s.usable || s.waiting || s.can_unlock || s.state === 'review' || s.pending) return 0
+  if (s.usable || s.frozen || s.waiting || s.can_unlock || s.state === 'review' || s.pending) return 0
   return 1
 }
 const history = computed(() => [...rewards.value].sort((a, b) => priority(a.summary) - priority(b.summary)))
@@ -137,6 +137,7 @@ const visible = computed(() => [...campaigns.value.values()]
 let timer: ReturnType<typeof setTimeout>
 let mounted = false
 let reloadPending = false
+let requestedCampaign = Number(route.query.campaign)
 
 function close() {
   request++
@@ -185,10 +186,14 @@ async function load() {
     const data = await activityAPI.list()
     if (!mounted || reloadPending) return
     items.value = data.items.filter(item => item.state !== 'draft' && !item.hidden)
+    if (loaded.value && data.rewards?.some(entry => entry.summary?.frozen !== summaries.value.get(entry.id)?.frozen)) {
+      window.dispatchEvent(new Event('activity-freeze-changed'))
+    }
     rewards.value = data.rewards ?? []
     now.value = Date.parse(data.now)
-    if (!loaded.value && route?.query.campaign) {
-      const id = Number(route.query.campaign)
+    if (requestedCampaign) {
+      const id = requestedCampaign
+      requestedCampaign = 0
       const entry = items.value.find(item => item.id === id) ?? rewards.value.find(item => item.id === id)
       if (entry) {
         if (!('rules' in entry)) filter.value = 'rewards'
@@ -225,6 +230,14 @@ function onVisible() {
     void open(detail.value, 'progress', true)
   }
 }
+watch(() => route.query, query => {
+  if (query.tab === 'rewards') {
+    close()
+    requestedCampaign = Number(query.campaign)
+    filter.value = 'rewards'
+    void load()
+  }
+})
 onMounted(() => {
   mounted = true
   void load()

@@ -10,6 +10,9 @@
       </button>
     </header>
     <p v-if="history" class="group-name muted">{{ entry.group_name }}</p>
+    <p v-if="summary.frozen" class="mt-3 flex items-center gap-2 text-sm text-amber-800 dark:text-amber-300">
+      <Icon name="lock" size="sm" />{{ t('activities.freezeNotice.summary', { n: tokens(summary.frozen, locale) }) }}
+    </p>
     <div class="balance">
       <div>
         <p class="muted">{{ t('activities.availableNow') }}</p>
@@ -71,6 +74,7 @@ const note = computed(() => {
     return t('activities.pendingUnlock')
   }
   if (s.next_expiry) return t('activities.nearestExpiry', { time: displayTime(s.next_expiry) })
+  if (s.frozen) return ''
   return t(s.granted ? 'activities.noTokens' : 'activities.noPayout')
 })
 </script>

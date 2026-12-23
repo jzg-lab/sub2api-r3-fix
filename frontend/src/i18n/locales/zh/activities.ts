@@ -1,4 +1,13 @@
 export default {
+  freezeNotice: {
+    title: '活动奖励使用提醒', amount: '已冻结 {n} Token', acknowledge: '我知道了', details: '查看我的奖励',
+    intro: '为保护活动权益，管理员已暂时冻结这笔赠送额度。普通余额、订阅和其他活动不受影响。',
+    guide: '冻结期间有效期照常计算。如有疑问，请联系站点客服并提供活动名称和提醒时间，申请复核。',
+    summary: '本期已冻结 {n} Token，暂不可用。',
+    invite_cluster: '检测到本期活动中，多个关联账号的调用集中在同一网络。',
+    shared_source: '检测到你的活动额度与多个账号在短时间内从同一网络调用。',
+    many_sources: '检测到你的活动额度在短时间内从多个网络频繁调用。'
+  },
   dailyBudget: '限制每日新增奖励（可选）', dailyAmount: '每日上限（Token）',
   dailyHint: '按北京时间零点重置，上限至少覆盖最大一档双方合计 {n} Token。首次预留时计入，审核通过不重复计入，拒绝或撤销不补回当天额度。发布后锁定。',
   dailyRule: '每天最多新增 {n} Token 的奖励名额，按首次预留计算。北京时间零点重置，已预留和已到账的奖励不受影响。',
