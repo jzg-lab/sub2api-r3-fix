@@ -20,6 +20,7 @@ export const usePersonalWalletStore = defineStore('personalWallet', () => {
   const userId = computed(() => enabled.value ? auth.user?.id : undefined)
   const today = ref<number>()
   const balanceFlash = ref(0)
+  const spending = ref(false)
   const visible = ref(!document.hidden)
   let loading = false
   let generation = 0
@@ -86,13 +87,21 @@ export const usePersonalWalletStore = defineStore('personalWallet', () => {
       flash = setTimeout(stopFlash, FLASH_MS)
     }, { immediate: true })
 
-  // A live debit schedules a refresh only. Both wallet surfaces share it.
+  // Live updates never trigger a new query per debit. Reconcile totals on the existing schedule.
   watch([userId, () => auth.token, visible], ([id, token, foreground], _, onCleanup) => {
     if (!id || !token || !foreground) return
     let active = true
     let refresh: ReturnType<typeof setTimeout> | undefined
-    const stop = listenForWalletSpend(token, () => {
-      if (!active || document.hidden) return
+    let idle: ReturnType<typeof setTimeout> | undefined
+    const stop = listenForWalletSpend(token, snapshot => {
+      if (!active || document.hidden || auth.user?.id !== id) return
+      if (snapshot) {
+        if (snapshot.wallet_updated_us <= (auth.user.wallet_updated_us ?? 0)) return
+        Object.assign(auth.user, snapshot)
+      }
+      spending.value = true
+      clearTimeout(idle)
+      idle = setTimeout(() => { spending.value = false }, 10_000)
       // Allow usage records to land. Coalesce a burst into at most one
       // additional profile refresh per minute, including a trailing update.
       if (refresh) return
@@ -107,8 +116,10 @@ export const usePersonalWalletStore = defineStore('personalWallet', () => {
       active = false
       stop()
       clearTimeout(refresh)
+      clearTimeout(idle)
+      spending.value = false
     })
   }, { immediate: true, flush: 'sync' })
 
-  return { enabled, today, balanceFlash }
+  return { enabled, today, balanceFlash, spending }
 })

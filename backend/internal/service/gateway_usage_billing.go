@@ -167,7 +167,7 @@ func postUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *bill
 			if err := deps.userRepo.DeductBalance(billingCtx, p.User.ID, cost.ActualCost); err != nil {
 				slog.Error("deduct balance failed", "user_id", p.User.ID, "error", err)
 			} else {
-				notifyWalletSpend(p.User.ID)
+				notifyWalletSpend(p.User.ID, nil)
 				if deps.billingCacheService != nil {
 					if err := deps.billingCacheService.InvalidateUserBalance(billingCtx, p.User.ID); err != nil {
 						slog.Warn("invalidate balance cache after legacy deduction failed", "user_id", p.User.ID, "error", err)
@@ -408,8 +408,8 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	// Only a committed, non-duplicate personal debit produces a live hint.
-	if cmd.BalanceCost > 0 && result.NewBalance != nil {
-		notifyWalletSpend(cmd.UserID)
+	if cmd.BalanceCost > 0 && result.NewBalance != nil && result.Wallet != nil {
+		notifyWalletSpend(cmd.UserID, result.Wallet)
 	}
 
 	// Apply 可能在按用户合并的结算通道中排队，结算后的缓存同步使用独立的超时。

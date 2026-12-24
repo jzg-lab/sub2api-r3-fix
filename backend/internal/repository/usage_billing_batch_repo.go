@@ -352,13 +352,14 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 	}
 
 	var newBalance decimal.Decimal
+	var wallet service.WalletSnapshot
 	err := tx.QueryRowContext(ctx, `
 		UPDATE users
 		SET balance = balance - $1,
-			updated_at = NOW()
+			updated_at = clock_timestamp()
 		WHERE id = $2 AND deleted_at IS NULL
-		RETURNING balance
-	`, group.sum, userID).Scan(&newBalance)
+		RETURNING balance, COALESCE(frozen_balance, 0), (EXTRACT(EPOCH FROM updated_at) * 1000000)::bigint
+	`, group.sum, userID).Scan(&newBalance, &wallet.FrozenBalance, &wallet.UpdatedUS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrUserNotFound
 	}
@@ -366,6 +367,8 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 		return err
 	}
 
+	wallet.Balance = newBalance.InexactFloat64()
+	outcomes[group.indexes[len(group.indexes)-1]].Result.Wallet = &wallet
 	running := newBalance.Add(group.sum)
 	for _, i := range group.indexes {
 		cost := usageBillingAmount(cmds[i].BalanceCost)

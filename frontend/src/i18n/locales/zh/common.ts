@@ -63,6 +63,7 @@ export default {
 	    totalBalance: '总余额',
 	    available: '可用',
     spentToday: '今日已用',
+    recentWalletSpend: '最近 10 秒内有个人余额扣费',
     personalSpendHint: '个人密钥的今日实际费用，含个人订阅，不含团队密钥',
     walletUsage: '用量',
     copiedToClipboard: '已复制到剪贴板',

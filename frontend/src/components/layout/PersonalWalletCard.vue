@@ -1,10 +1,13 @@
 <template>
   <div class="wallet-card">
     <dl class="wallet-ring"
+      :class="{ 'wallet-spending': wallet.spending }"
+      :title="wallet.spending ? t('common.recentWalletSpend') : undefined"
       :style="{ '--wallet-flash': FLASH_MS + 'ms' }">
       <div>
         <dt>{{ t(frozen ? 'common.availableBalance' : 'common.balance') }}</dt>
-        <dd>
+        <dd class="wallet-amount">
+          <span v-if="wallet.spending" class="sr-only">{{ t('common.recentWalletSpend') }}</span>
           {{ walletMoney(balance) }}
           <span v-if="wallet.balanceFlash" :key="wallet.balanceFlash" class="wallet-glow" aria-hidden="true" />
         </dd>

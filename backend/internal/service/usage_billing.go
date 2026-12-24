@@ -179,6 +179,7 @@ type AccountQuotaState struct {
 }
 
 type UsageBillingApplyResult struct {
+	Wallet                *WalletSnapshot
 	Applied               bool
 	ActivityTokensDebited int64
 	APIKeyQuotaExhausted  bool
@@ -243,6 +244,7 @@ func buildBatchImageBalanceHoldFingerprint(c *BatchImageBalanceHoldCommand) stri
 }
 
 type BatchImageBalanceHoldResult struct {
+	Wallet        *WalletSnapshot
 	Applied       bool
 	NewBalance    *float64
 	FrozenBalance *float64

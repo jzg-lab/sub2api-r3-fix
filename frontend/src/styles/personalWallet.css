@@ -1,22 +1,46 @@
 .wallet-ring {
   position: relative;
-  --wallet-glow: #29ac70;
+  --wallet-glow: #16a568;
 }
-.dark .wallet-ring, .vip-top .sidebar .wallet-ring { --wallet-glow: #9bd4b3; }
-.wallet-glow {
+.dark .wallet-ring, .vip-top .sidebar .wallet-ring { --wallet-glow: #70e8ab; }
+.wallet-glow, .wallet-ring::before {
   position: absolute;
   inset: -1px;
   border-radius: var(--wallet-radius, 0.5rem);
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px var(--wallet-glow), 0 0 10px color-mix(in srgb, var(--wallet-glow) 45%, transparent);
-  animation: wallet-glow var(--wallet-flash) ease-in-out;
+  box-shadow: inset 0 0 0 1.5px var(--wallet-glow), 0 0 12px color-mix(in srgb, var(--wallet-glow) 50%, transparent);
 }
-@keyframes wallet-glow {
+.wallet-ring::before {
+  content: '';
+  opacity: 0;
+}
+.wallet-spending::before { opacity: 1; }
+.wallet-glow { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .wallet-ring::before { transition: opacity .55s ease-out; }
+  .wallet-spending:not(:has(.wallet-glow))::before { animation: wallet-breathe 3s ease-in-out infinite; }
+  .wallet-ring:has(.wallet-glow)::before { opacity: 0; transition: none; }
+  .wallet-ring:has(.wallet-glow) .wallet-amount { animation: wallet-number var(--wallet-flash) ease-out; }
+  .wallet-glow {
+    display: block;
+    animation: wallet-flash calc(var(--wallet-flash) / 2) ease-in-out 2;
+  }
+}
+:is([data-effects="static"], [data-effects="off"]) .wallet-glow { display: none; }
+:is([data-effects="static"], [data-effects="off"]) .wallet-ring::before,
+:is([data-effects="static"], [data-effects="off"]) .wallet-ring .wallet-amount {
+  animation: none;
+  transition: none;
+}
+:is([data-effects="static"], [data-effects="off"]) .wallet-ring.wallet-spending::before { opacity: 1; }
+@keyframes wallet-flash {
   0%, 100% { opacity: 0; }
   40% { opacity: 1; }
 }
-[data-effects="static"] .wallet-glow,
-[data-effects="off"] .wallet-glow { display: none; }
-@media (prefers-reduced-motion: reduce) {
-  .wallet-glow { display: none; }
+@keyframes wallet-breathe {
+  0%, 100% { opacity: .28; }
+  50% { opacity: .95; }
+}
+@keyframes wallet-number {
+  25% { color: color-mix(in srgb, var(--wallet-glow) 72%, currentColor); }
 }

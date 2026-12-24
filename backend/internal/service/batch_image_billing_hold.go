@@ -90,7 +90,7 @@ func captureBatchImageBalanceHold(ctx context.Context, repo UsageBillingReposito
 		return ErrBatchImageSettlementBillingFailed.WithCause(err)
 	}
 	if cmd.BillingSnapshot == nil && cmd.ActualAmount > 0 && result != nil && result.Applied && result.NewBalance != nil {
-		notifyWalletSpend(cmd.UserID)
+		notifyWalletSpend(cmd.UserID, result.Wallet)
 	}
 	invalidateBatchSubscriptionQuota(job, subscriptions)
 	return nil

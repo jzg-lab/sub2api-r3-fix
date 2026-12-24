@@ -693,7 +693,9 @@ const userSections = computed(() => {
   if (isAdmin.value) return groupMenu(userItems.value.filter(item => item.path !== '/dashboard'))
   return groupMenu(userItems.value, membership.summary?.config.menu)
 })
-watch([() => authStore.user?.id, () => authStore.user?.balance], () => {
+// Live debits update the current object in place. Only a full profile can signal a membership change.
+watch(() => authStore.user, (user, previous) => {
+  if (previous && previous.id === user?.id && previous.balance === user.balance) return
   if (route.path !== '/vip' && !appStore.backendModeEnabled) void membership.refresh()
 }, { immediate: true })
 

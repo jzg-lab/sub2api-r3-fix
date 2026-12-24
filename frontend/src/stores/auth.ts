@@ -450,6 +450,7 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error('Not authenticated')
     }
 
+    const initialWalletVersion = user.value?.wallet_updated_us
     const sequence = ++refreshSequence
     profileSync.value = 'loading'
     try {
@@ -462,6 +463,15 @@ export const useAuthStore = defineStore('auth', () => {
         runMode.value = response.data.run_mode
       }
       const { run_mode: _run_mode, ...userData } = response.data
+      // A debit can arrive while /auth/me is reading the rest of the profile.
+      const current = user.value
+      if (current?.id === userData.id && current.wallet_updated_us !== initialWalletVersion &&
+          current.wallet_updated_us && userData.wallet_updated_us &&
+          current.wallet_updated_us > userData.wallet_updated_us) {
+        userData.balance = current.balance
+        userData.frozen_balance = current.frozen_balance
+        userData.wallet_updated_us = current.wallet_updated_us
+      }
       user.value = userData
 
       // Update localStorage

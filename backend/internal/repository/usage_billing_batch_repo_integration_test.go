@@ -182,6 +182,18 @@ func TestUsageBillingRepositoryApplyBatch_MatchesSequentialApply(t *testing.T) {
 
 	for i := range steps {
 		require.NoError(t, outcomes[i].Err, "step %d", i)
+		if steps[i].balance > 0 {
+			require.Equal(t, *seqResults[i].NewBalance, seqResults[i].Wallet.Balance)
+			require.Positive(t, seqResults[i].Wallet.UpdatedUS)
+		}
+		if i == len(steps)-1 {
+			require.Equal(t, *seqResults[i].NewBalance, outcomes[i].Result.Wallet.Balance)
+			require.Positive(t, outcomes[i].Result.Wallet.UpdatedUS)
+		} else {
+			require.Nil(t, outcomes[i].Result.Wallet)
+		}
+		// The transaction snapshot differs, per-request accounting must still match.
+		seqResults[i].Wallet, outcomes[i].Result.Wallet = nil, nil
 		require.Equal(t, seqResults[i], outcomes[i].Result, "step %d", i)
 	}
 

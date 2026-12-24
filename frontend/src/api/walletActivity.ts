@@ -1,8 +1,13 @@
 import { buildApiUrl } from './url'
 
-// fetch keeps the bearer credential out of the URL. This stream carries only
-// live spend signals. Reconnecting must never replay old activity.
-export function listenForWalletSpend(token: string, onSpend: () => void) {
+interface WalletSnapshot {
+  balance: number
+  frozen_balance: number
+  wallet_updated_us: number
+}
+
+// Reconnect without replay. Old servers may send just the spend marker.
+export function listenForWalletSpend(token: string, onSpend: (snapshot?: WalletSnapshot) => void) {
   const controller = new AbortController()
   const { signal } = controller
   let retry: ReturnType<typeof setTimeout> | undefined
@@ -11,7 +16,7 @@ export function listenForWalletSpend(token: string, onSpend: () => void) {
   async function connect() {
     const started = Date.now()
     try {
-      const response = await fetch(buildApiUrl('/user/wallet-activity'), {
+      const response = await fetch(buildApiUrl('/user/wallet-activity?balance=1'), {
         headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
         cache: 'no-store',
         signal
@@ -29,7 +34,22 @@ export function listenForWalletSpend(token: string, onSpend: () => void) {
         buffer += decoder.decode(value, { stream: true })
         const frames = buffer.split(/\r?\n\r?\n/)
         buffer = frames.pop() || ''
-        if (frames.includes('data: spend')) onSpend()
+        for (const frame of frames) {
+          if (frame === 'data: spend') {
+            onSpend()
+          } else if (frame.startsWith('data: {')) {
+            let data
+            try {
+              data = JSON.parse(frame.slice(6))
+            } catch {
+              continue
+            }
+            if (Number.isFinite(data.balance) && Number.isFinite(data.frozen_balance) &&
+                Number.isSafeInteger(data.wallet_updated_us) && data.wallet_updated_us > 0) {
+              onSpend({ balance: data.balance, frozen_balance: data.frozen_balance, wallet_updated_us: data.wallet_updated_us })
+            }
+          }
+        }
       }
     } catch {
       // The regular profile refresh remains independent of this optional hint.

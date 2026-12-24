@@ -63,6 +63,7 @@ export default {
 	    totalBalance: 'Total balance',
 	    available: 'Available',
     spentToday: 'Spent today',
+    recentWalletSpend: 'Personal balance charged in the last 10 seconds',
     personalSpendHint: 'Personal keys including subscriptions, excluding team keys',
     walletUsage: 'Usage',
     copiedToClipboard: 'Copied to clipboard',

@@ -194,11 +194,12 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 	if cmd.BalanceCost > 0 {
-		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
+		wallet, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err
 		}
-		result.NewBalance = &newBalance
+		result.Wallet = wallet
+		result.NewBalance = &wallet.Balance
 		result.BalanceOverdrafted = !sufficient
 	}
 
@@ -257,36 +258,36 @@ func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscrip
 	return service.ErrSubscriptionNotFound
 }
 
-func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, amount float64) (float64, bool, error) {
-	var newBalance float64
+func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, amount float64) (*service.WalletSnapshot, bool, error) {
+	var wallet service.WalletSnapshot
 	err := tx.QueryRowContext(ctx, `
 		UPDATE users
 		SET balance = balance - $1,
-			updated_at = NOW()
+			updated_at = clock_timestamp()
 		WHERE id = $2 AND deleted_at IS NULL AND balance >= $1
-		RETURNING balance
-	`, amount, userID).Scan(&newBalance)
+		RETURNING balance, COALESCE(frozen_balance, 0), (EXTRACT(EPOCH FROM updated_at) * 1000000)::bigint
+	`, amount, userID).Scan(&wallet.Balance, &wallet.FrozenBalance, &wallet.UpdatedUS)
 	if err == nil {
-		return newBalance, true, nil
+		return &wallet, true, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, false, err
+		return nil, false, err
 	}
 
 	err = tx.QueryRowContext(ctx, `
 		UPDATE users
 		SET balance = balance - $1,
-			updated_at = NOW()
+			updated_at = clock_timestamp()
 		WHERE id = $2 AND deleted_at IS NULL
-		RETURNING balance
-	`, amount, userID).Scan(&newBalance)
+		RETURNING balance, COALESCE(frozen_balance, 0), (EXTRACT(EPOCH FROM updated_at) * 1000000)::bigint
+	`, amount, userID).Scan(&wallet.Balance, &wallet.FrozenBalance, &wallet.UpdatedUS)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, service.ErrUserNotFound
+		return nil, false, service.ErrUserNotFound
 	}
 	if err != nil {
-		return 0, false, err
+		return nil, false, err
 	}
-	return newBalance, false, nil
+	return &wallet, false, nil
 }
 
 func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
@@ -329,19 +330,19 @@ func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 	if cmd.ActualAmount-cmd.HoldAmount > 0.00000001 {
 		return nil, service.ErrBatchImageSettlementCostExceedsHold
 	}
-	var balance, frozen float64
+	var wallet service.WalletSnapshot
 	err := tx.QueryRowContext(ctx, `
 		UPDATE users
 		SET balance = balance
 				+ CASE WHEN $1 > $2 THEN $1 - $2 ELSE 0 END
 				- CASE WHEN $2 > $1 THEN $2 - $1 ELSE 0 END,
 			frozen_balance = COALESCE(frozen_balance, 0) - $1,
-			updated_at = NOW()
+			updated_at = clock_timestamp()
 		WHERE id = $3 AND deleted_at IS NULL AND COALESCE(frozen_balance, 0) >= $1
-		RETURNING balance, frozen_balance
-	`, cmd.HoldAmount, cmd.ActualAmount, cmd.UserID).Scan(&balance, &frozen)
+		RETURNING balance, COALESCE(frozen_balance, 0), (EXTRACT(EPOCH FROM updated_at) * 1000000)::bigint
+	`, cmd.HoldAmount, cmd.ActualAmount, cmd.UserID).Scan(&wallet.Balance, &wallet.FrozenBalance, &wallet.UpdatedUS)
 	if err == nil {
-		return &service.BatchImageBalanceHoldResult{NewBalance: &balance, FrozenBalance: &frozen}, nil
+		return &service.BatchImageBalanceHoldResult{Wallet: &wallet, NewBalance: &wallet.Balance, FrozenBalance: &wallet.FrozenBalance}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err

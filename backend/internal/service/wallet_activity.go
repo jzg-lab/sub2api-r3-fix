@@ -5,15 +5,27 @@ import (
 	"time"
 )
 
-// Wallet activity is a transient UI hint. No history, amounts or request data
-// are kept, and a slow browser never holds up settlement.
-var walletActivity = struct {
-	sync.RWMutex
-	listeners map[int64]map[chan time.Time]struct{}
-	count     int
-}{listeners: make(map[int64]map[chan time.Time]struct{})}
+// WalletSnapshot is read under the same row lock as the debit, then published
+// only after commit. A batch publishes its final state, never a running balance.
+type WalletSnapshot struct {
+	Balance       float64 `json:"balance"`
+	FrozenBalance float64 `json:"frozen_balance"`
+	UpdatedUS     int64   `json:"wallet_updated_us"`
+}
 
-func SubscribeWalletActivity(userID int64) (<-chan time.Time, func()) {
+type WalletActivity struct {
+	At     time.Time
+	Wallet *WalletSnapshot
+}
+
+// Only live subscribers hold a pending update. No replay on reconnect.
+var walletActivity = struct {
+	sync.Mutex
+	listeners map[int64]map[chan WalletActivity]int64
+	count     int
+}{listeners: make(map[int64]map[chan WalletActivity]int64)}
+
+func SubscribeWalletActivity(userID int64) (<-chan WalletActivity, func()) {
 	w := &walletActivity
 	w.Lock()
 	defer w.Unlock()
@@ -22,11 +34,11 @@ func SubscribeWalletActivity(userID int64) (<-chan time.Time, func()) {
 		return nil, nil
 	}
 	if group == nil {
-		group = make(map[chan time.Time]struct{})
+		group = make(map[chan WalletActivity]int64)
 		w.listeners[userID] = group
 	}
-	ch := make(chan time.Time, 1)
-	group[ch] = struct{}{}
+	ch := make(chan WalletActivity, 1)
+	group[ch] = 0
 	w.count++
 	return ch, sync.OnceFunc(func() {
 		w.Lock()
@@ -39,13 +51,25 @@ func SubscribeWalletActivity(userID int64) (<-chan time.Time, func()) {
 	})
 }
 
-func notifyWalletSpend(userID int64) {
+func notifyWalletSpend(userID int64, snapshot *WalletSnapshot) {
 	w := &walletActivity
-	w.RLock()
-	defer w.RUnlock()
-	for ch := range w.listeners[userID] {
+	w.Lock()
+	defer w.Unlock()
+	group := w.listeners[userID]
+	for ch, last := range group {
+		if snapshot != nil {
+			if snapshot.UpdatedUS <= last {
+				continue
+			}
+			group[ch] = snapshot.UpdatedUS
+			// Publishers are serialized. Replace the queued update during cooldown.
+			select {
+			case <-ch:
+			default:
+			}
+		}
 		select {
-		case ch <- time.Now():
+		case ch <- WalletActivity{At: time.Now(), Wallet: snapshot}:
 		default:
 		}
 	}

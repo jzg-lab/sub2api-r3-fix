@@ -191,7 +191,7 @@ it('avoids daily queries for simple mode and does not show a false zero on a fir
   expect(auth.user?.balance).toEqual(44)
 })
 
-it('flashes once per visible balance change, including credits and rapid changes, without replacing the trigger', async () => {
+it('restarts the double flash on each visible balance change, including credits and rapid changes, without replacing the trigger', async () => {
   me.mockResolvedValueOnce({ data: { ...user, balance: 166.54 } })
   auth.checkAuth()
   const sidebar = mount(PersonalWalletCard, { global })
@@ -229,7 +229,7 @@ it('flashes once per visible balance change, including credits and rapid changes
   header.unmount()
 })
 
-it('uses debit events only to schedule bounded refreshes and waits for the new amount', async () => {
+it('bounds reconciliation requests even for continuous legacy spend signals', async () => {
   auth.checkAuth()
   const wallet = usePersonalWalletStore()
   await flushPromises()
@@ -260,6 +260,7 @@ it('disconnects when hidden or logged out and ignores late events, including pen
   await flushPromises()
   const pulse = listen.mock.calls[0][1]
   pulse()
+  expect(wallet.spending).toBe(true)
   expect(wallet.balanceFlash).toBe(0)
   me.mockResolvedValue({ data: { ...user, balance: 42 } })
   await auth.refreshUser()
@@ -268,6 +269,7 @@ it('disconnects when hidden or logged out and ignores late events, including pen
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
   visibility()
   expect(listen.mock.results[0].value).toHaveBeenCalledOnce()
+  expect(wallet.spending).toBe(false)
   expect(wallet.balanceFlash).toBe(0)
   await vi.advanceTimersByTimeAsync(6000)
   expect(me).toHaveBeenCalledTimes(2)
@@ -283,4 +285,60 @@ it('disconnects when hidden or logged out and ignores late events, including pen
   listen.mock.calls[1][1]()
   expect(wallet.balanceFlash).toBe(0)
   expect(listen.mock.results[1].value).toHaveBeenCalledOnce()
+  expect(wallet.spending).toBe(false)
+})
+
+it('pushes the balance to both wallets and breathes until ten seconds after the last debit', async () => {
+  auth.checkAuth()
+  const sidebar = mount(PersonalWalletCard, { global })
+  const header = mount(HeaderWallet, { global })
+  await flushPromises()
+  const pulse = listen.mock.calls[0][1]
+  const debit = (balance: number, version: number) => pulse({ balance, frozen_balance: 1, wallet_updated_us: version })
+  const rings = () => [header.get('button'), sidebar.get('dl')]
+  debit(43.21, 1)
+  await nextTick()
+  for (const ring of rings()) {
+    expect(ring.text()).toContain('$43.21')
+    expect(ring.find('.wallet-glow').exists()).toBe(true)
+  }
+  expect(auth.user?.frozen_balance).toBe(1)
+  expect(me).toHaveBeenCalledOnce()
+  expect(spend).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(800)
+  for (const ring of rings()) expect(ring.classes()).toContain('wallet-spending')
+  await vi.advanceTimersByTimeAsync(1200)
+  debit(42, 2)
+  await nextTick()
+  expect(header.find('.wallet-glow').exists()).toBe(true)
+  me.mockResolvedValue({ data: { ...user, balance: 42, wallet_updated_us: 2 } })
+  await vi.advanceTimersByTimeAsync(3000)
+  debit(41.999, 3)
+  await nextTick()
+  expect(header.find('.wallet-glow').exists()).toBe(false)
+  await vi.advanceTimersByTimeAsync(9999)
+  for (const ring of rings()) expect(ring.classes()).toContain('wallet-spending')
+  await vi.advanceTimersByTimeAsync(1)
+  for (const ring of rings()) expect(ring.classes()).not.toContain('wallet-spending')
+  expect(me).toHaveBeenCalledTimes(2)
+  expect(spend).toHaveBeenCalledTimes(2)
+  sidebar.unmount()
+  header.unmount()
+})
+
+it('ignores late balances in either direction while still applying newer recharges', async () => {
+  auth.checkAuth()
+  const wallet = usePersonalWalletStore()
+  await flushPromises()
+  const pulse = listen.mock.calls[0][1]
+  me.mockResolvedValueOnce({ data: { ...user, wallet_updated_us: 1 } })
+  const loading = auth.refreshUser()
+  pulse({ balance: 40, frozen_balance: 1, wallet_updated_us: 2 })
+  await loading
+  expect(auth.user).toMatchObject({ balance: 40, frozen_balance: 1, wallet_updated_us: 2 })
+  me.mockResolvedValueOnce({ data: { ...user, balance: 70, wallet_updated_us: 4 } })
+  await auth.refreshUser()
+  pulse({ balance: 39, frozen_balance: 0, wallet_updated_us: 3 })
+  expect(auth.user?.balance).toBe(70)
+  expect(wallet.balanceFlash).toBeGreaterThan(0)
 })

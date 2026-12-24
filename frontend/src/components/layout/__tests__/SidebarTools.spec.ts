@@ -1,9 +1,11 @@
+import { nextTick, reactive } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AppSidebar from '../AppSidebar.vue'
 import { guides, nativeTools } from '@/utils/nativeTools'
 
-const auth = { isAdmin: true, isSimpleMode: false }
+const auth = reactive({ isAdmin: true, isSimpleMode: false, user: { id: 1, balance: 10 } })
+const refreshMembership = vi.fn()
 const app = {
   backendModeEnabled: false, sidebarCollapsed: false, sidebarScrollTop: 0,
   cachedPublicSettings: {
@@ -26,14 +28,14 @@ vi.mock('@/stores', () => ({
 }))
 vi.mock('@/stores/membership', () => ({
   useMembershipStore: () => ({
-    refresh: vi.fn(),
+    refresh: refreshMembership,
     summary: { config: { menu: [{ path: '/connect', group: 'tools', hidden: true }] } }
   })
 }))
 vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<span />' } }))
 
 function render() {
-  return mount(AppSidebar, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, MemberMark: true, Icon: true } } })
+  return mount(AppSidebar, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, MemberMark: true, Icon: true, PersonalWalletCard: true } } })
 }
 
 beforeEach(() => {
@@ -98,5 +100,17 @@ it.each([true, false])('hides personal sections in simple admin or backend-only 
   expect(view.find('button[title="guide.title"]').exists()).toBe(false)
   expect(view.find('a[to="/profile"]').exists()).toBe(false)
   expect(view.findAll('a[to="/keys"]')).toHaveLength(isAdmin ? 1 : 0)
+  view.unmount()
+})
+
+it('skips membership requests for live debits but refreshes after a profile credit', async () => {
+  const view = render()
+  refreshMembership.mockClear()
+  auth.user.balance = 9
+  await nextTick()
+  expect(refreshMembership).not.toHaveBeenCalled()
+  auth.user = { id: 1, balance: 25 }
+  await nextTick()
+  expect(refreshMembership).toHaveBeenCalledOnce()
   view.unmount()
 })

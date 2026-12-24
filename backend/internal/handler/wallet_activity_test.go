@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/deployment"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -60,16 +62,34 @@ func TestWalletActivityStopsAtExpiryOrHandoff(t *testing.T) {
 }
 
 func TestWalletActivitySendsOnlyRecentCoalescedCharges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/user/wallet-activity?balance=1", nil)
+		events := make(chan service.WalletActivity, 1)
+		paused := make(chan struct{})
+		go streamWalletActivity(c, 5*time.Second, events, paused)
+		defer close(paused)
+		events <- service.WalletActivity{At: time.Now().Add(-time.Minute)}
+		events <- service.WalletActivity{At: time.Now()}
+		events <- service.WalletActivity{At: time.Now(), Wallet: &service.WalletSnapshot{Balance: -1.25, FrozenBalance: 3, UpdatedUS: 42}}
+		time.Sleep(1999 * time.Millisecond)
+		synctest.Wait()
+		require.Equal(t, ": ready\n\ndata: spend\n\n", rec.Body.String())
+		time.Sleep(2 * time.Millisecond)
+		synctest.Wait()
+		require.Equal(t, ": ready\n\ndata: spend\n\ndata: "+`{"balance":-1.25,"frozen_balance":3,"wallet_updated_us":42}`+"\n\n", rec.Body.String())
+		close(events)
+	})
+}
+
+func TestWalletActivityLegacyClientGetsNoAmounts(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodGet, "/user/wallet-activity", nil)
-	events := make(chan time.Time, 3)
-	now := time.Now()
-	events <- now.Add(-time.Minute)
-	events <- now
-	events <- now
-	close(events)
-	streamWalletActivity(c, time.Second, events, nil)
+	events := make(chan service.WalletActivity, 1)
+	events <- service.WalletActivity{At: time.Now(), Wallet: &service.WalletSnapshot{Balance: 25, UpdatedUS: 12}}
+	streamWalletActivity(c, 50*time.Millisecond, events, nil)
 	require.Equal(t, ": ready\n\ndata: spend\n\n", rec.Body.String())
 }
 

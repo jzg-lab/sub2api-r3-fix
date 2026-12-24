@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -10,8 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// WalletActivity streams only live personal charge signals to the signed-in
-// browser. Profile and daily totals continue to use the normal read endpoints.
+// WalletActivity streams only the signed-in user’s committed personal debits.
 func (h *UsageHandler) WalletActivity(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store, no-transform")
 	subject, ok := middleware.GetAuthSubjectFromContext(c)
@@ -39,7 +39,7 @@ func (h *UsageHandler) WalletActivity(c *gin.Context) {
 	streamWalletActivity(c, lifetime, events, paused)
 }
 
-func streamWalletActivity(c *gin.Context, lifetime time.Duration, events <-chan time.Time, paused <-chan struct{}) {
+func streamWalletActivity(c *gin.Context, lifetime time.Duration, events <-chan service.WalletActivity, paused <-chan struct{}) {
 	c.Header("X-Accel-Buffering", "no")
 	c.Header("Content-Type", "text/event-stream")
 	write := func(frame string) bool {
@@ -56,7 +56,9 @@ func streamWalletActivity(c *gin.Context, lifetime time.Duration, events <-chan 
 	defer end.Stop()
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
-	var last time.Time
+	withBalance := c.Query("balance") == "1"
+	incoming := events
+	var resume <-chan time.Time
 	for {
 		select {
 		case <-c.Request.Context().Done():
@@ -69,17 +71,29 @@ func streamWalletActivity(c *gin.Context, lifetime time.Duration, events <-chan 
 			if !write(": keepalive") {
 				return
 			}
-		case at, open := <-events:
+		case <-resume:
+			resume = nil
+			incoming = events
+		case event, open := <-incoming:
 			if !open {
 				return
 			}
-			if at.Sub(last) < time.Second || time.Since(at) > time.Second {
+			if time.Since(event.At) > 3*time.Second {
 				continue
 			}
-			last = at
-			if !write("data: spend") {
+			// Preserve the signal understood by already-open clients.
+			frame := "data: spend"
+			if withBalance && event.Wallet != nil {
+				if data, err := json.Marshal(event.Wallet); err == nil {
+					frame = "data: " + string(data)
+				}
+			}
+			if !write(frame) {
 				return
 			}
+			// While paused the single-slot mailbox keeps only the newest balance.
+			incoming = nil
+			resume = time.After(2 * time.Second)
 		}
 	}
 }

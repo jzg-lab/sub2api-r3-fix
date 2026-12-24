@@ -452,7 +452,8 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 
 	type UserResponse struct {
 		userProfileResponse
-		RunMode string `json:"run_mode"`
+		WalletUpdatedUS int64  `json:"wallet_updated_us"`
+		RunMode         string `json:"run_mode"`
 	}
 
 	runMode := config.RunModeStandard
@@ -462,6 +463,7 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 
 	response.Success(c, UserResponse{
 		userProfileResponse: userProfileResponseFromService(user, identities),
+		WalletUpdatedUS:     user.UpdatedAt.UnixMicro(),
 		RunMode:             runMode,
 	})
 }

@@ -2,8 +2,10 @@
   <div ref="root" class="header-wallet relative min-w-0" @pointerenter="onEnter" @pointerleave="onLeave"
     @focusout="onFocusOut">
     <button ref="trigger" type="button" class="wallet-ring ml-auto flex max-w-full items-center gap-2 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm font-semibold tabular-nums text-gray-900 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-100"
-      :aria-label="t('common.availableBalance') + ' ' + walletMoney(auth.user?.balance)"
+      :aria-label="t('common.availableBalance') + ' ' + walletMoney(auth.user?.balance) + (wallet.spending ? ' · ' + t('common.recentWalletSpend') : '')"
       :aria-expanded="open"
+      :class="{ 'wallet-spending': wallet.spending }"
+      :title="wallet.spending ? t('common.recentWalletSpend') : undefined"
       :style="{ '--wallet-flash': FLASH_MS + 'ms' }"
       @click="toggle" @keydown.down.prevent="show">
       <span v-if="wallet.balanceFlash" :key="wallet.balanceFlash" class="wallet-glow" aria-hidden="true" />
