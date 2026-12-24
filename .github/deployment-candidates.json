@@ -597,5 +597,19 @@
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51416002035",
     "reason": "固定 303 至 310 摘要，断网空库、备份恢复库和现场签名插件演练。备份并更新控制器回退保护，备份生产，锁内核验账本并迁移，临时禁止活动 Key 写入。蓝绿交接验收、旧槽排空与核验门禁后解除临时约束。",
     "rollback_plan": "禁用本次一键回退。异常先冻结活动 Key 写入与接入，排空在途与待结算任务并人工核账，确认旧网关无法接收活动 Key 才能人工恢复，否则向前修复。"
+  },
+  {
+    "id": "r17-46",
+    "source": "5acb6678fa376470aabfee07558f11b5fe659a5c",
+    "previous_source": "1cb76c2dd4fcf1165548e7450a4441ad5a8ec2e0",
+    "version": "v0.2.30+r17.46",
+    "channel": "ordinary",
+    "summary": "个人钱包在扣费后推送余额，变化时快闪两次，近期有消费时显示呼吸灯。密钥选项按平台归类、按显示倍率升序排列。",
+    "review": "现场核对绿槽 r17.45 与镜像、就绪状态。沿用现有个人事件流和登录鉴权，更新语句返回余额、冻结款及微秒时间，按用户合并，仅推送已提交结果。未改变扣费口径、权限、已选路由、存储结构、配置、插件协议、依赖、运行环境与迁移。旧页面仍接收原消费信号，回退至 r17.45 无需数据转换。Node 24、pnpm 11.21.0 冻结安装，前端 3873 项、lint、类型、构建、内嵌资源、Go 全量 unit、固定基线 lint、隔离 PostgreSQL 结算回归、部署及候选工具测试通过。上线前按本次制品复核双插件、交接、备份与退回目标。",
+    "reviewed_by": "Codex 按用户授权逐项检查当前 r17.45 绿槽至本次代码的完整差异。",
+    "input_source": "943688214001ddfa6e5c381b786ee45fd30ab178",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51485633001"
   }
 ]
