@@ -1287,7 +1287,7 @@ import GroupChannelBadges from '@/components/keys/GroupChannelBadges.vue'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { useKeyGroupStatus } from '@/features/channel-monitor-v2/useKeyGroupStatus'
 import GroupProviderFilter from '@/components/keys/GroupProviderFilter.vue'
-import { keyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProvider'
+import { keyGroupProvider, sortKeyOptions, type KeyGroupProvider } from '@/utils/keyGroupProvider'
 	import { ref, reactive, computed, onMounted, onUnmounted, watch, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
@@ -1462,7 +1462,7 @@ const handleBulkUpdated = (succeededIds: number[]) => {
   loadApiKeys()
 }
 
-const groups = ref<Group[]>([])
+const availableGroups = ref<Group[]>([])
 const loading = ref(false)
 const submitting = ref(false)
 const now = ref(new Date())
@@ -1470,6 +1470,11 @@ let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
 const usageLoading = ref(false)
 const userGroupRates = ref<Record<number, number>>({})
+const groups = computed(() => sortKeyOptions(
+  availableGroups.value,
+  group => group.platform,
+  group => userGroupRates.value[group.id] ?? group.rate_multiplier
+))
 
 const pagination = ref({
   page: 1,
@@ -1783,7 +1788,7 @@ const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
 
 const loadGroups = async () => {
   try {
-    groups.value = await userGroupsAPI.getAvailable()
+    availableGroups.value = await userGroupsAPI.getAvailable()
   } catch (error) {
     console.error('Failed to load groups:', error)
   }

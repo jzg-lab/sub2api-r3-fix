@@ -5,6 +5,7 @@ import { userGroupsAPI } from '@/api/groups'
 import type { Group } from '@/types'
 import type { TeamKey } from '@/api/teams'
 import { formatDateTimeLocalInput } from '@/utils/format'
+import { sortKeyOptions } from '@/utils/keyGroupProvider'
 import { errorText } from './common'
 import Icon from '@/components/icons/Icon.vue'
 
@@ -36,7 +37,8 @@ function move(index: number) {
 }
 onMounted(async () => {
   try {
-    groups.value = (await userGroupsAPI.getAvailable()).filter((g) => g.subscription_type === 'standard')
+    const standard = (await userGroupsAPI.getAvailable()).filter((g) => g.subscription_type === 'standard')
+    groups.value = sortKeyOptions(standard, g => g.platform, g => g.rate_multiplier)
   } catch (e) {
     error.value = errorText(e, t('teams.failed'))
   }

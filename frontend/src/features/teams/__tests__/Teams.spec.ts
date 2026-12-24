@@ -14,6 +14,7 @@ const mock = vi.hoisted(() => ({
     params: { id: "4", token: "" },
   },
   get: vi.fn(),
+  getAvailable: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
   push: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock("vue-router", () => ({
 }));
 vi.mock("@/api/client", () => ({ apiClient: mock }));
 vi.mock("@/api/groups", () => ({
-  userGroupsAPI: { getAvailable: async () => [] },
+  userGroupsAPI: { getAvailable: mock.getAvailable },
 }));
 vi.mock("@/stores/app", () => ({
   useAppStore: () => ({ showSuccess: mock.showSuccess, showError: vi.fn() }),
@@ -115,6 +116,7 @@ beforeEach(() => {
   mock.route.params.token = "";
   mock.route.meta.requiresAdmin = false;
   mock.refreshUser.mockResolvedValue({});
+  mock.getAvailable.mockResolvedValue([]);
 });
 describe("team collaboration", () => {
   it("starts with 20 seats, 50 keys and member key creation enabled", async () => {
@@ -204,6 +206,19 @@ describe("team collaboration", () => {
     expect(w.get(".spend-ring").text()).toContain("$10.00");
     await rows[0].trigger("mouseenter");
     expect(w.get(".spend-ring").text()).toContain("$4.00");
+  });
+  it("groups standard team key choices by platform and rate", async () => {
+    mock.getAvailable.mockResolvedValueOnce([
+      { id: 1, platform: "deepseek", subscription_type: "standard", rate_multiplier: 3.2 },
+      { id: 2, platform: "minimax", subscription_type: "standard", rate_multiplier: 3.5 },
+      { id: 3, platform: "deepseek", subscription_type: "standard", rate_multiplier: 1.2 },
+      { id: 4, platform: "deepseek", subscription_type: "subscription", rate_multiplier: 1 },
+    ]);
+    const w = await workspace("member");
+    await button(w, teams.newKey)!.trigger("click");
+    await flushPromises();
+    expect(w.findAll(".team-fields select option").map(o => o.attributes("value"))).toEqual(["", "3", "1", "2"]);
+    w.unmount();
   });
   it("keeps wallets and member management off member screens", async () => {
     const w = await workspace("member");

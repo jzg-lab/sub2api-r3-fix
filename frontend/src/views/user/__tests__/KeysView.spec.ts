@@ -522,6 +522,31 @@ describe('user KeysView column settings', () => {
     }
   })
 
+  it.each(['single', 'smart', 'switch'])('groups %s options by platform and sorts by the displayed rate', async entry => {
+    getAvailableGroups.mockResolvedValue([
+      { id: 1, name: 'DeepSeek API', platform: 'deepseek', rate_multiplier: 3.2 },
+      { id: 2, name: 'GPT Plus', platform: 'openai', rate_multiplier: 10 },
+      { id: 3, name: 'MiniMax', platform: 'minimax', rate_multiplier: 3.5 },
+      { id: 4, name: 'DeepSeek Sub', platform: 'deepseek', rate_multiplier: 1.2 },
+      { id: 5, name: 'GPT', platform: 'openai', rate_multiplier: 2 },
+      { id: 6, name: 'DeepSeek VIP', platform: 'deepseek', rate_multiplier: 4 },
+      { id: 7, name: 'GPT Pro', platform: 'openai', rate_multiplier: 2 },
+    ])
+    getUserGroupRates.mockResolvedValue({ 6: 0 })
+    const wrapper = await mountView(true)
+    if (entry === 'switch') {
+      await wrapper.get('button[title="keys.clickToChangeGroup"]').trigger('click')
+    } else {
+      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+      if (entry === 'single') await wrapper.get('[data-testid="smart-routing-toggle"]').setValue(false)
+      const picker = entry === 'single' ? '[data-tour="key-form-group"]' : '[data-testid="smart-routing-groups"]'
+      await wrapper.get(picker).get('button').trigger('click')
+    }
+    const names = wrapper.findAllComponents({ name: 'GroupOptionItem' }).map(option => option.props('name'))
+    expect(names).toEqual(['DeepSeek VIP', 'DeepSeek Sub', 'DeepSeek API', 'GPT', 'GPT Pro', 'GPT Plus', 'MiniMax'])
+    wrapper.unmount()
+  })
+
   it('filters create/edit groups by provider and clears a hidden draft selection without saving', async () => {
     getAvailableGroups.mockResolvedValue(providerGroups)
     listKeys.mockResolvedValue({ items: [{ ...createApiKey(), group_id: 12 }], total: 1 })
@@ -532,7 +557,7 @@ describe('user KeysView column settings', () => {
     const filter = () => wrapper.findComponent({ name: 'GroupProviderFilter' })
     const select = () => wrapper.findComponent('[data-tour="key-form-group"]')
     for (const [label, ids] of [
-      ['Anthropic', [11]], ['OpenAI', [12]], ['Chinese models', [13, 14, 15, 20]], ['Other', [16, 17, 18, 19]],
+      ['Anthropic', [11]], ['OpenAI', [12]], ['Chinese models', [20, 13, 14, 15]], ['Other', [16, 17, 18, 19]],
     ] as const) {
       await getButtonByText(filter(), label).trigger('click')
       expect(select().props('options').map((option: { value: number }) => option.value)).toEqual(ids)
@@ -697,7 +722,7 @@ describe('user KeysView column settings', () => {
     const filter = () => wrapper.findComponent({ name: 'GroupProviderFilter' })
     const optionNames = () => wrapper.findAllComponents({ name: 'GroupOptionItem' }).map(option => option.props('name'))
     await getButtonByText(filter(), 'Chinese models').trigger('click')
-    expect(optionNames()).toEqual(['Kimi', 'DeepSeek', 'GLM', '国产模型'])
+    expect(optionNames()).toEqual(['国产模型', 'Kimi', 'DeepSeek', 'GLM'])
     await wrapper.get('input[placeholder="keys.searchGroup"]').setValue('qWeN')
     expect(optionNames()).toEqual(['国产模型'])
     expect(updateKey).not.toHaveBeenCalled()

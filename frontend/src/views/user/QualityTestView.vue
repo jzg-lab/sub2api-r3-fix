@@ -139,6 +139,7 @@ import type { ApiKey, GroupPlatform, SubscriptionType } from '@/types'
 import { useAuthStore } from '@/stores/auth'
 import { DEFAULT_QUALITY_MODEL, useManualQualityStore } from '@/stores/manualQuality'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { sortKeyOptions } from '@/utils/keyGroupProvider'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -168,7 +169,8 @@ interface KeyOption extends SelectOption {
   badge: { name: string; platform?: GroupPlatform; subscriptionType?: SubscriptionType; rateMultiplier?: number }
 }
 const keyOptions = computed(() => {
-  const options: KeyOption[] = keys.value.map(key => ({
+  const sorted = sortKeyOptions(keys.value, key => key.group?.platform, key => key.group?.rate_multiplier ?? 0)
+  const options: KeyOption[] = sorted.map(key => ({
     value: key.id,
     label: `${key.name}${key.group ? ` · ${key.group.name} · ${key.group.rate_multiplier}×` : ''}`,
     name: key.name,

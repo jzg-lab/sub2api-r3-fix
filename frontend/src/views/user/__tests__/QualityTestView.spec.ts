@@ -51,15 +51,19 @@ describe('QualityTestView', () => {
     api.keys.mockResolvedValue({ items: [
       { id: 2, name: 'My key', key: 'sk-own', group: { name: 'OpenAI plan', platform: 'openai', subscription_type: 'standard', rate_multiplier: 2 } },
       { id: 3, name: 'Work key', key: 'sk-work', group: { name: 'Claude plan', platform: 'anthropic', subscription_type: 'subscription', rate_multiplier: 1.5 } },
-      { id: 4, name: 'Ungrouped key', key: 'sk-ungrouped' }
-    ], total: 3 })
+      { id: 4, name: 'Ungrouped key', key: 'sk-ungrouped' },
+      { id: 5, name: 'Budget key', key: 'sk-budget', group: { name: 'Budget', platform: 'openai', rate_multiplier: 1 } }
+    ], total: 4 })
     const wrapper = mountPage(true); await flushPromises()
     const trigger = () => wrapper.get('#self-quality-key')
     expect(trigger().text()).toContain('My key')
     expect(trigger().text()).toContain('OpenAI plan')
     expect(trigger().find('.bg-green-50').exists()).toBe(true)
     await trigger().trigger('click')
-    expect(wrapper.findAll('[role="option"]')).toHaveLength(3)
+    expect(wrapper.findAll('[role="option"]').map(option => option.text())).toEqual([
+      expect.stringContaining('Budget key'), expect.stringContaining('My key'),
+      expect.stringContaining('Work key'), 'Ungrouped key'
+    ])
     expect(wrapper.get('[role="option"] .bg-orange-100').text()).toContain('Claude plan')
     expect(wrapper.html()).not.toContain('sk-own')
     expect(wrapper.html()).not.toContain('sk-work')
