@@ -1217,6 +1217,7 @@ python3 "$RELEASE/tools/fast_deploy.py" rollback --release "$RELEASE"
 
 ### 失败与重试
 
+- 单次就绪 503 时分别记录接流槽、稳定入口和公网的状态、时刻和重启计数，按顺序复测。当前 `Readiness.check` 在已有探测持锁时也可能返回未就绪。没有证据时不能归因于并发探测，也不能忽略依赖故障。保留首轮记录并重新完成整套核验。
 - 公网预检出现 `curl: (28) Resolving timed out` 时，先核对失败阶段及旧应用/后台是否实际改变，
   再以相同普通 curl、正常 DNS/TLS 复查入口和资源；不改 hosts、不跳过公网验收来消除报错。
   只读公网探测现对 curl 6（无法解析主机）或 28 且明确 `Resolving timed out` 最多立即重试一次，
