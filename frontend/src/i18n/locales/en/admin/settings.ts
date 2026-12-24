@@ -794,6 +794,8 @@ policy: {
         minAmount: 'Minimum Amount',
         maxAmount: 'Maximum Amount',
         dailyLimit: 'Daily Limit',
+        defaultRechargeTab: 'Default recharge tab',
+        defaultRechargeTabHint: 'Choose which tab opens first without changing the order. If unavailable, the page opens Online payment.',
         balanceRechargeMultiplier: 'Balance Recharge Multiplier',
         balanceRechargeMultiplierHint: 'How many USD balance the user receives for each 1 CNY paid (up to 6 decimal places, e.g. for live FX rates)',
         balanceRechargePreview: 'Preview: 1 CNY = {usd} USD',

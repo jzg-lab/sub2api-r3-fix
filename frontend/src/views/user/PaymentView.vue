@@ -1182,7 +1182,8 @@ onMounted(async () => {
     const res = await paymentAPI.getCheckoutInfo()
     checkout.value = res.data
     if (typeof window !== 'undefined') {
-      if (hasWechatResumeQuery(route.query)) {
+      const resumingWechat = hasWechatResumeQuery(route.query)
+      if (resumingWechat) {
         removeRecoverySnapshot()
       }
       const routeResumeToken = typeof route.query.resume_token === 'string'
@@ -1207,6 +1208,10 @@ onMounted(async () => {
         }
       } else {
         removeRecoverySnapshot()
+        if (!resumingWechat) {
+          const tab = checkout.value.default_recharge_tab
+          if (tab === 'redeem' || (tab === 'usdt' && usdtAvailable.value)) rechargeMethod.value = tab
+        }
       }
     }
     await resumeWechatPaymentFromQuery()

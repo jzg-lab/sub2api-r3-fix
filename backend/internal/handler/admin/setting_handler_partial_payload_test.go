@@ -204,6 +204,25 @@ func TestUpdateSettingsSubscriptionEnabledIsWritableAndKeptWhenOmitted(t *testin
 		"a payload without subscription_enabled must not flip the stored value back to true")
 }
 
+func TestUpdateSettingsDefaultRechargeTab(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingPaymentEnabled:      "false",
+		service.SettingBalanceRechargeMult: "1.5",
+	})
+	h.paymentConfigService = service.NewPaymentConfigService(nil, repo, nil)
+	rec := doUpdateSettings(t, h, map[string]any{"payment_default_recharge_tab": "usdt"}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "usdt", repo.values[service.SettingDefaultRechargeTab])
+	require.Contains(t, rec.Body.String(), `"payment_default_recharge_tab":"usdt"`)
+	rec = doUpdateSettings(t, h, map[string]any{"payment_default_recharge_tab": "other", "payment_enabled": true}, nil)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	rec = doUpdateSettings(t, h, map[string]any{"site_name": "Test"}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "usdt", repo.values[service.SettingDefaultRechargeTab])
+	require.Equal(t, "false", repo.values[service.SettingPaymentEnabled])
+	require.Equal(t, "1.5", repo.values[service.SettingBalanceRechargeMult])
+}
+
 func TestUpdateSettingsMovesRedeemShopAndKeepsItIndependent(t *testing.T) {
 	old := map[string]any{"id": "former", "label": "兑换码购买", "visibility": "user", "url": "https://store.test/start", "hide_open_button": true}
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{

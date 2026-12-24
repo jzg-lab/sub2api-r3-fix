@@ -725,6 +725,23 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("loads and saves the default recharge tab even when payments are off", async () => {
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, payment_enabled: false, payment_default_recharge_tab: "online" });
+    const wrapper = mountView();
+    await flushPromises();
+    await openPaymentTab(wrapper);
+    const select = wrapper.get<HTMLSelectElement>("#default-recharge-tab");
+    expect(select.element.value).toBe("online");
+    expect(Array.from(select.element.options, opt => opt.value)).toEqual(["online", "redeem", "usdt"]);
+    await select.setValue("redeem");
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      payment_enabled: false, payment_default_recharge_tab: "redeem",
+    }));
+    wrapper.unmount();
+  });
+
   it("manages the store separately and rejects URLs with login credentials", async () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, custom_menu_items: [],
       redeem_shop: { enabled: true, url: "https://shop.example.com", hide_open_button: false } });

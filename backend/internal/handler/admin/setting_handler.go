@@ -361,6 +361,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		PaymentOrderTimeoutMin:                                 paymentCfg.OrderTimeoutMin,
 		PaymentMaxPendingOrders:                                paymentCfg.MaxPendingOrders,
 		PaymentEnabledTypes:                                    paymentCfg.EnabledTypes,
+		PaymentDefaultRechargeTab:                              paymentCfg.DefaultRechargeTab,
 		PaymentBalanceDisabled:                                 paymentCfg.BalanceDisabled,
 		PaymentBalanceRechargeMultiplier:                       paymentCfg.BalanceRechargeMultiplier,
 		PaymentSubscriptionUSDToCNYRate:                        paymentCfg.SubscriptionUSDToCNYRate,

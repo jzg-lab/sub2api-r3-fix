@@ -7953,6 +7953,15 @@
                 </div>
                 <Toggle v-model="form.payment_enabled" />
               </div>
+              <div>
+                <label for="default-recharge-tab" class="input-label">{{ t("admin.settings.payment.defaultRechargeTab") }}</label>
+                <select id="default-recharge-tab" v-model="form.payment_default_recharge_tab" class="input sm:max-w-xs">
+                  <option value="online">{{ t("payment.channels.online") }}</option>
+                  <option value="redeem">{{ t("payment.channels.redeem") }}</option>
+                  <option value="usdt">{{ t("payment.channels.usdt") }}</option>
+                </select>
+                <p class="input-hint">{{ t("admin.settings.payment.defaultRechargeTabHint") }}</p>
+              </div>
               <template v-if="form.payment_enabled">
                 <!-- Row 1: Product name -->
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -9821,6 +9830,7 @@ const form = reactive<SettingsForm>({
   payment_daily_limit: 50000,
   payment_max_pending_orders: 3,
   payment_order_timeout_minutes: 30,
+  payment_default_recharge_tab: "redeem",
   payment_balance_disabled: false,
   payment_balance_recharge_multiplier: 1,
   payment_subscription_usd_to_cny_rate: 0,
@@ -11713,6 +11723,7 @@ async function saveSettings() {
       payment_max_pending_orders: Number(form.payment_max_pending_orders) || 0,
       payment_order_timeout_minutes:
         Number(form.payment_order_timeout_minutes) || 0,
+      payment_default_recharge_tab: form.payment_default_recharge_tab,
       payment_balance_disabled: form.payment_balance_disabled,
       payment_balance_recharge_multiplier:
         Number(form.payment_balance_recharge_multiplier) || 1,

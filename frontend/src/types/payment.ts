@@ -2,6 +2,8 @@
  * Payment System Type Definitions
  */
 
+import type { RechargeMethod } from '@/utils/recharge'
+
 // ==================== Enums / Union Types ====================
 
 export type OrderStatus =
@@ -38,6 +40,7 @@ export interface PaymentConfig {
   daily_limit: number
   max_pending_orders: number
   order_timeout_minutes: number
+  default_recharge_tab?: RechargeMethod
   balance_disabled: boolean
   balance_recharge_multiplier: number
   subscription_usd_to_cny_rate: number
@@ -72,6 +75,7 @@ export interface CheckoutInfoResponse {
   global_min: number
   global_max: number
   plans: SubscriptionPlan[]
+  default_recharge_tab?: RechargeMethod
   balance_disabled: boolean
   balance_recharge_multiplier: number
   /** Subscription CNY conversion rate (1 USD = X CNY); 0 = disabled, plan price is charged as-is */

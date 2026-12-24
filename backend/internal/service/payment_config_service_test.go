@@ -90,6 +90,21 @@ func TestAlipayMobilePrecreateEnvironmentOverride(t *testing.T) {
 	}
 }
 
+func TestDefaultRechargeTab(t *testing.T) {
+	repo := &paymentConfigSettingRepoStub{}
+	svc := &PaymentConfigService{settingRepo: repo}
+	require.Equal(t, "redeem", svc.parsePaymentConfig(nil).DefaultRechargeTab)
+	require.Equal(t, "redeem", svc.parsePaymentConfig(map[string]string{SettingDefaultRechargeTab: "unknown"}).DefaultRechargeTab)
+	for _, tab := range []string{"online", "usdt", "redeem"} {
+		require.NoError(t, svc.UpdatePaymentConfig(context.Background(), UpdatePaymentConfigRequest{DefaultRechargeTab: &tab}))
+		require.Equal(t, map[string]string{SettingDefaultRechargeTab: tab}, repo.updates)
+		require.Equal(t, tab, svc.parsePaymentConfig(repo.updates).DefaultRechargeTab)
+	}
+	invalid := "unknown"
+	require.Error(t, svc.UpdatePaymentConfig(context.Background(), UpdatePaymentConfigRequest{DefaultRechargeTab: &invalid}))
+	require.Equal(t, "redeem", repo.updates[SettingDefaultRechargeTab])
+}
+
 func TestParsePaymentConfig(t *testing.T) {
 	t.Parallel()
 

@@ -789,6 +789,8 @@ policy: {
         minAmount: '最低金额',
         maxAmount: '最高金额',
         dailyLimit: '每日限额',
+        defaultRechargeTab: '充值页默认选项',
+        defaultRechargeTabHint: '仅决定用户进入充值页时选中的标签，显示顺序不变。所选标签不可用时显示在线支付。',
         balanceRechargeMultiplier: '余额充值倍率',
         balanceRechargeMultiplierHint: '用户每支付 1 CNY 可获得多少 USD 余额（最多 6 位小数，可按实时汇率配置）',
         balanceRechargePreview: '预览：1 CNY = {usd} USD',

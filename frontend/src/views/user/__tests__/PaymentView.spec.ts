@@ -286,13 +286,14 @@ async function mountSubscriptionPlanList(planCount: number) {
 }
 
 describe('PaymentView recharge options', () => {
-  async function mountCheckout(usdtAvailable: boolean) {
+  async function mountCheckout(usdtAvailable: boolean, tab?: CheckoutInfoResponse['default_recharge_tab']) {
     routeState.path = '/purchase'
     routeState.query = {}
     window.localStorage.clear()
     createOrder.mockReset()
     const method = checkoutInfoFixture().data.methods.wxpay
     getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+      default_recharge_tab: tab,
       methods: {
         wxpay: { ...method, currency: 'CNY', single_max: 1000 },
         other: { ...method, display_name: 'USDT', currency: 'CNY', single_max: 1000 },
@@ -307,6 +308,23 @@ describe('PaymentView recharge options', () => {
     await flushPromises()
     return wrapper
   }
+
+  it.each([
+    ['redeem', false, 'redeem'],
+    ['online', true, 'online'],
+    ['usdt', true, 'usdt'],
+    ['usdt', false, 'online'],
+  ] as const)('opens %s with USDT available=%s as %s without creating an order', async (tab, enabled, expected) => {
+    const wrapper = await mountCheckout(enabled, tab)
+    const options = wrapper.getComponent(RechargeMethods)
+    expect(options.props('modelValue')).toBe(expected)
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(expected !== 'redeem')
+    options.vm.$emit('update:modelValue', 'online')
+    await flushPromises()
+    expect(options.props('modelValue')).toBe('online')
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 
   it('keeps USDT unavailable with only USDC and a misleading display name', async () => {
     const wrapper = await mountCheckout(false)
