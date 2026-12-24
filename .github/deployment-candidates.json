@@ -611,5 +611,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51485633001"
+  },
+  {
+    "id": "r17-47",
+    "source": "e9c9e7b8618eb219885697991dc80b3faecfb5c6",
+    "previous_source": "5acb6678fa376470aabfee07558f11b5fe659a5c",
+    "version": "v0.2.30+r17.47",
+    "channel": "ordinary",
+    "summary": "支付设置可选择充值页默认标签，未配置时先显示兑换码。在线支付、兑换码、USDT 的顺序不变。",
+    "review": "蓝槽 r17.46 已接流并完成收尾。沿用 settings 与当前结账接口，新增可选展示键 DEFAULT_RECHARGE_TAB，生产尚无此键，无启动写入。旧版忽略新键，回退无需数据转换。未改变支付开关、计价、网关、下单、插件、部署配置、运行层、依赖和迁移。保留恢复支付、会员可见性和 USDT 可用性判断。后台部分更新、拒绝非法选项、旧字段保持和契约测试通过，前端 3878 项、lint、类型和生产构建通过。上线前复核最终镜像、原签名插件往返、隔离结账接口、备份和回退目标。",
+    "reviewed_by": "Codex 按用户确认的充值页默认标签范围，核对生产 r17.46 至本次代码差异。",
+    "input_source": "daae105152dc08327bf1a1078e8bdd8291104c5e",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51493255797"
   }
 ]
