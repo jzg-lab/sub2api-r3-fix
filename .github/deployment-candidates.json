@@ -625,5 +625,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51493255797"
+  },
+  {
+    "id": "r17-48",
+    "source": "fc24f2834b4669c525293c1edf8359cd2b484974",
+    "previous_source": "e9c9e7b8618eb219885697991dc80b3faecfb5c6",
+    "version": "v0.2.30+r17.48",
+    "channel": "ordinary",
+    "summary": "OpenAI 文本账号排队拥堵参与分组成功率判定，补记上游明确失败后客户端断开的情况，路由状态分列网关和上游 429、流失败及超时。",
+    "review": "实际接流 8082 绿槽镜像与 r17.47 部署记录一致，就绪正常。沿用原分组门槛、会话绑定、优先级、倍率、并发与兜底。账号拥堵不增加转发失败数或连续失败数，纯取消不处罚。Redis 原有分钟桶增加可选计数，缺省为零，旧版忽略未知字段，空闲 11 分钟过期，可共存和回退，无需数据转换。无持久数据格式、迁移、配置、依赖、插件、运行环境或计费变化。四包单测、定向竞态及前端 78 项、类型、静态检查和构建通过。主线修订条件表达式后，定向测试及固定基线 Go lint 通过。部署前仍需配套构建前端，核验镜像、插件、隔离往返、备份及回退。",
+    "reviewed_by": "Codex 按用户授权核对线上绿槽 r17.47 至健康路由修订的完整差异。",
+    "input_source": "e7161b29a9b105fd0f4ebb9e2b9250e5ff3647c3",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51794063680"
   }
 ]
