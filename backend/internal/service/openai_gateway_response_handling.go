@@ -1864,7 +1864,7 @@ func (s *OpenAIGatewayService) handleSSEToJSON(resp *http.Response, c *gin.Conte
 	bodyText := string(body)
 	completion, integrityErr := inspectOpenAIResponsesSSECompletion(bodyText)
 	if integrityErr != nil {
-		return nil, &upstreamAttemptFailure{s.writeOpenAINonStreamingProtocolError(resp, c, integrityErr.Error())}
+		return nil, &upstreamAttemptFailure{cause: s.writeOpenAINonStreamingProtocolError(resp, c, integrityErr.Error())}
 	}
 	usage := s.parseSSEUsageFromBody(bodyText)
 	terminalType, terminalPayload := completion.eventType, completion.payload

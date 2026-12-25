@@ -128,7 +128,7 @@ func (s *GatewayService) handleBedrockStreamingResponse(
 				if errors.Is(ev.err, context.Canceled) || errors.Is(ev.err, context.DeadlineExceeded) {
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, nil
 				}
-				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, &upstreamAttemptFailure{fmt.Errorf("bedrock stream read error: %w", ev.err)}
+				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, &upstreamAttemptFailure{kind: AccountStreamFailure, cause: fmt.Errorf("bedrock stream read error: %w", ev.err)}
 			}
 
 			// payload 是 JSON，提取 chunk.bytes（base64 编码的 Claude SSE 事件数据）

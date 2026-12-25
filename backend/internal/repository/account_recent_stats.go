@@ -19,6 +19,12 @@ for _, field in ipairs(redis.call('HKEYS', KEYS[1])) do
   if minute and minute <= bucket - 10 then redis.call('HDEL', KEYS[1], field) end
 end
 local prefix = tostring(bucket) .. ':'
+local kind = ARGV[6]
+if kind ~= '' then redis.call('HINCRBY', KEYS[1], prefix .. kind, 1) end
+if kind == 'queue' then
+  redis.call('EXPIRE', KEYS[1], 660)
+  return 1
+end
 local success = tonumber(ARGV[2])
 redis.call('HINCRBY', KEYS[1], prefix .. 's', success)
 redis.call('HINCRBY', KEYS[1], prefix .. 'f', 1 - success)
@@ -56,7 +62,7 @@ func (c *gatewayCache) RecordAccountAttempt(ctx context.Context, id int64, obser
 	if observation.FirstTokenMs != nil {
 		ttft = max(-1, *observation.FirstTokenMs)
 	}
-	return recordAccountAttemptScript.Run(ctx, c.rdb, []string{accountRecentStatsKey(id)}, now.Unix(), success, max(0, observation.CacheReadTokens), max(0, observation.InputTokens), ttft).Err()
+	return recordAccountAttemptScript.Run(ctx, c.rdb, []string{accountRecentStatsKey(id)}, now.Unix(), success, max(0, observation.CacheReadTokens), max(0, observation.InputTokens), ttft, observation.FailureKind).Err()
 }
 
 func (c *gatewayCache) GetAccountRecentStats(ctx context.Context, ids []int64, now time.Time) (map[int64]service.AccountRecentStats, error) {
@@ -97,6 +103,14 @@ func (c *gatewayCache) GetAccountRecentStatsWindow(ctx context.Context, ids []in
 				continue
 			}
 			switch name {
+			case service.AccountQueueRejected:
+				stat.QueueRejected += value
+			case service.AccountUpstream429:
+				stat.Upstream429 += value
+			case service.AccountStreamFailure:
+				stat.StreamFailures += value
+			case service.AccountTimeout:
+				stat.Timeouts += value
 			case "s":
 				stat.Successes += value
 			case "f":

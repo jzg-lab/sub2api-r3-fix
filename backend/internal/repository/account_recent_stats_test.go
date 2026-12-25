@@ -83,3 +83,26 @@ func TestAccountRoutingWindowKeepsDefaultStats(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, stats[7].View().Attempts)
 }
+
+func TestAccountRoutingFailureBuckets(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	cache := &gatewayCache{rdb: client}
+	ctx, now := t.Context(), time.Unix(1800000000, 0)
+	for _, kind := range []string{service.AccountUpstream429, service.AccountStreamFailure, service.AccountTimeout, service.AccountQueueRejected} {
+		require.NoError(t, cache.RecordAccountAttempt(ctx, 7, service.AccountAttemptObservation{FailureKind: kind}, now))
+	}
+	stats, err := cache.GetAccountRecentStats(ctx, []int64{7}, now)
+	require.NoError(t, err)
+	v := stats[7].View()
+	require.EqualValues(t, 1, v.QueueRejected)
+	require.EqualValues(t, 1, v.Upstream429)
+	require.EqualValues(t, 1, v.StreamFailures)
+	require.EqualValues(t, 1, v.Timeouts)
+	require.EqualValues(t, 3, v.Attempts)
+	require.EqualValues(t, 3, v.ConsecutiveFailures)
+	stats, err = cache.GetAccountRecentStatsWindow(ctx, []int64{7}, now.Add(time.Minute), 1)
+	require.NoError(t, err)
+	require.Zero(t, stats[7])
+}

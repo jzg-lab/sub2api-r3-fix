@@ -179,6 +179,23 @@ describe('Account routing', () => {
     wrapper.unmount()
   })
 
+  it('shows queue pressure separately from upstream failures even on a qualified route', async () => {
+    const status = {
+      state: 'qualified', rank: 1, rate: 0.05,
+      stats: { queue_rejected: 8, upstream_429: 2, stream_failures: 3, timeouts: 4, admission_success_rate: 0.91 }
+    } as AccountRoutingStatus
+    const wrapper = mount(AccountRoutingStatusCell, { props: { status, rule, priority: 1 }, global: { plugins: [i18n] } })
+    expect(wrapper.text()).toContain('近 10 分钟')
+    expect(wrapper.text()).toContain('网关 429（账号拥堵）8 次')
+    expect(wrapper.text()).toContain('上游 429 · 2 次')
+    expect(wrapper.text()).toContain('断流或流内失败 · 3 次')
+    expect(wrapper.text()).toContain('上游超时 · 4 次')
+    await wrapper.setProps({ status: { ...status, state: 'backup', reasons: ['congestion'],
+      stats: { ...status.stats, admission_success_rate: 0.75 } } })
+    expect(wrapper.text()).toContain('含排队拒绝成功率 75.00%')
+    wrapper.unmount()
+  })
+
   it('shows the group rank and specific failing metrics', async () => {
     const status = { state: 'qualified', rank: 2, rate: 0.3, stats: { ttft_avg_ms: 5100 } } as AccountRoutingStatus
     const wrapper = mount(AccountRoutingStatusCell, { props: { status, rule, priority: 3 }, global: { plugins: [i18n] } })

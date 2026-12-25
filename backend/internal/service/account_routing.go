@@ -42,7 +42,7 @@ func (r AccountRoutingRule) evaluate(stats AccountRecentStats) AccountRoutingSta
 	status := AccountRoutingStatus{State: "qualified", Stats: v}
 	// A route with no observations needs a small initial sample before any
 	// quality signal exists. Success and measured TTFT are immediate gates.
-	if v.Attempts == 0 && v.Attempts < int64(r.MinAttempts) {
+	if v.Attempts == 0 && v.QueueRejected == 0 && v.Attempts < int64(r.MinAttempts) {
 		status.State = "observing"
 		return status
 	}
@@ -70,8 +70,16 @@ func (r AccountRoutingRule) immediateQualityReasons(view AccountRecentStatsView)
 	if r.MaxTTFTSeconds > 0 && view.TTFTAvgMs != nil && *view.TTFTAvgMs > r.MaxTTFTSeconds*1000 {
 		reasons = append(reasons, "ttft")
 	}
-	if r.MinSuccessPct > 0 && (view.SuccessRate == nil || *view.SuccessRate < r.MinSuccessPct/100) {
-		reasons = append(reasons, "success")
+	if r.MinSuccessPct > 0 {
+		minRate := r.MinSuccessPct / 100
+		switch {
+		case view.SuccessRate != nil && *view.SuccessRate < minRate:
+			reasons = append(reasons, "success")
+		case view.AdmissionSuccessRate != nil && *view.AdmissionSuccessRate < minRate:
+			reasons = append(reasons, "congestion")
+		case view.SuccessRate == nil:
+			reasons = append(reasons, "success")
+		}
 	}
 	return reasons
 }
@@ -171,7 +179,7 @@ func (r AccountRoutingRule) order(accounts []*Account, stats map[int64]AccountRe
 // traffic. Cache quality is intentionally deferred until the minimum sample
 // count because it varies with request and user behavior.
 func (r AccountRoutingRule) trialQualityPasses(stats AccountRecentStats) bool {
-	if stats.Successes+stats.Failures == 0 {
+	if stats.Successes+stats.Failures+stats.QueueRejected == 0 {
 		return true
 	}
 	return len(r.immediateQualityReasons(stats.View())) == 0

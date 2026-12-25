@@ -487,7 +487,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 					return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime), ev.err
 				}
 				return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
-					&upstreamAttemptFailure{fmt.Errorf("stream read error: %w", ev.err)}
+					&upstreamAttemptFailure{kind: AccountStreamFailure, cause: fmt.Errorf("stream read error: %w", ev.err)}
 			}
 
 			line := ev.line

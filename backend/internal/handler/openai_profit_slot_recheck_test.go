@@ -147,3 +147,48 @@ func TestOpenAIResponsesRequiredCapabilityForRequest(t *testing.T) {
 	require.Equal(t, service.OpenAIEndpointCapabilityResponses, openAIResponsesRequiredCapabilityForRequest(false, true, service.PlatformOpenAI))
 	require.Equal(t, service.OpenAIEndpointCapabilityChatCompletions, openAIResponsesRequiredCapabilityForRequest(false, true, service.PlatformGrok))
 }
+
+type routingQueueCache struct {
+	service.GatewayCache
+	concurrencyCacheMock
+	canWait      bool
+	observations []service.AccountAttemptObservation
+}
+
+func (r *routingQueueCache) IncrementAccountWaitCount(context.Context, int64, int) (bool, error) {
+	return r.canWait, nil
+}
+func (r *routingQueueCache) GetAccountRecentStats(context.Context, []int64, time.Time) (map[int64]service.AccountRecentStats, error) {
+	return nil, nil
+}
+func (r *routingQueueCache) RecordAccountAttempt(_ context.Context, _ int64, o service.AccountAttemptObservation, _ time.Time) error {
+	r.observations = append(r.observations, o)
+	return nil
+}
+
+func TestOpenAIAccountQueueRejectionObservation(t *testing.T) {
+	cache := &routingQueueCache{}
+	gw := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, cache, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := &OpenAIGatewayHandler{gatewayService: gw, concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatClaude, 0)}
+	for _, tc := range []struct {
+		path string
+		wait bool
+		want int
+	}{
+		{EndpointResponses, false, 1}, {EndpointMessages, true, 1}, {EndpointChatCompletions, false, 1}, {EndpointImagesGenerations, false, 0},
+	} {
+		cache.canWait = tc.wait
+		cache.observations = nil
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("POST", tc.path, nil)
+		selection := &service.AccountSelectionResult{Account: profitSlotTestAccount(1, 1), WaitPlan: &service.AccountWaitPlan{AccountID: 1, MaxConcurrency: 1, MaxWaiting: 1, Timeout: time.Millisecond}}
+		_, result := h.acquireResponsesAccountSlot(c, nil, "", selection, false, new(bool), zap.NewNop())
+		require.Equal(t, openAISlotAcquireFailed, result)
+		require.Equal(t, 429, w.Code)
+		require.Len(t, cache.observations, tc.want)
+		if tc.want > 0 {
+			require.Equal(t, service.AccountQueueRejected, cache.observations[0].FailureKind)
+		}
+	}
+}

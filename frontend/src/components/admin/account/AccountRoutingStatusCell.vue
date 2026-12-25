@@ -10,6 +10,10 @@
       <template v-else-if="status.state === 'qualified'">{{ label('priority') }} {{ priority }} · {{ status.rate }}×</template>
       <template v-else>{{ label(status.unavailable_reason || 'paused') }}</template>
     </div>
+    <div v-if="incidents.length" class="space-y-0.5 text-amber-700 dark:text-amber-300">
+      <div>{{ label('minutes', { n: rule.window_minutes }) }}</div>
+      <div v-for="item in incidents" :key="item">{{ item }}</div>
+    </div>
     <div v-if="status.stats.cache_filtered" class="text-amber-700 dark:text-amber-300">
       {{ label('filteredCacheRouting', { raw: formatPct(status.stats.raw_cache_hit_rate), filtered: formatPct(status.stats.cache_hit_rate) }) }}
     </div>
@@ -25,6 +29,13 @@ const props = defineProps<{ rule: AccountRoutingRule; status?: AccountRoutingSta
 const { t } = useI18n()
 const label = (key: string, values: Record<string, number | string> = {}) => t(`admin.accounts.routing.${key}`, values)
 const formatPct = (value: number | null | undefined) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
+const incidents = computed(() => {
+  const stats = props.status?.stats
+  if (!stats) return []
+  return (['queue_rejected', 'upstream_429', 'stream_failures', 'timeouts'] as const)
+    .filter(key => stats[key])
+    .map(key => label(key, { n: stats[key] ?? 0 }))
+})
 const colors = {
   qualified: 'text-emerald-700 dark:text-emerald-400',
   observing: 'text-gray-600 dark:text-dark-300',
@@ -37,13 +48,15 @@ const reasonText = computed(() => {
     val == null ? '—' : (val * multiplier).toFixed(2) + unit
   return {
     ttft: stats?.ttft_avg_ms == null ? label('noTiming') : label('max_ttft_seconds') + ' ' + fmt(stats.ttft_avg_ms, 0.001, 's'),
+    congestion: label('congestion') + ' ' + fmt(stats?.admission_success_rate, 100, '%'),
     success: label('min_success_pct') + ' ' + fmt(stats?.success_rate, 100, '%'),
     cache: label('min_cache_pct') + ' ' + fmt(stats?.cache_hit_rate, 100, '%')
   }
 })
 const summary = computed(() => {
-  const { ttft, success, cache } = reasonText.value
+  const { ttft, success, cache, congestion } = reasonText.value
   const metrics = props.status?.stats.ttft_avg_ms == null ? [success, cache] : [ttft, success, cache]
+  if (props.status?.stats.admission_success_rate != null) metrics.push(congestion)
   return [label('minutes', { n: props.rule.window_minutes }), ...metrics].join(' · ')
 })
 </script>

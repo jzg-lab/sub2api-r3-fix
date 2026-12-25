@@ -1152,7 +1152,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					}
 				}
 				sendErrorEvent("stream_read_error", disconnectMsg)
-				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, &upstreamAttemptFailure{fmt.Errorf("stream read error: %w", ev.err)}
+				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, &upstreamAttemptFailure{kind: AccountStreamFailure, cause: fmt.Errorf("stream read error: %w", ev.err)}
 			}
 			line := ev.line
 			trimmed := strings.TrimSpace(line)

@@ -219,7 +219,7 @@ func TestRecentStatsCountEachAccountAttemptOnce(t *testing.T) {
 	svc.ObserveAccountAttempt(c, b, &OpenAIForwardResult{}, fmt.Errorf("partial: %w", errMissingStreamTerminal))
 	svc.ObserveAccountAttempt(c, backup, &OpenAIForwardResult{}, nil)
 	require.Equal(t, []int64{1, 2, 3}, cache.ids)
-	require.Equal(t, []AccountAttemptObservation{{}, {}, {Success: true}}, cache.observations)
+	require.Equal(t, []AccountAttemptObservation{{}, {FailureKind: AccountStreamFailure}, {Success: true}}, cache.observations)
 }
 
 func TestRecentStatsHTTPAndRequestScopedErrors(t *testing.T) {
@@ -252,4 +252,57 @@ func TestRecentStatsHTTPAndRequestScopedErrors(t *testing.T) {
 	svc.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 503, RequestScopedTransient: true})
 	svc.ObserveAccountAttempt(c, account, nil, context.Canceled)
 	require.Empty(t, cache.observations)
+}
+
+func TestRecentStatsStreamFailureSurvivesClientCancellation(t *testing.T) {
+	cache := &recentStatsTestCache{}
+	svc := &OpenAIGatewayService{cache: cache, cfg: &config.Config{}}
+	account := &Account{ID: 1, Type: AccountTypeAPIKey, Platform: PlatformOpenAI}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c.Request = httptest.NewRequestWithContext(ctx, "POST", "/v1/responses", nil)
+	const msg = "Upstream response stream timed out"
+	payload := []byte(`{"type":"response.failed","response":{"status":"failed","error":{"code":"upstream_stream_timeout","message":"Upstream response stream timed out"}}}`)
+	resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + string(payload) + "\n\n"))}
+	_, err := svc.handleStreamingResponse(ctx, resp, c, account, time.Now(), "model", "model")
+	var failed *UpstreamFailoverError
+	require.ErrorAs(t, err, &failed)
+	require.NotNil(t, failed.StreamFailedFrame)
+	cancel()
+	svc.ObserveAccountAttempt(c, account, nil, err)
+	require.Equal(t, []AccountAttemptObservation{{FailureKind: AccountTimeout}}, cache.observations)
+	// The old provider failure remains in Ops, but must not be charged to a subsequent attempt.
+	svc.ObserveAccountAttempt(c, account, nil, context.Canceled)
+	svc.ObserveAccountAttempt(c, account, nil, io.ErrUnexpectedEOF)
+	failed.RequestScopedTransient = true
+	svc.ObserveAccountAttempt(c, account, nil, failed)
+	require.Len(t, cache.observations, 1)
+	svc.ObserveAccountAttempt(c, account, &OpenAIForwardResult{ClientDisconnect: true}, openAIObservedError(errors.New(msg), 0, payload, msg))
+	require.Len(t, cache.observations, 2)
+	require.Equal(t, AccountTimeout, cache.observations[1].FailureKind)
+}
+
+func TestRecentStatsFailureKinds(t *testing.T) {
+	cache := &recentStatsTestCache{}
+	svc := &OpenAIGatewayService{cache: cache}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&UpstreamFailoverError{StatusCode: 429}, AccountUpstream429},
+		{openAIHTTPAttemptError(429, nil, "rate limit exceeded", ""), AccountUpstream429},
+		{&UpstreamFailoverError{StatusCode: 504}, AccountTimeout},
+		{errUpstreamStreamIdle, AccountTimeout},
+		{svc.newOpenAIStreamFailoverError(c, &Account{ID: 1, Platform: PlatformOpenAI}, false, "", nil, "OpenAI upstream stream idle timeout before model output"), AccountTimeout},
+		{svc.newOpenAIStreamFailoverError(c, &Account{ID: 1, Platform: PlatformOpenAI}, false, "", nil, "OpenAI stream ended before a terminal event"), AccountStreamFailure},
+		{newOpenAIUpstreamStreamReadError(io.ErrUnexpectedEOF), AccountStreamFailure},
+		{errMissingStreamTerminal, AccountStreamFailure},
+	} {
+		cache.observations = nil
+		svc.ObserveAccountAttempt(c, &Account{ID: 1}, nil, tc.err)
+		require.Equal(t, []AccountAttemptObservation{{FailureKind: tc.want}}, cache.observations)
+	}
 }

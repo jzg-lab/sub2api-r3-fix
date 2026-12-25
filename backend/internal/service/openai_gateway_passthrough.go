@@ -1899,6 +1899,7 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 	if usage, ok := extractOpenAIUsageFromJSONBytes(payload); ok {
 		stopOpenAIReplayAfterUsage(failoverErr, &usage)
 	}
+	failoverErr.streamFailureKind = accountProviderFailureKind(statusCode, message, true)
 	if len(payload) > 0 && account != nil {
 		failoverErr.StreamFailedFrame = &OpenAIStreamFailedFrame{Platform: account.Platform, Payload: payload, Message: message}
 	}
@@ -2389,7 +2390,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			upstreamRequestID,
 			err,
 		)
-		return resultWithUsage(), &upstreamAttemptFailure{fmt.Errorf("stream read error: %w", err)}
+		return resultWithUsage(), &upstreamAttemptFailure{kind: AccountStreamFailure, cause: fmt.Errorf("stream read error: %w", err)}
 	}
 	if sawFailedEvent {
 		return resultWithUsage(), terminalErr
@@ -2510,7 +2511,7 @@ func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c
 	bodyText := string(body)
 	completion, integrityErr := inspectOpenAIResponsesSSECompletion(bodyText)
 	if integrityErr != nil {
-		return nil, &upstreamAttemptFailure{s.writeOpenAINonStreamingProtocolError(resp, c, integrityErr.Error())}
+		return nil, &upstreamAttemptFailure{cause: s.writeOpenAINonStreamingProtocolError(resp, c, integrityErr.Error())}
 	}
 	usage := s.parseSSEUsageFromBody(bodyText)
 	terminalType, terminalPayload := completion.eventType, completion.payload

@@ -546,7 +546,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 					logger.LegacyPrintf("service.gateway", "[Anthropic passthrough] SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, ev.err)
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, ev.err
 				}
-				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, &upstreamAttemptFailure{fmt.Errorf("stream read error: %w", ev.err)}
+				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, &upstreamAttemptFailure{kind: AccountStreamFailure, cause: fmt.Errorf("stream read error: %w", ev.err)}
 			}
 
 			line := ev.line

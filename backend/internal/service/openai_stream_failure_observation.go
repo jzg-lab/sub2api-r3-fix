@@ -16,7 +16,11 @@ func openAIObservedError(err error, status int, payload []byte, message string) 
 	if isOpenAIRequestScopedCapacityShed(message, payload) || !openAIErrorShouldFailover(payload, message, status) {
 		return err
 	}
-	return &upstreamAttemptFailure{err}
+	frame := status == 0 && len(payload) > 0
+	if frame {
+		status = openAIStreamFailureStatus(payload, message)
+	}
+	return &upstreamAttemptFailure{cause: err, kind: accountProviderFailureKind(status, message, frame), providerFrame: frame}
 }
 
 func openAIUsageHasWork(usage *OpenAIUsage) bool {

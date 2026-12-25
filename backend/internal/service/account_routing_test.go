@@ -224,6 +224,13 @@ func TestAccountRoutingOpenAISelection(t *testing.T) {
 					require.EqualValues(t, 3, choose(nil))
 				}
 				require.EqualValues(t, 2, choose(map[int64]struct{}{3: {}}))
+				healthy := cache.stats[3]
+				congested := healthy
+				congested.QueueRejected = 1
+				cache.stats[3] = congested
+				require.EqualValues(t, 2, choose(nil))
+				cache.stats[3] = healthy
+				require.EqualValues(t, 3, choose(nil))
 				slots.acquireResults[3] = false
 				require.EqualValues(t, 2, choose(nil))
 				delete(slots.acquireResults, 3)
@@ -328,4 +335,28 @@ func TestAccountRoutingCacheFilterLegacySettings(t *testing.T) {
 	rule, err = settings.GetAccountRoutingRule(ctx, 2)
 	require.NoError(t, err)
 	require.False(t, rule.CacheFilter.Enabled)
+}
+
+func TestAccountRoutingQueuePressure(t *testing.T) {
+	_, accounts, cache := routingFixture(t, PlatformOpenAI)
+	rule := AccountRoutingRule{Enabled: true, WindowMinutes: 10, MinSuccessPct: 90, MinAttempts: 30, TrialEnabled: true}
+	pool, _ := routingPool(accounts)
+	sample := AccountRecentStats{Successes: 90, QueueRejected: 10}
+	require.Equal(t, "qualified", rule.evaluate(sample).State)
+	sample.QueueRejected++
+	cache.stats[1] = sample
+	cache.stats[5] = AccountRecentStats{QueueRejected: 1}
+	preview, err := BuildAccountRoutingStatus(t.Context(), cache, accounts, rule)
+	require.NoError(t, err)
+	require.Equal(t, 1.0, *preview[1].Stats.SuccessRate)
+	require.Equal(t, 90.0/101, *preview[1].Stats.AdmissionSuccessRate)
+	for _, id := range []int64{1, 5} {
+		require.Equal(t, "backup", preview[id].State)
+		require.Equal(t, []string{"congestion"}, preview[id].Reasons)
+		require.NotContains(t, rule.order(pool, cache.stats, true), id)
+	}
+	require.Equal(t, 1, preview[2].Rank)
+	rule.MinSuccessPct = 0
+	require.Equal(t, "qualified", rule.evaluate(sample).State)
+	require.Equal(t, "observing", rule.evaluate(cache.stats[5]).State)
 }

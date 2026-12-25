@@ -2733,6 +2733,12 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	// 门只存在于调度栈的局部 ctx，必须经选号结果重放到本函数的 ctx 上。
 	ctx := service.ContextWithSelectionProfitGate(c.Request.Context(), selection)
 	account := selection.Account
+	observeQueueRejection := func() {
+		switch GetInboundEndpoint(c) {
+		case EndpointResponses, EndpointResponsesCompact, EndpointChatCompletions, EndpointMessages:
+			h.gatewayService.ObserveAccountQueueRejection(ctx, account)
+		}
+	}
 	if selection.Acquired {
 		latest, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(ctx, account)
 		if vetoed {
@@ -2793,6 +2799,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	if waitErr != nil {
 		reqLog.Warn("openai.account_wait_counter_increment_failed", zap.Int64("account_id", account.ID), zap.Error(waitErr))
 	} else if !canWait {
+		observeQueueRejection()
 		reqLog.Info("openai.account_wait_queue_full",
 			zap.Int64("account_id", account.ID),
 			zap.Int("max_waiting", selection.WaitPlan.MaxWaiting),
@@ -2821,6 +2828,9 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	if err != nil {
 		reqLog.Warn("openai.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 		status, errType, _, message := concurrencyErrorResponse(err, "account")
+		if status == http.StatusTooManyRequests {
+			observeQueueRejection()
+		}
 		writeError(status, errType, message)
 		return nil, openAISlotAcquireFailed
 	}

@@ -198,7 +198,7 @@ func (st *anthropicCompatStream) failure() *anthropicCompatStreamFailure {
 		}
 	case st.readErr != nil && !errors.Is(st.readErr, io.EOF):
 		return &anthropicCompatStreamFailure{
-			err:     &upstreamAttemptFailure{fmt.Errorf("stream usage incomplete: %w", st.readErr)},
+			err:     &upstreamAttemptFailure{kind: AccountStreamFailure, cause: fmt.Errorf("stream usage incomplete: %w", st.readErr)},
 			errType: "stream_read_error",
 			message: "upstream stream disconnected: " + sanitizeStreamError(st.readErr),
 		}

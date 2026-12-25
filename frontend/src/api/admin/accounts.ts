@@ -673,7 +673,7 @@ export interface AccountRoutingStatus {
   rank?: number
   rate: number
   unavailable_reason?: 'limited' | 'overloaded' | 'cooldown' | 'expired' | 'quota' | 'paused'
-  reasons?: ('ttft' | 'success' | 'cache')[]
+  reasons?: ('ttft' | 'success' | 'congestion' | 'cache')[]
   stats: AccountRecentStats
 }
 
@@ -709,6 +709,11 @@ export async function releaseAccountCacheFilter(groupID: number, entry: Pick<Acc
 }
 
 export interface AccountRecentStats {
+  queue_rejected?: number
+  upstream_429?: number
+  stream_failures?: number
+  timeouts?: number
+  admission_success_rate?: number
   successes: number
   failures: number
   attempts: number
