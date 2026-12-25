@@ -653,5 +653,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51850631620"
+  },
+  {
+    "id": "r17-50",
+    "source": "1bbd729838838b338dca57fcd28ac5a21db7aa96",
+    "previous_source": "e9c9e7b8618eb219885697991dc80b3faecfb5c6",
+    "version": "v0.2.30+r17.50",
+    "channel": "ordinary",
+    "summary": "会员中心六档天体、奇点双向镜头、默认皮肤与按需加载。适配控制台和余额框，修正浅色签到可读性和手机余额显示。包含 r17.48 的 OpenAI 排队和上游失败统计。",
+    "review": "公网两处入口及绿槽镜像核对为 r17.47，蓝绿健康，就绪 200。r17.48 的排队拥堵参与分组成功率，不增加转发失败或连续失败，纯取消不处罚。Redis 既有分钟桶追加可选计数，缺省零，旧版忽略，空闲 660 秒过期。会员改动仅在前端与对应内嵌产物，保留等级 ID、后台自定义、门槛、计费和实时钱包行为。沿用逐账号浏览器偏好，旧版忽略视角。相较 r17.49 仅修正会员样式并重建内嵌前端。无持久数据格式、迁移、依赖、配置、插件或运行环境变化，可共存和回退。前端静态检查、类型、3902 项测试、生产构建及 Go 内嵌资源通过。模拟数据复核 20 组冷启动、28 组签到样式、窄屏金额及钱包消费提示。只登记，不准备或切换生产。",
+    "reviewed_by": "Codex 按用户授权核对生产绿槽 r17.47 至会员皮肤及浅色签到和移动端钱包修订的完整差异。",
+    "input_source": "c9d9b6abf047872579e7ba2fb2ffc5f8e572749a",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51853469515"
   }
 ]
