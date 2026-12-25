@@ -169,9 +169,6 @@
 }
 .console-page[data-vip] .checkin-banner .bonus-ticket { background: var(--vip-light); color: #111623; }
 .console-page[data-vip] .checkin-banner .bonus-ticket strong { border-color: var(--vip-tone); }
-[data-vip] .daily-link { color: var(--vip-ink); border-color: var(--vip-edge); }
-.vip-flare .daily-link { box-shadow: inset 0 -2px 0 var(--vip-edge), 0 3px 14px var(--vip-haze); }
-.vip-deep .daily-link svg { filter: drop-shadow(0 0 4px var(--vip-edge)); }
 
 /* The background is an orbital drawing. All positions refer to the same 256 × 720 plate. */
 [data-vip] .sidebar {
@@ -501,7 +498,14 @@
 }
 [data-vip] .signal-actions a:hover, [data-vip] .signal-actions a:focus-visible { color: var(--vip-ink); }
 [data-vip] .signal-stat-strip .signal-metric:hover { border-color: var(--vip-edge); }
-[data-vip] aside:not(.sky-checkin) .daily-link { background: linear-gradient(128deg,var(--vip-mist),transparent),var(--vip-base,white); }
+/* The check-in over the sky always sits on dark glass, even in light mode. */
+[data-vip] aside:not(.sky-checkin) .daily-link {
+  color: var(--vip-ink);
+  border-color: var(--vip-edge);
+  background: linear-gradient(128deg,var(--vip-mist),transparent),var(--vip-base,white);
+}
+.vip-flare aside:not(.sky-checkin) .daily-link { box-shadow: inset 0 -2px 0 var(--vip-edge), 0 3px 14px var(--vip-haze); }
+.vip-deep aside:not(.sky-checkin) .daily-link svg { filter: drop-shadow(0 0 4px var(--vip-edge)); }
 .dark [data-vip] aside:not(.sky-checkin) .daily-link { --vip-base: #111a2a; }
 [data-vip] .console-header .member-link {
   background-image: linear-gradient(108deg,transparent 8%,var(--vip-mist) 86%);
@@ -512,6 +516,7 @@
 [data-sky="galaxy"] .avatar-frame::after { box-shadow: 5px 13px 0 -1px #fff,0 0 7px var(--vip-trim),-32px 22px 0 -1px var(--vip-trim),-27px 2px 0 -1.5px #97f8ff; }
 [data-sky="singularity"] .avatar-frame::before { inset: 13px -9px;transform:rotate(-12deg);box-shadow:0 1px 5px #ffc87e63; }
 @media (max-width: 767px) {
+  [data-vip] .header-wallet > .wallet-ring { gap: 4px; padding-inline: 4px; font-size: 12px; }
   [data-vip] .user-console .signal-workspace-title h1 { font-size: 23px; }
   [data-vip] .signal-metric--balance::before { transform-origin: top right; transform: scale(.66); opacity: .7; }
   [data-vip] .user-console .signal-metric--balance .signal-value { font-size: clamp(17px,5.6vw,23px); }
@@ -679,7 +684,7 @@
   background: color-mix(in srgb, var(--vip-tone) 6%, white);
   box-shadow: 0 3px 12px var(--vip-haze);
 }
-:root:not(.dark) [data-vip] .daily-link { box-shadow: 0 4px 12px var(--vip-haze); }
+:root:not(.dark) [data-vip] aside:not(.sky-checkin) .daily-link { box-shadow: 0 4px 12px var(--vip-haze); }
 :root:not(.dark) .member-standalone[data-vip] .plaza-nav { background-size: auto, auto 133%, auto; }
 @media (max-width: 720px) {
   :root:not(.dark) [data-vip]:not([data-sky="galaxy"]) :is(.profile-overview, .checkin-letter)::before {
