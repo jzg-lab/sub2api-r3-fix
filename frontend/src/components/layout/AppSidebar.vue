@@ -6,6 +6,10 @@
       { '-translate-x-full lg:translate-x-0': !mobileOpen, 'sidebar-user': !isAdmin }
     ]"
   >
+    <span v-if="!isAdmin && !appStore.backendModeEnabled && membership.artReady && membership.effects !== 'off' && membership.themeLevel && membership.visible('/vip')"
+      class="member-rail" aria-hidden="true">
+      <span class="member-flow"></span>
+    </span>
     <!-- Logo/Brand -->
     <div class="sidebar-header" :class="{ 'sidebar-header-collapsed': sidebarCollapsed }">
       <!-- Custom Logo or Default Logo -->
@@ -188,6 +192,7 @@ import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import GuideMenu from './GuideMenu.vue'
 import PersonalWalletCard from './PersonalWalletCard.vue'
+import MemberCrest from '@/components/user/MemberCrest.vue'
 import MemberMark from '@/components/user/MemberMark.vue'
 import { groupMenu, userMenu } from '@/utils/memberMenu'
 import { useMembershipStore } from '@/stores/membership'
@@ -675,6 +680,10 @@ const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 
+const membership = useMembershipStore()
+const MembershipIcon = () => !isAdmin.value && !appStore.backendModeEnabled && membership.themeLevel && membership.effects !== 'off'
+  ? h(MemberCrest, { level: membership.themeLevel, index: membership.themeIndex })
+  : h(Icon, { name: 'sparkles' })
 const userIcons: Record<string, unknown> = {
   '/teams': UsersIcon,
   '/online': { render: () => h(Icon, { name: 'chatBubble' }) },
@@ -682,13 +691,12 @@ const userIcons: Record<string, unknown> = {
   '/dashboard': DashboardIcon, '/keys': KeyIcon, '/usage': ChartIcon,
   '/monitor': SignalIcon, '/available-channels': ChannelIcon, '/quality-test': SignalIcon,
   '/settings/mcp': MCPIcon, '/purchase': RechargeSubscriptionIcon, '/orders': OrderListIcon,
-  '/subscriptions': CreditCardIcon, '/vip': MemberMark, '/redeem': GiftIcon,
+  '/subscriptions': CreditCardIcon, '/vip': MembershipIcon, '/redeem': GiftIcon,
   '/activities': GiftIcon, '/activities/checkin': TicketIcon, '/affiliate': UsersIcon
 }
 const userItems = computed(() => userMenu(appStore.cachedPublicSettings, authStore.isSimpleMode, t)
   .map(item => ({ ...item, icon: userIcons[item.path] ?? (item.group === 'billing' ? TicketIcon : ChartIcon) })))
 
-const membership = useMembershipStore()
 const userSections = computed(() => {
   if (isAdmin.value) return groupMenu(userItems.value.filter(item => item.path !== '/dashboard'))
   return groupMenu(userItems.value, membership.summary?.config.menu)

@@ -1,0 +1,194 @@
+out vec4 rendered;
+
+vec3 pinpoints(vec2 p) {
+ vec2 cell=floor(p);
+ float flux=rand2(cell);
+ vec2 q=fract(p)-.16-.68*vec2(rand(flux*193.),rand(flux*233.));
+ float r2=dot(q,q);
+ return vec3(1.,.86,.71)*pow(flux,13.)*(.85*exp(-r2*1200.)+.06*exp(-r2*70.));
+}
+
+// The close camera is in a local stationary frame at 10.5 M. Each lookup
+// returns the radius in M at the first or second crossing of the disk.
+const float observerU=1./10.5;
+float rayRadius(float x, float phi) {
+ vec2 b=textureLod(paths,vec2(x,phi/TAU+.5/float(textureSize(paths,0).y)),0.).rg;
+ return 514./max(.001,dot(b,vec2(256.,1.)));
+}
+vec3 diskImage(float r,float lambda,float azimuth,float blur) {
+ if(r<5.7||r>46.)return vec3(0.);
+ // Circular geodesic emitter. Lambda is the signed axial angular momentum
+ // per unit photon energy. Shift includes orbital and gravitational terms.
+ float rate=1./(r*sqrt(r));
+ float g=sqrt((1.-3./r)/(1.-2.*observerU))/(1.-lambda*rate);
+ float colorShift=sat((g-.5)*.84);
+ vec3 tint=mix(vec3(1.,.625,.437),vec3(1.,.947,.865),colorShift);
+ float phi=azimuth-time*(cameraRate-omega*pow(6./edgeR,1.5)*rate);
+ vec2 p=vec2(phi/TAU,log(r)*.74);
+ vec3 patches=textureLod(flecks,p+vec2(.17,.33),blur).rgb;
+ float heat=dot(patches,vec3(.39,.21,.17))+.58;
+ float radial=smoothstep(5.7,6.65,r)*exp(-.086*(r-6.))*(1.-smoothstep(27.,46.,r));
+ // The bolometric redshift factor is g^4 before exposure compression.
+ float powerAtEye=radial*sq(g*g);
+ return tint*heat*powerAtEye/(1.+.82*powerAtEye);
+}
+
+vec3 corona(vec2 p,float radius,float pulse) {
+ float r=length(p);
+ float d=r-radius;
+ vec3 c=vec3(.006,.006,.008);
+ if(d<-.88)return c;
+ vec2 dir=p/max(.0001,r);
+ float toward=sat(.5-.5*dir.x);
+ float delta=abs(d);
+ vec3 ivory=vec3(1.,.805,.698);
+ float intensity=(.81+.38*toward)*(1.+.56*pulse);
+ // Short and long wings of the optical glare around the critical curve.
+ float falloff=delta*(1.46-.79*toward)/max(.82,radius);
+ c+=vec3(.469,.388,.352)*exp(-falloff*6.32)*intensity*smoothstep(-.88,-.36,d);
+ c+=ivory*intensity*(.134*exp(-falloff*22.)+.419*exp(-falloff*92.));
+ float width=.0031+.57/size.y;
+ c+=vec3(1.13,1.02,.93)*bell((d-.003)/width)*intensity*.76;
+ if(d<=0.)return c;
+
+ // Map the angular distance from the optical axis to the impact
+ // parameter b/b_crit, b_crit = sqrt(27) M for a non-rotating hole.
+ float critical=sqrt(27.*(1.-2.*observerU))*observerU;
+ float q=r/radius;
+ float impact=q*inversesqrt(1.+sq(critical)*(q*q-1.));
+ float x=sqrt(max(.0,impact-1.));
+ float slope=eyeLift()/observerR;
+ float phi=atan(slope,dir.y);
+ float lambda=-sqrt(27.)*impact*dir.x*inversesqrt(1.+slope*slope);
+ float az=atan(dir.x*sin(phi),cos(phi)*sqrt(1.+slope*slope));
+ float first=rayRadius(x,phi);
+ float second=rayRadius(x,phi+PI);
+ vec3 images=diskImage(first,lambda,az,2.4)+.295*diskImage(second,lambda,az+PI,3.8);
+ c+=intensity*images*.69;
+ float distance=smoothstep(0.,.21,d);
+ float sector=atan(p.y,p.x)/TAU;
+ vec2 wind=vec2(sector+.012*time,1.89*d);
+ float grain=textureLod(flecks,wind,1.5).r;
+ grain+=.42*(textureLod(flecks,wind*vec2(2.,2.07),.82).g-.46);
+ c+=ivory*(.207+.364*toward)*distance*(.418+1.21*grain);
+ c+=ivory*.253*bell((d-.11)/.122)*smoothstep(0.,.058,d);
+ vec2 lens=dir*(.82+impact-1.)*radius;
+ c+=smoothstep(.012,.075,d)*(pinpoints(lens*13.)*.76+pinpoints(lens*24.)*.84);
+ return c;
+}
+
+// The nearest folds mask both the probe and the light behind them. Stop
+// tracing once no appreciable light can reach the eye.
+vec3 accretion(vec3 background, vec2 ray, float clock, vec2 sun, float emission, inout float visibility) {
+ float slopeSq=1.+sq(ray.x);
+ float closest=observerR/slopeSq;
+ float nearSq=observerR*(observerR-closest);
+ float stepR=streamStep(clock);
+ vec3 ivory=vec3(1.,.89,.806);
+ float flare=emission*(1.+.94*ignition());
+ vec3 col=background+ivory*flare*(.59*exp(-length(sun)*11.)+.15*exp(-length(sun)*3.9));
+ if(ray.y<-.048/focal())return col;
+ float edgeZ=orbitDepth(edgeR,closest,nearSq,slopeSq);
+ float lip=(ray.y-eyeLift()/edgeZ)*focal();
+ vec2 pos=vec2(ray.x*edgeZ,observerR-edgeZ);
+ float phi=atan(pos.x,pos.y);
+ float heat=noise1(vec2(1.9*(phi-apparentRate(3.)*clock),lip*6.));
+ float back=exp(-abs(lip)*23.);
+ vec3 edge=vec3(.049,.036,.034)+ivory*(.16+.22*heat)*back;
+ col=mix(col,edge,smoothstep(-.008,.01,lip+.007*(heat-.5)));
+ col+=ivory*.074*exp(-abs(lip)*93.);
+ float glancing=emission*exp(-length(sun)*2.74);
+ // Warm light backscatters off the fine material immediately above the
+ // dense flow. The dark interior is clear above this tangential path.
+ float delta=lip+.059+.027*(heat-.5);
+ float mist=(.063*bell(delta/.056)+.053*bell(delta/.023))*smoothstep(.0,.086,ray.y*focal());
+ float bright=.84*glancing+.18+heat*.24;
+ col+=ivory*bright*mist*(1.+ignition()*.85);
+ float fromLeft=sat(.5-ray.x*.87);
+ float texels=float(textureSize(streams,0).x)/focal();
+ vec3 radiance=vec3(0.);
+ float through=1.;
+ for(int i=layers-1;i>=0;i--) {
+   float layer=float(i)+1.-fract(stepR);
+   float id=streamID(float(i)+floor(stepR));
+   float ring=discRadius(streamRadius(layer));
+   if(ring*ring<nearSq)continue;
+   float z=orbitDepth(ring,closest,nearSq,slopeSq);
+   float h=eyeLift()-ray.y*z;
+   vec2 shape=streamShape(id);
+   if(h>shape.x+1.03*shape.y)continue;
+   float theta=atan(ray.x*z,observerR-z);
+   vec2 coord=dustUV(theta,layer,id,h);
+   if(coord.y<.034)continue;
+   float blur=circleOfConfusion(z);
+   float scale=texels*z*streamPitch(id)/ring;
+   // Integrate the footprint of an 11 ms exposure into the focus blur.
+   float shutter=.011*apparentRate(streamRadius(layer))*ring*focal()/z;
+   float lod=clamp(.5*log2(sq(scale)*(sq(.94/size.y)+sq(blur)+sq(.34*shutter))),0.,5.);
+   vec2 uv=vec2(coord.x,clamp(coord.y,.025,.807));
+   vec4 knot=textureLod(streams,uv,lod);
+   float opacity=dustOpacity(layer,coord.y,knot.a)*smoothstep(.0,.08,ring*ring-nearSq);
+   if(opacity<.002)continue;
+
+   visibility*=1.-opacity*(1.-smoothstep(.83,1.08,z));
+   float depthLight=smoothstep(.52,1.28,z);
+   float inc=incidentLight(layer,id,theta,h);
+   float side=hotspot(theta);
+   float key=mix(knot.r,knot.b,.31*(1.-fromLeft))*side;
+   float keyLight=(.08+.92*inc)*key;
+   float fill=knot.g*(.139+.122*depthLight);
+   vec3 grains=textureLod(flecks,coord*vec2(3.23,1.26)+vec2(.31*id,id),lod+.28).rgb;
+   float fleck=.22+1.06*grains.r+.46*grains.g;
+   float base=.005+.042*grains.b+.089*(1.-depthLight);
+   float pulse=arrival(ring);
+   float distanceLight=.348+.376*depthLight+.112*fromLeft+.75*glancing;
+   float light=(1.22*keyLight+fill)*distanceLight*fleck;
+   vec3 tint=mix(vec3(1.,.847,.749),ivory,depthLight);
+   vec3 scatter=tint*light*(1.+.86*pulse)+vec3(.961,.902,.86)*base;
+   // Occlusion is accumulated before lens glare, including at both feet
+   // of the luminous arc. The same near-side material receives its light.
+   float edgeGlow=exp(-abs(ring-2.22)*4.72)*(.152+.65*glancing);
+   float rimLight=sat(1.08-opacity)*.396+.12*key;
+   scatter+=ivory*glancing*(.08+.27*inc)*(1.-smoothstep(1.1,1.67,z));
+   scatter+=ivory*edgeGlow*(.049+rimLight)*(.65+fleck*.46)*(1.+.98*ignition());
+   radiance+=through*scatter*opacity;
+   through*=1.-opacity;
+   if(through<.009)break;
+ }
+ return radiance+through*col;
+}
+void main(){
+ vec2 uv=gl_FragCoord.xy/size;
+ uv.y=1.-uv.y;
+ float aspect=widthView();
+ float pulse=ignition();
+ float radius=lensSize();
+ vec2 screen=uv*vec2(aspect,1.);
+ vec2 center=focusCenter();
+ if(travel<1.)screen=center+(screen-flightCenter())*(radius/flightRadius());
+ vec3 col=corona(screen-center,radius,pulse);
+ vec2 foot=contact(radius,-1.);
+ vec2 point=screen-axis();
+ vec2 sun=point-foot;
+ vec2 other=point-contact(radius,1.);
+ // Expose for the bright approaching limb when it fills the portrait crop.
+ float emission=.88-.24*lowWindow();
+ float visibility=1.;
+ vec2 ray=diskRay(screen);
+ col=accretion(col,ray,time,sun,emission,visibility);
+ vec3 probe=surveyor(col,screen/vec2(aspect,1.),size,pivot,time,vec2(.404,.537),.546,.72,vec3(1.,.826,.66));
+ // Let the material occlude the probe and particles before lens glare.
+ float scatter;
+ float through=nearTransmission(ray,scatter);
+ float grazing=exp(-length(sun)*2.38);
+ float veilLight=(.451*grazing+scatter*(.688+1.18*grazing))*(1.-.42*lowWindow());
+ vec3 foreground=vec3(.064,.061,.059)+vec3(1.,.907,.836)*veilLight*(1.+.42*pulse);
+ col=mix(foreground,mix(col,probe,visibility),through);
+ float glow=.613*exp(-length(sun)*5.59)+.127*exp(-length(other)*11.9);
+ float streak=(.18*exp(-abs(sun.x)*3.81)+.134*exp(-abs(sun.x)*.29))*bell(sun.y/.012);
+ streak+=.079*exp(-abs(other.y)*117.-abs(other.x)*5.4);
+ col+=vec3(1.,.861,.76)*(glow+streak)*emission*(1.+pulse)*(.73+.27*through*visibility);
+ col*=1.-.20*smoothstep(.35,.82,length(uv-.5));
+ col/=1.+lowWindow()*(.10+.21*pulse)*smoothstep(.29,.95,col.r);
+ rendered=vec4(soften(col),1.);
+}

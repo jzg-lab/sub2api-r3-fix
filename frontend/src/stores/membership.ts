@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { membershipAPI, type MembershipSummary } from '@/api/membership'
 import { useAuthStore } from './auth'
 
-export const effectModes = ['dynamic', 'static', 'off'] as const
+export const effectModes = ['off', 'static', 'dynamic'] as const
 type EffectMode = typeof effectModes[number]
 
 export const useMembershipStore = defineStore('membership', () => {
@@ -24,25 +24,25 @@ export const useMembershipStore = defineStore('membership', () => {
   })
   const themeIndex = computed(() => previewIndex.value >= 0 ? previewIndex.value : skinIndex.value)
   const effects = ref<EffectMode>('dynamic')
-  const violet = ref(false)
+  const artReady = ref(false)
+  const closeUp = ref(true)
   const displayIndex = computed(() => previewIndex.value >= 0 ? previewIndex.value : levelIndex.value)
-  function styledLevel(index: number) {
-    const level = summary.value?.config.levels[index]
-    return level && index >= 5 && violet.value ? { ...level, color: '#8968bf' } : level
-  }
-  const skinLevel = computed(() => styledLevel(skinIndex.value))
-  const displayLevel = computed(() => styledLevel(displayIndex.value))
-  const themeLevel = computed(() => styledLevel(themeIndex.value))
+  const levelAt = (index: number) => summary.value?.config.levels[index]
+  const skinLevel = computed(() => levelAt(skinIndex.value))
+  const displayLevel = computed(() => levelAt(displayIndex.value))
+  const themeLevel = computed(() => levelAt(themeIndex.value))
   const preferenceKey = computed(() => auth.user?.id ? 'member-effects:' + auth.user.id : '')
   watch(preferenceKey, key => {
     previewId.value = ''
     effects.value = 'dynamic'
-    violet.value = false
+    closeUp.value = true
     skinId.value = ''
     if (!key) return
     try {
       skinId.value = localStorage.getItem(key + ':skin') || ''
-      violet.value = localStorage.getItem(key + ':palette') === 'violet'
+      // Keep the original framing for accounts that explicitly chose a legacy palette.
+      const camera = localStorage.getItem(key + ':singularity')
+      closeUp.value = camera ? camera === 'near' : !localStorage.getItem(key + ':palette')
       const saved = localStorage.getItem(key)
       if (saved === 'static' || saved === 'off') effects.value = saved
     } catch { /* Storage may be unavailable in private browsing. */ }
@@ -63,9 +63,9 @@ export const useMembershipStore = defineStore('membership', () => {
     if (effects.value === 'off') setEffects('static')
     savePreference(':skin', skinId.value)
   }
-  function setViolet(on: boolean) {
-    violet.value = on
-    savePreference(':palette', on ? 'violet' : 'gold')
+  function setCloseUp(on: boolean) {
+    closeUp.value = on
+    savePreference(':singularity', on ? 'near' : 'wide')
   }
   function setEffects(mode: EffectMode) {
     if (mode === 'off') previewId.value = ''
@@ -82,7 +82,7 @@ export const useMembershipStore = defineStore('membership', () => {
       skinId.value = ''
       savePreference(':skin', '')
     }
-    if (previewIndex.value < 0 || previewId.value === data.level || !visible('/vip')) previewId.value = ''
+    if (previewIndex.value < 0 || (previewId.value === data.level && skinIndex.value === levelIndex.value) || !visible('/vip')) previewId.value = ''
   }
   async function refresh() {
     const uid = auth.user?.id
@@ -93,5 +93,5 @@ export const useMembershipStore = defineStore('membership', () => {
       if (sequence === request) set(uid, data)
     } catch { /* Preserve the built-in navigation while offline. */ }
   }
-  return { skinIndex, skinLevel, themeIndex, themeLevel, applySkin, summary, levelIndex, previewId, previewIndex, displayIndex, displayLevel, violet, setViolet, visible, refresh, set, effects, setEffects }
+  return { artReady, skinIndex, skinLevel, themeIndex, themeLevel, applySkin, summary, levelIndex, previewId, previewIndex, displayIndex, displayLevel, closeUp, setCloseUp, visible, refresh, set, effects, setEffects }
 })

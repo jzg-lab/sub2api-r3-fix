@@ -19,8 +19,8 @@
             <div class="card divide-y divide-gray-200 dark:divide-dark-700">
               <div v-for="(level,i) in draft.config.levels" :key="level.id" class="space-y-3 p-4 sm:p-5">
                 <div class="flex flex-wrap items-center gap-3">
-                  <MemberCrest :level="level" :index="i" miniature class="w-14" />
-                  <strong>VIP {{ i }}</strong>
+                  <MemberCrest :level="level" :index="i" class="w-10" />
+                  <strong class="break-all">VIP {{ i }} · {{ memberName(level, t) }}</strong>
                   <span class="text-sm text-gray-500 dark:text-gray-400">{{ t('membership.count', { count: data?.counts?.[level.id] ?? 0 }) }}</span>
                   <button v-if="i > 0" class="ml-auto text-sm text-red-600 dark:text-red-400" type="button" @click="draft.config.levels.splice(i,1)">{{ t('membership.remove') }}</button>
                 </div>
@@ -72,13 +72,13 @@
         <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('membership.assignHint') }}</p>
         <div class="card divide-y divide-gray-200 dark:divide-dark-700">
           <div v-for="user in data.items" :key="user.id" class="grid items-center gap-3 p-4 sm:grid-cols-[1.2fr_1fr_1fr]">
-            <div class="min-w-0 break-words text-sm"><strong>{{ user.email }}</strong><p>#{{ user.id }} · {{ data.config.levels.find(l => l.id === user.level)?.name }}</p></div>
+            <div class="min-w-0 break-words text-sm"><strong>{{ user.email }}</strong><p>#{{ user.id }} · {{ displayName(user.level) }}</p></div>
             <div class="text-sm tabular-nums">{{ t('membership.lifetime') }} ${{ user.total.toLocaleString(locale,{maximumFractionDigits:8}) }}
               <p class="text-xs text-gray-500 dark:text-gray-400">{{ gap(user.total) }}</p>
             </div>
             <select :value="user.manual_level || ''" :aria-label="t('membership.assigned')" class="input" :disabled="busy" @change="assign(user, $event)">
               <option value="">{{ t('membership.auto') }}</option>
-              <option v-for="l in data.config.levels" :key="l.id" :value="l.id">{{ l.name }}</option>
+              <option v-for="l in data.config.levels" :key="l.id" :value="l.id">{{ memberName(l, t) }}</option>
             </select>
           </div>
           <div class="flex items-center justify-end gap-3 p-4 text-sm">
@@ -106,6 +106,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import MemberCrest from '@/components/user/MemberCrest.vue'
 import { membershipAPI, menuGroups, type MemberList, type Rules, type MenuRule, type MenuGroup } from '@/api/membership'
 import { codeShop } from '@/utils/recharge'
+import { memberName } from '@/utils/memberFinish'
 import { menuRules, userMenu } from '@/utils/memberMenu'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useMembershipStore } from '@/stores/membership'
@@ -162,9 +163,13 @@ function addLevel() {
   levels.push({ id: Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(16)).join('-'), name: 'VIP ' + levels.length, threshold: levels[levels.length - 1].threshold + 1000,
     rate: 0, reward: 0, note: '', color: '#5271bd', icon: 'star' })
 }
+function displayName(id: string) {
+  const level = data.value?.config.levels.find(item => item.id === id)
+  return level ? memberName(level, t) : ''
+}
 function gap(total: number) {
   const next = data.value?.config.levels.find(l => l.threshold > total)
-  return next ? t('membership.gap', { amount: '$' + (next.threshold - total).toLocaleString(locale.value,{maximumFractionDigits:8}), name: next.name }) : t('membership.top')
+  return next ? t('membership.gap', { amount: '$' + (next.threshold - total).toLocaleString(locale.value,{maximumFractionDigits:8}), name: memberName(next, t) }) : t('membership.top')
 }
 async function preview() {
   if (!draft.value || busy.value) return

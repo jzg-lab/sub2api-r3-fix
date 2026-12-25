@@ -5,7 +5,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import AppLayout from '../AppLayout.vue'
 import MemberSurface from '../MemberSurface.vue'
 import { useMembershipStore } from '@/stores/membership'
-import { memberFinish } from '@/utils/memberFinish'
+import { customMark, memberFinish, memberName, memberTone } from '@/utils/memberFinish'
+import MemberCrest from '@/components/user/MemberCrest.vue'
 
 const auth = reactive({ user: { id: 7, role: 'user' } })
 const app = reactive({ sidebarCollapsed: false, backendModeEnabled: false })
@@ -33,35 +34,48 @@ beforeEach(() => {
   setActivePinia(createPinia())
   localStorage.removeItem('member-effects:7')
   localStorage.removeItem('member-effects:7:palette')
+  localStorage.removeItem('member-effects:7:singularity')
+  localStorage.removeItem('member-effects:8:singularity')
   localStorage.removeItem('member-effects:7:skin')
   route.meta.requiresAdmin = false
   route.path = '/vip'
   auth.user.id = 7
   useMembershipStore().set(7, summary)
+  useMembershipStore().artReady = true
 })
 
 it('previews the selected ornamentation across console routes without changing membership', async () => {
+  route.path = '/dashboard'
   const view = render()
-  let threads = 0
+  const skins = ['comet', 'moon', 'planet', 'star', 'galaxy', 'singularity', 'singularity']
   for (const [rank, level] of levels.entries()) {
     useMembershipStore().previewId = level.id
-    await nextTick()
+    await vi.dynamicImportSettled()
     expect(useMembershipStore().displayIndex).toBe(rank)
     expect(useMembershipStore().displayLevel?.id).toBe(level.id)
-    expect(view.findAll('.filigree').length).toBe(rank >= 4 ? 4 : rank === 3 ? 2 : 0)
-    expect(view.attributes('data-vip')).toBe(rank ? String(rank) : undefined)
-    if (!rank) continue
-    const paths = view.findAll('.etching path')
-    expect(paths.every(p => p.element instanceof SVGElement)).toBe(true)
-    const count = view.get('.etching .threads').attributes('d').split('M').length - 1
-    expect(count).toBeGreaterThan(threads)
-    threads = count
+    expect(view.attributes('data-vip')).toBe(String(rank))
+    expect(view.attributes('data-sky')).toBe(skins[rank])
+    expect(view.attributes('style')).toContain('--vip-day')
+    expect(view.attributes('style')).not.toContain('undefined')
+    expect(view.find('.member-sky canvas').exists()).toBe(false)
+    expect(view.find('.sky-edge').exists()).toBe(rank >= 2)
+    expect(view.find('.sky-field .member-flow').exists()).toBe(rank === 3 || rank === 4)
+    if (rank === 4) {
+      const { style } = view.element as HTMLElement
+      for (const mode of ['day', 'night']) {
+        expect(style.getPropertyValue(`--vip-${mode}-side`)).toBe(style.getPropertyValue(`--vip-${mode}`))
+      }
+    }
+    expect(view.find('.sky-flame').exists()).toBe(rank === 3)
+    expect(view.find('.sky-lens').exists()).toBe(rank >= 5)
+    expect(view.findAll('.sky-sparks i').length).toBeGreaterThanOrEqual(rank + 1)
   }
   expect(memberFinish(levels[6], 6)).toBe(5)
   expect(useMembershipStore().levelIndex).toBe(2)
   route.path = '/activities/checkin'
   await nextTick()
   expect(view.attributes('data-vip')).toBe('6')
+  expect(view.find('.sky-horizon').exists()).toBe(false)
   await view.get('.member-preview').trigger('click')
   expect(useMembershipStore().displayLevel?.id).toBe('silver')
   expect(view.attributes('data-vip')).toBe('2')
@@ -107,7 +121,7 @@ it('saves unlocked skins without changing the real badge, restores them after pr
   view.unmount()
 })
 
-it('reserves the dark light-mode sidebar and pass for the highest black-gold or custom tier', async () => {
+it('reserves a dark light-mode sidebar for the highest singularity or custom tier', async () => {
   const store = useMembershipStore()
   const view = render()
   for (const size of [5, 6, 7]) {
@@ -118,7 +132,7 @@ it('reserves the dark light-mode sidebar and pass for the highest black-gold or 
       expect(view.classes().includes('vip-top')).toBe(rank >= 5 && rank === size - 1)
     }
   }
-  store.setViolet(true)
+  store.setCloseUp(false)
   await nextTick()
   expect(view.classes()).toContain('vip-top')
   store.setEffects('off')
@@ -127,22 +141,30 @@ it('reserves the dark light-mode sidebar and pass for the highest black-gold or 
   view.unmount()
 })
 
-it('keeps the optional palette local to the account and leaves real level values intact', async () => {
+it('keeps the camera local to the account without changing the level, badge or custom color', async () => {
   const store = useMembershipStore()
   store.previewId = 'diamond'
   const view = render()
-  expect(view.classes()).not.toContain('vip-violet')
-  store.setViolet(true)
+  expect(view.attributes('data-view')).toBe('near')
+  expect(view.attributes('data-sky')).toBe('singularity')
+  const near = view.attributes('style')
+  store.setCloseUp(false)
   await nextTick()
-  expect(view.classes()).toContain('vip-violet')
-  expect(store.displayLevel?.color).toBe('#8968bf')
+  expect(view.attributes('data-view')).toBe('wide')
+  expect(view.attributes('data-sky')).toBe('singularity')
+  expect(view.attributes('style')).not.toBe(near)
+  expect(view.attributes('style')).toContain('#123455')
+  expect(store.displayLevel?.color).toBe('#123455')
   expect(store.summary?.config.levels[5].color).toBe('#123455')
   expect(store.summary?.level).toBe('silver')
+  expect(localStorage.getItem('member-effects:7:singularity')).toBe('wide')
   auth.user.id = 8
-  expect(store.violet).toBe(false)
+  expect(store.closeUp).toBe(true)
   auth.user.id = 7
-  expect(store.violet).toBe(true)
+  expect(store.closeUp).toBe(false)
   expect(store.displayLevel?.color).toBe('#123452')
+  await nextTick()
+  expect(view.attributes('data-view')).toBeUndefined()
   store.setEffects('off')
   store.previewId = 'base'
   await nextTick()
@@ -153,6 +175,73 @@ it('keeps the optional palette local to the account and leaves real level values
   view.unmount()
 })
 
+it('starts legacy palettes in the wide view and respects a later choice on every page', async () => {
+  auth.user.id = 8
+  localStorage.setItem('member-effects:7:palette', 'violet')
+  auth.user.id = 7
+  const store = useMembershipStore()
+  store.set(7, { ...summary, level: 'diamond' })
+  const view = render()
+  expect(view.attributes('data-view')).toBe('wide')
+  store.setCloseUp(true)
+  auth.user.id = 8
+  auth.user.id = 7
+  route.path = '/dashboard'
+  await nextTick()
+  expect(view.attributes('data-view')).toBe('near')
+  expect(localStorage.getItem('member-effects:7:singularity')).toBe('near')
+  expect(localStorage.getItem('member-effects:7:palette')).toBe('violet')
+  expect(view.find('canvas').exists()).toBe(false)
+  store.applySkin(3)
+  await nextTick()
+  expect(view.attributes('data-view')).toBeUndefined()
+  expect(store.displayIndex).toBe(5)
+  expect(view.attributes('data-sky')).toBe('star')
+  view.unmount()
+})
+
+it('only animates visible console headers and disconnects on static or membership pages', async () => {
+  const observe = vi.fn()
+  const disconnect = vi.fn()
+  let notify!: (entries: { isIntersecting: boolean }[]) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    observe = observe
+    disconnect = disconnect
+    constructor(callback: typeof notify) { notify = callback }
+  })
+  route.path = '/keys'
+  const view = render()
+  try {
+    await vi.dynamicImportSettled()
+    const sky = view.get('.member-sky')
+    expect(observe).toHaveBeenCalledWith(sky.element)
+    expect(sky.classes()).not.toContain('in-view')
+    notify([{ isIntersecting: true }])
+    await nextTick()
+    expect(sky.classes()).toContain('in-view')
+    route.path = '/activities/checkin'
+    await nextTick()
+    expect(view.find('.sky-horizon').exists()).toBe(false)
+    expect(view.get('.member-sky').classes()).toContain('in-view')
+    notify([{ isIntersecting: false }])
+    await nextTick()
+    expect(sky.classes()).not.toContain('in-view')
+    const store = useMembershipStore()
+    store.setEffects('static')
+    await nextTick()
+    expect(disconnect).toHaveBeenCalledTimes(1)
+    store.setEffects('dynamic')
+    await nextTick()
+    expect(observe).toHaveBeenCalledTimes(2)
+    route.path = '/vip'
+    await nextTick()
+    expect(disconnect).toHaveBeenCalledTimes(2)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
 it('persists effects per account and removes decoration when disabled', async () => {
   const store = useMembershipStore()
   const view = render()
@@ -160,6 +249,7 @@ it('persists effects per account and removes decoration when disabled', async ()
   store.setEffects('static')
   await nextTick()
   expect(view.attributes('data-effects')).toBe('static')
+  await vi.dynamicImportSettled()
   expect(view.find('.member-sky').exists()).toBe(true)
   auth.user.id = 8
   await nextTick()
@@ -206,4 +296,78 @@ it('decorates a standalone plaza without adding a sidebar or mutating the accoun
   expect(view.attributes('data-vip')).toBe('2')
   expect(view.find('.member-preview').exists()).toBe(false)
   view.unmount()
+})
+
+it('translates only the built-in defaults and honors custom names, colors and badges', () => {
+  const name = (key: string) => key
+  const star = { ...levels[3], name: '黄金会员', color: '#C49029', icon: 'crown' }
+  expect(memberName(star, name)).toBe('membership.sky.star')
+  expect(memberFinish(star, 1)).toBe(3)
+  expect(customMark(star)).toBe(false)
+  const custom = { ...star, name: '晨光', color: '#18bc9c', icon: 'shield' }
+  expect(memberName(custom, name)).toBe('晨光')
+  expect(memberTone(custom)).toBe('#18bc9c')
+  expect(memberName({ ...star, id: 'my-level' }, name)).toBe('黄金会员')
+  const crest = mount(MemberCrest, { props: { level: custom, index: 1 } })
+  expect(crest.getComponent({ name: 'MemberMark' }).props('icon')).toBe('shield')
+  crest.unmount()
+  expect(star.name).toBe('黄金会员')
+  expect(star.color).toBe('#C49029')
+})
+
+it('preserves the selected theme on a standalone route and never leaks it onto the admin root', async () => {
+  const store = useMembershipStore()
+  store.applySkin(0)
+  store.previewId = 'platinum'
+  route.path = '/model-plaza'
+  const view = mount(MemberSurface)
+  expect(view.attributes('data-sky')).toBe('galaxy')
+  expect(view.find('canvas').exists()).toBe(false)
+  route.path = '/admin'
+  await nextTick()
+  expect(view.attributes('data-vip')).toBeUndefined()
+  expect(view.find('.member-preview').exists()).toBe(false)
+  route.path = '/dashboard'
+  await nextTick()
+  await view.get('.member-preview').trigger('click')
+  expect(view.attributes('data-sky')).toBe('comet')
+  expect(store.displayIndex).toBe(2)
+  view.unmount()
+})
+
+it('leaves the dashboard usable until load and idle, cancelling a pending skin when disabled', async () => {
+  const store = useMembershipStore()
+  store.artReady = false
+  route.path = '/dashboard'
+  let idle!: () => void
+  const schedule = vi.fn((fn: () => void) => { idle = fn; return 25 })
+  const cancel = vi.fn()
+  vi.stubGlobal('requestIdleCallback', schedule)
+  vi.stubGlobal('cancelIdleCallback', cancel)
+  const state = vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
+  const view = render()
+  try {
+    expect(view.find('main').exists()).toBe(true)
+    expect(view.attributes('data-vip')).toBeUndefined()
+    expect(schedule).not.toHaveBeenCalled()
+    state.mockReturnValue('complete')
+    window.dispatchEvent(new Event('load'))
+    expect(schedule).toHaveBeenCalledOnce()
+    expect(view.find('.member-sky').exists()).toBe(false)
+    store.setEffects('off')
+    await nextTick()
+    expect(cancel).toHaveBeenCalledWith(25)
+    expect(view.attributes('style')).toBeUndefined()
+    store.setEffects('static')
+    await nextTick()
+    idle()
+    await nextTick()
+    await vi.dynamicImportSettled()
+    expect(view.attributes('data-sky')).toBe('planet')
+    expect(view.find('.member-sky').exists()).toBe(true)
+  } finally {
+    view.unmount()
+    state.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })
