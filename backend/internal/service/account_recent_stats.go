@@ -281,7 +281,7 @@ func recordAccountAttempt(c *gin.Context, cache GatewayCache, account *Account, 
 	if disconnected || c.Request.Context().Err() != nil {
 		var observed *upstreamAttemptFailure
 		hasFrame := failure != nil && failure.StreamFailedFrame != nil && len(failure.StreamFailedFrame.Payload) > 0
-		if !hasFrame && !(errors.As(err, &observed) && observed.providerFrame) {
+		if !hasFrame && (!errors.As(err, &observed) || !observed.providerFrame) {
 			return
 		}
 	}
