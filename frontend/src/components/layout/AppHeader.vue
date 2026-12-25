@@ -2,7 +2,7 @@
   <header class="console-header glass sticky top-0 z-30 border-b border-gray-200/50 dark:border-dark-700/50">
     <div class="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 md:px-6">
       <!-- Left: Mobile Menu Toggle + Page Title -->
-      <div class="flex min-w-0 shrink-0 items-center gap-2 sm:gap-4 lg:shrink">
+      <div class="header-heading flex min-w-0 shrink-0 items-center gap-2 sm:gap-4 lg:shrink">
         <button
           @click="toggleMobileSidebar"
           class="btn-ghost btn-icon shrink-0 lg:hidden"
@@ -22,7 +22,7 @@
       </div>
 
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
-      <div class="header-controls flex min-w-0 items-center gap-1 sm:gap-2 xl:gap-3">
+      <div class="header-actions header-controls flex min-w-0 items-center gap-1 sm:gap-2 xl:gap-3">
         <!-- Announcement Bell -->
         <AnnouncementBell v-if="user" />
 
@@ -34,7 +34,7 @@
           :title="t('nav.docs')"
           target="_blank"
           rel="noopener noreferrer"
-          class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
+          class="header-docs hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
         >
           <Icon name="book" size="sm" />
           <span class="hidden xl:inline">{{ t('nav.docs') }}</span>
@@ -48,7 +48,7 @@
           @focus="warmPlaza"
           :title="t('nav.modelPlaza')"
           :aria-label="t('nav.modelPlaza')"
-          class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+          class="header-plaza flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
         >
           <Icon name="grid" size="sm" />
           <span class="hidden xl:inline">{{ t('nav.modelPlaza') }}</span>
@@ -61,11 +61,12 @@
         <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" class="header-subscriptions" />
 
         <router-link v-if="user && memberLevel && membership.visible('/vip') && !appStore.backendModeEnabled"
-          to="/vip" :title="memberLevel.name" :style="{ backgroundColor: 'color-mix(in srgb, ' + memberLevel.color + ' 18%, transparent)' }"
+          to="/vip" :title="memberName(memberLevel, t)" :style="{ '--badge-tone': memberTone(memberLevel) }"
           class="member-link flex shrink-0 items-center gap-1 rounded-lg py-1 pl-1 pr-2 text-xs font-bold text-gray-900 dark:text-gray-100">
-          <MemberCrest :key="memberLevel.id" :level="memberLevel" :index="badgeIndex" class="hidden w-8 sm:block" miniature />
+          <MemberCrest v-if="membership.effects !== 'off'" :key="memberLevel.id" :level="memberLevel" :index="badgeIndex" class="hidden w-[18px] sm:block" />
           VIP {{ badgeIndex }}
-          <span v-if="badgeIndex !== membership.levelIndex" class="text-[10px] font-medium">{{ t('membership.badgePreview') }}</span>
+          <span v-if="membership.effects !== 'off'" class="member-title hidden max-w-28 truncate xl:inline">· {{ memberName(memberLevel, t) }}</span>
+          <span v-if="!adminPage && membership.previewIndex >= 0" class="text-[10px] font-medium">{{ t('membership.badgePreview') }}</span>
         </router-link>
         <HeaderWallet v-if="user" @open="closeDropdown" />
 
@@ -87,7 +88,7 @@
                 <span v-else>{{ userInitials }}</span>
               </div>
             </div>
-            <div class="hidden max-w-32 text-left xl:block">
+            <div class="header-name hidden max-w-32 text-left xl:block">
               <div class="truncate text-sm font-medium text-gray-900 dark:text-white">
                 {{ displayName }}
               </div>
@@ -228,6 +229,7 @@ import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import HeaderWallet from './HeaderWallet.vue'
 import { walletMoney } from '@/stores/personalWallet'
+import { memberName, memberTone } from '@/utils/memberFinish'
 import MemberCrest from '@/components/user/MemberCrest.vue'
 import { useMembershipStore } from '@/stores/membership'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
@@ -249,7 +251,7 @@ const onboardingStore = useOnboardingStore()
 
 const user = computed(() => authStore.user)
 const membership = useMembershipStore()
-const adminPage = computed(() => route.meta.requiresAdmin || route.path.startsWith('/admin/'))
+const adminPage = computed(() => route.meta.requiresAdmin || route.path === '/admin' || route.path.startsWith('/admin/'))
 const badgeIndex = computed(() => adminPage.value ? membership.levelIndex : membership.displayIndex)
 const memberLevel = computed(() => adminPage.value ? membership.summary?.config.levels[badgeIndex.value] : membership.displayLevel)
 const dropdownOpen = ref(false)

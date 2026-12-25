@@ -1,0 +1,31 @@
+词源点 · 行星皮肤的地球数据
+
+地表与地形
+NASA Earth Observatory, Blue Marble Next Generation, August 2004, Reto Stöckli.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/
+
+高程
+NASA Earth Observatory, Jesse Allen. GEBCO, British Oceanographic Data Centre.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/topography-bathymetry-maps/
+
+云层
+NASA Earth Observatory, The Blue Marble, Reto Stöckli and Robert Simmon.
+https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/
+
+夜间灯光
+NASA Earth Observatory, Black Marble 2016, Suomi NPP VIIRS.
+https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+
+以上资料经过缩放、通道提取、调色和压缩，用于实时渲染。行星侧栏与浅色页头也用夜间灯光数据绘制城市分布，低轨卫星和轨迹为示意。地表、云和灯光来自不同时期。光照、视角与自转是艺术演示。
+
+词源点 · 卫星皮肤的月球数据
+
+NASA’s Scientific Visualization Studio, CGI Moon Kit, Ernie Wright (USRA).
+Lunar Reconnaissance Orbiter (LRO), LROC WAC color mosaic and LOLA elevation map.
+https://science.nasa.gov/svs/cgi-moon-kit/
+
+月面反照率和地形高程经缩放、灰度处理和压缩，合并为一张单通道纹理。地形起伏与光照经过艺术调整。
+
+词源点 · 星系皮肤
+
+日常页面的旋臂取自用户提供的浅色星系参考图，经投影校正、补全画面边缘、调色与压缩处理。深浅色各使用一张星盘，亮核位置和观察角度保持固定。
