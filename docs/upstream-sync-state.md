@@ -39,6 +39,7 @@
 
 - 用户授权将本地健康路由修订合入主线，运行 CI，通过后登记候选。无上游更新或生产切换。主线从 `84632df4514d6ba241fbcae6d24007d93a3a59cb` 快进合入 `codex/routing-health` 的 `c06f200ad41b0ac7ce96b0a59189dcc3da23725d`。固定基线 Go lint 报 QF1001，等价改写取消判断后代码为 `e7161b29a9b105fd0f4ebb9e2b9250e5ff3647c3`。
 - 生产绿槽 r17.47 `e9c9e7b8618eb219885697991dc80b3faecfb5c6`。保留优质档顺位与健康会话，统计口径见[分组自定义路由](local-customizations.md#分组自定义路由)。本地四包单测及定向竞态通过，前端 12 文件 78 项、类型、改动文件 ESLint 及临时目录构建通过，保留 jsdom 网络及大分块提示。条件改写后主线定向四包测试和固定基线增量 lint 通过。未做生产流量复现。
+- 审核提交 `f26f9724a9d5e2d9f83bb69ca93cee504bf9cb8c` 的 [CI #197](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/51794063680) 八项成功，包含后端单元与集成、真实 Nginx SSE/WebSocket 交接、全量前端测试与内嵌 Linux 构建、部署脚本、Go lint、前后端安全检查和普通候选登记。标签 `deployment-candidate/r17.48` 固定 `v0.2.30+r17.48`（`fc24f2834b4669c525293c1edf8359cd2b484974`），相对审核源仅改 VERSION。登记提交 `689121906ef0615015e48f7ab34860a35919bedc` 仅追加一条清单，已核对前版 r17.47、源码及 CI 链接。止于登记，未准备或部署。
 
 ## 充值页默认选项（北京时间 2026-12-24）
 
