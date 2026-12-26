@@ -54,10 +54,11 @@ import { useI18n } from 'vue-i18n'
 import type { Level } from '@/api/membership'
 import Icon from '@/components/icons/Icon.vue'
 import { memberArt, memberFinish, memberName, skyName } from '@/utils/memberFinish'
+import type { SkyQuality } from '@/stores/membership'
 import { useSky } from './useSky'
 
-const props = defineProps<{ level: Level; index: number; levels: Level[]; animated: boolean; closeUp: boolean }>()
-const emit = defineEmits<{ select: [index: number]; camera: [near: boolean] }>()
+const props = defineProps<{ level: Level; index: number; levels: Level[]; animated: boolean; closeUp: boolean; quality?: SkyQuality }>()
+const emit = defineEmits<{ select: [index: number]; camera: [near: boolean]; slow: [] }>()
 const { t } = useI18n()
 const canvas = ref<HTMLCanvasElement | null>(null)
 const viewer = ref<HTMLDialogElement | null>(null)
@@ -72,9 +73,9 @@ const effect = computed(() => t('membership.pulse.' + sky.value))
 const posters = import.meta.glob<string>('../../../assets/member/scene/*.webp', { eager: true, import: 'default', query: '?no-inline' })
 const poster = computed(() => posters['../../../assets/member/scene/' + art.value + '.webp'])
 const portrait = computed(() => posters['../../../assets/member/scene/' + art.value + '-portrait.webp'])
-const { ready, failed, paused, reduced, press, move, release, leave, pulse, activate } = useSky(canvas, scene, expanded)
+const { ready, failed, paused, reduced, press, move, release, leave, pulse, activate } = useSky(canvas, scene, expanded, computed(() => props.quality ?? 'high'), () => emit('slow'))
 const supported = typeof ResizeObserver !== 'undefined' && typeof IntersectionObserver !== 'undefined' && typeof WebGL2RenderingContext !== 'undefined'
-const interactive = computed(() => props.animated && supported && !reduced.value && !failed.value)
+const interactive = computed(() => props.animated && props.quality !== 'static' && supported && !reduced.value && !failed.value)
 const playLabel = computed(() => t(paused.value ? 'membership.playSky' : 'membership.pauseSky'))
 
 function open() {

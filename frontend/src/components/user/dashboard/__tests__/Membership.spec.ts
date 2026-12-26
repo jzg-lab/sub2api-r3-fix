@@ -150,7 +150,15 @@ it('keeps the real rate, next threshold and wallet when wearing a lower skin, an
   await view.get('.skin-bar button').trigger('click')
   expect(store.previewId).toBe('')
   expect(store.skinIndex).toBe(store.levelIndex)
-  const plain = view.get('.appearance button:first-child')
+  const choices = view.findAll('.appearance button')
+  expect(choices.map(choice => choice.text())).toEqual(['默认皮肤', '静态星空', '节能模式', '自动适配', '极致画质'])
+  for (const [i, mode] of ['static', 'eco', 'dynamic', 'ultra'].entries()) {
+    await choices[i + 1].trigger('click')
+    expect(choices[i + 1].attributes('aria-pressed')).toBe('true')
+    expect(localStorage.getItem('member-effects:7')).toBe(mode)
+    expect(store.levelIndex).toBe(1)
+  }
+  const plain = choices[0]
   expect(plain.text()).toBe('默认皮肤')
   await plain.trigger('click')
   await flushPromises()

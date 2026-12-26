@@ -10,10 +10,11 @@
       }
     ]"
     :data-vip="theme?.rank" :data-resting="hidden || undefined" :data-effects="enabled ? membership.effects : undefined"
-    :data-view="theme?.view" :data-sky="theme?.sky" :data-page="theme ? route.path : undefined" :style="theme?.variables">
-    <MemberBackdrop v-if="theme" :key="theme.art" :rank="theme.rank" :finish="theme.finish"
+    :data-view="theme?.view" :data-sky="theme?.sky" :data-page="theme ? route.path : undefined" :data-quality="theme ? membership.quality : undefined" :style="theme?.variables">
+    <MemberBackdrop v-if="theme" :key="theme.art" :finish="theme.finish"
       :collapsed="!!collapsed" :standalone="!consoleLayout"
       :banner="!!consoleLayout && !['/vip', '/profile', '/activities/checkin', '/model-plaza'].includes(route.path)"
+      :near="theme.view === 'near'" :quality="membership.quality" :hidden="hidden" @slow="membership.reduceQuality"
       :loop="route.path !== '/vip' && membership.effects === 'dynamic'" />
     <div v-else-if="consoleLayout" class="pointer-events-none fixed inset-0 console-grid"></div>
     <button v-if="preview >= 0" class="member-preview" @click="membership.previewId = ''">

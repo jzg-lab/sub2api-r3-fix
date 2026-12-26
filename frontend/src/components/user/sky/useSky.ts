@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { skies } from './scenes'
+import type { SkyQuality } from '@/stores/membership'
 import type { cameraMotion } from './camera'
 import { useSkyVisibility } from '@/composables/useSkyVisibility'
 import type { createRenderer, Frame } from './renderer'
@@ -9,7 +10,7 @@ type Draw = (frame: Frame) => void
 const clamp = (v: number) => Math.min(1, Math.max(-1, v))
 
 // The live sky exists only on /vip, never in the app shell or gallery thumbnails.
-export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>, expanded: Ref<boolean>) {
+export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>, expanded: Ref<boolean>, quality: Ref<SkyQuality>, slow: () => void) {
   const ready = ref(false)
   const failed = ref(false)
   const paused = ref(false)
@@ -50,7 +51,8 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
   function resize() {
     const el = canvas.value
     if (!el || !width || !height) return
-    const limit = scene.value === 4 ? 2750000 : expanded.value ? 2016000 : 1390000
+    const limit = quality.value === 'lite' ? (scene.value === 4 ? 860000 : 610000)
+      : scene.value === 4 ? 2750000 : expanded.value || quality.value === 'ultra' ? 2016000 : 1390000
     const ratio = Math.min(window.devicePixelRatio || 1, 1.8, Math.sqrt(limit / (width * height))) * resolution
     const w = Math.max(2, Math.round(width * ratio))
     const h = Math.max(2, Math.round(height * ratio))
@@ -79,20 +81,24 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
     if (!draw || !visible.value || paused.value) return
     if (!previous) previous = due = now
     const responsive = scene.value >= 5 || drag || (frame.wave >= 0 && frame.wave < 4.9)
-    const interval = 1000 / (responsive ? 60 : 30)
+    const interval = 1000 / (quality.value === 'lite' ? (responsive ? 24 : 20) : responsive ? 60 : 30)
     if (now >= due - 1) {
       const elapsed = now - previous
-      const seconds = Math.min(1 / 24, elapsed / 1000)
+      const seconds = Math.min(quality.value === 'lite' ? .075 : 1 / 24, elapsed / 1000)
       previous = now
       // Rebase missed deadlines without waiting a second interval or bursting to catch up.
       due = Math.max(due + interval, now + interval * .5)
-      if (elapsed > interval * 1.72 && elapsed < 240) misses++
+      if (elapsed > interval * 1.72 && elapsed < 1000 && document.hasFocus()) misses++
       else if (elapsed > 0) misses = Math.max(0, misses - 1)
       const floor = scene.value === 4 ? .88 : .70
       if (misses > 18 && resolution > floor) {
         resolution = Math.max(floor, resolution * .84)
         misses = 0
         resize()
+      }
+      if (misses > 42) {
+        misses = 0
+        slow()
       }
       // Follow elapsed time through low refresh rates without speeding up pointer easing.
       frame.time += active === 6 ? Math.min(.12, elapsed / 1000) : seconds
@@ -115,6 +121,12 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
     render()
     if (!paused.value) frameId = requestAnimationFrame(tick)
   }
+  watch(quality, () => {
+    if (quality.value === 'static') return stop()
+    misses = 0
+    resolution = 1
+    refresh()
+  })
   watch([visible, expanded, paused], refresh, { flush: 'post' })
 
   watch(canvas, (el, _, cleanup) => {

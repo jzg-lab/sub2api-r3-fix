@@ -12,7 +12,7 @@ export default {
   compare: 'Compare all levels', try: 'Choose a sky to preview it across pages', rulesTitle: 'How to earn and claim rewards',
   exitPreview: 'VIP {rank} preview · Exit',
   badgePreview: 'Preview',
-  effects: 'Appearance', dynamic: 'Animated', static: 'Static', off: 'Default skin',
+  effects: 'Appearance', dynamic: 'Auto', ultra: 'Ultra', eco: 'Power saver', static: 'Static', off: 'Default skin',
   defaultHint: 'No sky or page decorations. Your level and benefits stay the same.', compareHint: 'Select a level to view its benefits',
   title: 'Membership', admin: 'Membership management', work: 'Workspace', tools: 'Apps and tools', billing: 'Billing', benefits: 'Membership and rewards',
   manualHint: 'While assigned, your rate stays fixed. Top-ups still count toward level rewards.',
