@@ -9,7 +9,7 @@ type Renderer = ReturnType<typeof createRenderer>
 type Draw = (frame: Frame) => void
 const clamp = (v: number) => Math.min(1, Math.max(-1, v))
 
-// The live sky exists only on /vip, never in the app shell or gallery thumbnails.
+// The interactive camera and its transitions belong to /vip.
 export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>, expanded: Ref<boolean>, quality: Ref<SkyQuality>, slow: () => void) {
   const ready = ref(false)
   const failed = ref(false)

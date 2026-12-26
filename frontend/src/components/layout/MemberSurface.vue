@@ -85,8 +85,6 @@ const theme = computed(() => {
   const sky = skyName(finish)
   const near = finish === 5 && membership.closeUp
   const art = memberArt(finish, near)
-  // The same rotating disc is projected into both the banner and the sidebar.
-  const side = sky === 'galaxy' ? '' : '-side'
   const image = (mode: string, part = '') => 'url("' + artwork['../../assets/member/' + mode + '/' + art + part + '.webp'] + '")'
   return {
     rank, finish, art, sky, view: finish === 5 ? (near ? 'near' : 'wide') : undefined,
@@ -94,8 +92,8 @@ const theme = computed(() => {
       '--vip-tone': memberTone(level),
       '--vip-day': image('day'),
       '--vip-night': image('night'),
-      '--vip-day-side': image('day', side),
-      '--vip-night-side': image('night', side)
+      '--vip-day-side': image('day', '-side'),
+      '--vip-night-side': image('night', '-side')
     }
   }
 })

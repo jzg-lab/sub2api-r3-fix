@@ -5,6 +5,8 @@ uniform sampler2D flecks, cells, spiral, lanes, dust, paths, bending;
 uniform vec2 size;
 uniform float time, focus;
 uniform int tier;
+uniform bool daylight;
+uniform int panel; // 0 membership, 1 console panorama, 2 vertical detail
 uniform vec2 gaze,pivot;
 uniform float wave,viewY,sweep;
 const float PI=3.14159265359, TAU=6.28318530718;
@@ -29,6 +31,8 @@ float noise1(vec2 p){return textureLod(flecks,p,0.).r;}
 float widthView(){return size.x/size.y;}
 float lowWindow(){return 1.-smoothstep(.81,1.61,widthView());}
 float sceneHeight(){
+ if(panel>0&&tier==3)return 84.;
+ if(panel>0&&tier==5)return 176.;
  float portrait=1.-smoothstep(.45,.94,widthView());
  if(tier>=5)return mix(257.,344.,lowWindow());
  if(tier==3)return mix(128.,204.,portrait);
@@ -43,5 +47,20 @@ vec2 horizon(){
 vec2 sceneUV(vec2 p){return horizon()+p/(vec2(widthView(),1.)*sceneHeight());}
 vec3 soften(vec3 c){
  vec3 lo=max(c,vec3(0.));
- return min(lo,.73)+.27*(1.-exp(-3.71*max(lo-.73,0.)));
+ vec3 light=min(lo,.73)+.27*(1.-exp(-3.71*max(lo-.73,0.)));
+ if(!daylight)return light;
+ // Ink density peaks in the midtones. The hottest edges reflect the paper.
+ float value=dot(light,vec3(.32,.48,.20));
+ if(tier==3){
+   vec3 ink=mix(vec3(.96,.382,.164),vec3(1.,.742,.27),smoothstep(.36,.85,value));
+   return mix(vec3(1.),ink,smoothstep(.087,.695,value)*(1.-.78*smoothstep(.783,.992,value)));
+ }
+ if(tier==4){
+   float arm=smoothstep(-.072,.12,light.b-light.r);
+   vec3 pigment=mix(vec3(.91,.678,.405),vec3(.141,.306,.66),arm);
+   float density=smoothstep(.044,.825,value+.19*(light.b-light.r));
+   return mix(vec3(1.),pigment,density*(1.-.93*smoothstep(.665,.99,value)));
+ }
+ vec3 gold=mix(vec3(.426,.329,.239),vec3(.967,.755,.457),smoothstep(.28,.94,value));
+ return mix(vec3(1.),gold,smoothstep(.103,.643,value)*(1.-.66*smoothstep(.83,1.,value)));
 }

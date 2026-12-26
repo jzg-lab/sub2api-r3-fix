@@ -19,7 +19,7 @@ void main(){
    float bundle=floor(line/6.);
    float seed=rand(bundle+32.1);
    float strand=rand(line+3.7);
-   float t=wave-site.y-.166*seed-.039*strand;
+   float t=loopAge(site.y)-.166*seed-.039*strand;
    float power=burstAt(t);
    bool jet=mod(line,6.)<2.;
    if(power<.001||(jet&&(t<.53||t>1.5))){gl_Position=vec4(2.,2.,0.,1.);gl_PointSize=1.;return;}
@@ -59,6 +59,7 @@ void main(){
    float flux=(.14+3.02*sq(flow.b))*(.18+1.44*sq(sin01(19.*along+phase+strand)))*(.25+1.46*flow.r);
    float gain=visible*power*emission*flux*(.67+.63*strand);
    gain*=zone==0?1.02:.036*site.w;
+   if(panel>0)gain*=zone==0?3.12:2.35;
    kind=-1.;
    // Only cooler material well in front of the bright limb absorbs its light.
    float disk=1.-smoothstep(-11.,-1.,limb);
@@ -73,6 +74,10 @@ void main(){
      radius=3.6+3.52*strand;
      shade=vec3(1.,.27,.045)*gain*.017;
      flare*=.041;
+   }
+   if(daylight){
+     flare=.79*shade.r;
+     shade=vec3(.914,.36,.064)*flare;
    }
  vec2 uv=sceneUV(p-vec2(0.,108.));
  gl_Position=vec4((uv*2.-1.)*vec2(1.,-1.),.0,1.);

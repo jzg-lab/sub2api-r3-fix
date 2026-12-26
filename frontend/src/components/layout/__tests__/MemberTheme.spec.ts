@@ -64,12 +64,11 @@ it('previews the selected ornamentation across console routes without changing m
     expect(view.attributes('style')).not.toContain('undefined')
     expect(view.find('.member-sky canvas').exists()).toBe(false)
     expect(view.find('.sky-edge').exists()).toBe(rank >= 2)
-    expect(view.find('.sky-field .member-flow').exists()).toBe(rank === 4)
-    if (rank === 4) {
-      const { style } = view.element as HTMLElement
-      for (const mode of ['day', 'night']) {
-        expect(style.getPropertyValue(`--vip-${mode}-side`)).toBe(style.getPropertyValue(`--vip-${mode}`))
-      }
+    const { style } = view.element as HTMLElement
+    for (const mode of ['day', 'night']) {
+      const name = rank >= 5 ? 'horizon' : skins[rank]
+      expect(style.getPropertyValue(`--vip-${mode}-side`)).toContain(`${name}-side.webp`)
+      expect(style.getPropertyValue(`--vip-${mode}`)).toContain(`${name}.webp`)
     }
     expect(view.attributes('data-view')).toBe(rank >= 5 ? 'near' : undefined)
     expect(view.attributes('style')).toContain(rank >= 5 ? 'horizon.webp' : skins[rank] + '.webp')
@@ -283,6 +282,30 @@ it('respects the hidden membership entry, backend mode and admin-only routes', a
   route.meta.requiresAdmin = true
   await nextTick()
   expect(view.attributes('data-vip')).toBeUndefined()
+  view.unmount()
+})
+
+it.each([
+  ['/profile', 'profile-overview'], ['/activities/checkin', 'checkin-letter'], ['/model-plaza', 'plaza-nav']
+])('keeps the panorama inside the existing title on %s', async (path, title) => {
+  route.path = path
+  const store = useMembershipStore()
+  store.previewId = 'platinum'
+  const view = mount(MemberSurface, {
+    props: { consoleLayout: path !== '/model-plaza' },
+    slots: { default: `<header class="${title}">Title</header>` }
+  })
+  await vi.dynamicImportSettled()
+  expect(view.find('.sky-horizon').exists()).toBe(false)
+  expect(view.get(`.${title} .sky-inset`).attributes('aria-hidden')).toBe('true')
+  store.setEffects('static')
+  await nextTick()
+  expect(view.find('.sky-inset .sky-field').exists()).toBe(true)
+  expect(view.find('.sky-light').exists()).toBe(false)
+  store.setEffects('off')
+  await nextTick()
+  expect(view.find('.sky-inset').exists()).toBe(false)
+  expect(view.get('header').text()).toBe('Title')
   view.unmount()
 })
 

@@ -7,9 +7,7 @@
     ]"
   >
     <span v-if="!isAdmin && !appStore.backendModeEnabled && membership.artReady && membership.effects !== 'off' && membership.themeLevel && membership.visible('/vip')"
-      class="member-rail" aria-hidden="true">
-      <span class="member-flow"></span>
-    </span>
+      class="member-rail" aria-hidden="true"></span>
     <!-- Logo/Brand -->
     <div class="sidebar-header" :class="{ 'sidebar-header-collapsed': sidebarCollapsed }">
       <!-- Custom Logo or Default Logo -->

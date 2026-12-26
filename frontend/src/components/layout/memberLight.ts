@@ -1,37 +1,29 @@
-// The stills carry the fine surface detail. Only moving light and dust are
-// rasterized here, in the same 960×240 and 256×720 coordinates as the artwork.
+import { skies } from '../user/sky/scenes'
 import type { SkyQuality } from '@/stores/membership'
 
 type Quality = Exclude<SkyQuality, 'static'>
-const tau = 2 * Math.PI
 const { cos, sin } = Math
-const density = [.08, .105, .14, .17, .3, .32, .32]
-const prominences = [[.108, .073, 49], [-.199, .046, 32], [.268, .022, 16]]
-const glow = ['#80edff', '#ffe2b9', '#a4eaff', '#ffbc52', '#b2cbff', '#ffda94', '#ffda94']
-const ink = ['#2972b8', '#b07338', '#2967b1', '#f47c16', '#4769bc', '#bc7f32', '#bc7f32']
+const density = [.08, .105, .14]
+const glow = ['#80edff', '#ffe2b9', '#a4eaff']
+const ink = ['#2972b8', '#b07338', '#2967b1']
 const budgets = {
   lite:  { fps: 16, pixels: 88000, count: 110 },
   high:  { fps: 24, pixels: 245000, count: 410 },
   ultra: { fps: 30, pixels: 480000, count: 780 }
 }
 
-// Center, shadow radius and tilt in the same projection as the stills.
-// Scene 6 is the second camera for the singularity.
-const banner = [
-  [501,143,0,-17], [584,110,80,0], [584,758,642,0], [574,780,658,0],
-  [595,115,0,-16], [592,118,60,-9], [606,219,167,-8]
-]
-const sidebar = [
-  [176,461,0,-71], [238,345,71,0], [584,366,394,-90], [566,357,358,-90],
-  [296,367,0,-65], [312,365,137,-62], [391,356,196,-37]
-]
+// Highlights follow the original 960 × 240 and 256 × 720 artwork.
+const banner = [[501,143,0,-17], [584,110,80,0], [584,758,642,0]]
+const sidebar = [[176,461,0,-71], [], [584,366,394,-90]]
+const solarAge = (time: number) => (1.45 + time*.38) % 5
 
 function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark: boolean,
   time: number, energy: number, drift: number, stars: number, extra: number) {
   const w = side ? 256 : 960
   const h = side ? 720 : 240
-  const [cx, cy, r, tilt] = (side ? sidebar : banner)[scene]
-  const tint = (dark ? glow : ink)[scene]
+  const lens = scene === 5
+  const [cx, cy, r, tilt] = lens ? [268,398,80,0] : (side ? sidebar : banner)[scene]
+  const tint = lens ? (dark ? '#ffdaa5' : '#a56d35') : (dark ? glow : ink)[scene]
   const light = dark ? '#fff8eb' : tint
   ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
   ctx.clearRect(0, 0, w, h)
@@ -41,16 +33,47 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
     ctx.globalAlpha = Math.min(1, alpha)
     ctx.fillRect(x - size/2, y - size/2, size, size)
   }
-  function flare(x: number, y: number, radius: number, alpha: number, color = tint) {
-    if (alpha < .035) return
+  function halo(x: number, y: number, radius: number, color: string) {
     const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius)
     gradient.addColorStop(0, color)
     gradient.addColorStop(.28, color + '66')
     gradient.addColorStop(1, color + '00')
-    ctx.fillStyle = gradient
+    return gradient
+  }
+  function flare(x: number, y: number, radius: number, alpha: number, color = tint) {
+    if (alpha < .035) return
+    ctx.fillStyle = halo(x, y, radius, color)
     ctx.globalAlpha = Math.min(1, alpha)
     ctx.fillRect(x - radius, y - radius, 2*radius, 2*radius)
     ctx.fillStyle = tint
+  }
+  if (lens) {
+    // Rim light stretches along the orbit as each knot passes the critical curve.
+    for (let i = 0; i < 6; i++) {
+      const angle = time*(.42 - i*.042) + i*2.4
+      const radius = r + 1.5 + i*i*1.3
+      const x = cx + radius*cos(angle), y = cy + radius*sin(angle)
+      const peak = (.5+.5*sin(3*angle+i))**2
+      if (x > w + 60) continue
+      flare(x, y, 34+21*peak, .12+.32*peak)
+      ctx.beginPath()
+      ctx.arc(cx, cy, radius, angle-.83, angle+.83)
+      ctx.globalAlpha = .7+.3*peak
+      ctx.strokeStyle = halo(x, y, 38+22*peak, light)
+      ctx.lineWidth = 1.25+.8*peak
+      ctx.stroke()
+    }
+    for (let i = 0; i < 46 + extra; i++) {
+      const z = (i*.618034) % 1
+      const angle = i*3.81 + time*(.086+.21*z*z)
+      const radius = r*(1.012+.91*(1-z)**2)
+      const x = cx + radius*cos(angle), y = cy + radius*sin(angle)
+      if (x > w) continue
+      const pulse = (.5+.5*cos(angle*4+i+time*.63))**4
+      mote(x, y, .96+z, .19+.76*pulse)
+      if (i%4 === 0) flare(x, y, 4+7*pulse, pulse*.73, light)
+    }
+    return
   }
   // Different depths respond a few pixels apart. Never translate the controls.
   for (let i = 1; i < stars * density[scene] + extra; i++) {
@@ -79,11 +102,11 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
     flare(0, 0, 55+25*energy, .46+energy*.5, light)
   } else if (scene === 1) {
     // One pass along the oblique major orbit and a grazing reflection on the limb.
-    const a = time*.24 + (side ? Math.PI : 0)
-    const u = r*1.16*cos(a)/(side ? .9 : .315)
-    const v = r*1.16*sin(a)/(side ? .353 : 1)
-    const x = side ? u-.23*v : (u+.04*v)/1.0048
-    const y = side ? v : v-.12*x
+    const a = time*.24
+    const u = r*1.16*cos(a)/.315
+    const v = r*1.16*sin(a)
+    const x = (u+.04*v)/1.0048
+    const y = v-.12*x
     flare(x, y, 11, .49+energy*.46)
     mote(x, y, 2, .86)
     for (let i = 0; i < 2; i++) {
@@ -102,182 +125,177 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
       mote(x, y, 1.8, glint)
       flare(x, y, 5, glint*.63, light)
     }
-  } else if (scene === 3) {
-    // Plasma follows loops rooted in two points on the photosphere.
-    for (let i = 0; i < prominences.length; i++) {
-      const [a, span, heightScale] = prominences[i]
-      const power = (.5+.5*cos(time*.71-1.45+i*2.1))**9
-      const width = r*span
-      const height = heightScale*(.62+.38*power)
-      ctx.save()
-      ctx.rotate(a)
-      ctx.translate(0, -r)
-      flare(0, 0, width*1.72, .14+power*.48)
-      if (power > .014) {
-        // Shared motion along the arch, finer eddies across each strand.
-        const detail = stars < 120 ? 18 : 31
-        for (let j = 0; j < 12; j++) {
-          const span = .68+.18*sin(j*31)
-          const rise = height*(1.24+.29*sin(j*6.77)+.11*cos(time+j))
-          ctx.beginPath()
-          for (let step = 0; step <= detail; step++) {
-            const t = step*Math.PI/detail
-            const lift = sin(t)
-            const curl = 2.4*sin(5*t-time*1.5+j*.31) + 1.6*cos(15*t+time+j*3.7)
-            const x = width*(.37*lift-span*cos(t)) + lift*curl
-            const y = 2-lift*(rise + 1.8*sin(9*t+time+j)+curl)
-            ctx.lineTo(x, y)
-          }
-          ctx.lineWidth = j%3 === 0 ? 3.2 : .74
-          ctx.globalAlpha = power*(.12+.077*sin(j*31-time*2))*(j%3 === 0 ? .47 : 1)
-          ctx.stroke()
-        }
-        flare(width*.32, -height*1.08, width, power*.19)
-      }
-      ctx.restore()
-    }
-    for (let i = 0; i < stars*.46; i++) {
-      const a = (i*.736) % .97 - .485
-      const age = (time*.29+i*.491) % 1
-      const radius = r+age*(13+16*sin(i*31))
-      mote(radius*sin(a), -radius*cos(a), 1.22, (1-age)*.77)
-    }
-  } else if (scene === 4) {
-    // Rotate in the disc's plane before foreshortening. The height of the
-    // stellar halo is independent of the inclination of the spiral arms.
-    for (let i = 0; i < stars; i++) {
-      const z = (i*.754878) % 1
-      const radius = (side ? 385 : 370)*z
-      const a = 2.69*Math.log1p(7.7*z) + i%2*Math.PI + sin(i*97)*.58 - time*(.08-.039*z)
-      const x = radius*cos(a) + drift*z
-      const y = radius*sin(a)*(side ? .42 : .33) + sin(i*31)*(7+14*z)
-      const blink = (.5+.5*sin(time*(.9+z)+i*13))**6
-      mote(x, y, .7+z, (.13+.83*blink)*(1-z**6))
-      if (i%5 === 0) flare(x, y, 3+z*5, blink*.59, light)
-    }
-    flare(0, 0, 56, .19+energy*.31, light)
-  } else {
-    const near = scene === 6
-    for (let i = 0; i < stars; i++) {
-      const z = (i*.754878) % 1
-      const a = (.19 + z*.42)*time + i*2.4 % tau
-      const intensity = (.5+.5*sin(a*4+i))**3
-      if (i%3 === 0 || (side && !near)) {
-        if (side && cos(a+tilt*Math.PI/180) > -.12) continue
-        ctx.globalAlpha = (.07 + intensity*.47)*(1-z*.79)
-        ctx.lineWidth = .47+z*.48
-        ctx.beginPath()
-        ctx.arc(0, 0, r*(1.01+.56*z*z), a, a+.021+z*.082)
-        ctx.stroke()
-      } else {
-        const u = ((z*6 + time*(.25+.125*sin(i*37))) % 6)-3
-        const y = r*((near ? -.27 : .026) + .04*sin(1.8*u) + (.035+.065*Math.abs(u))*sin(i*177.1))
-        ctx.globalAlpha = (.08 + intensity*.59)*(1-u*u/9)
-        ctx.fillRect(u*r + drift, y, 1.16+6*z*z, .44+.45*z)
-      }
-    }
-    if (side && !near) return
-    // Stretched knots cross the line of sight at different speeds. Position
-    // follows the projected dust lane, keeping the center of the shadow still.
-    ctx.scale(1, .125)
-    for (let i = 1; i <= (near ? 31 : 18); i++) {
-      const u = (i*3.483 + time*(.21+.093*sin(i*31))) % 6 - 3
-      const y = r*((near ? -.27 : .026) + .04*sin(1.8*u) + .065*sin(i*77))
-      const alpha = (.095+.082*cos(i+time*.7))*(1-u*u/9)
-      flare(u*r, y*8, r*(.35+.22*sin(i*61)), alpha, i%3 === 0 ? light : tint)
-    }
-    ctx.scale(1, 8)
-    const x = -r*(.98 + .035*sin(.8*time))
-    const y = near ? -r*.27 : 0
-    flare(x, y, 48, .13+energy*.48)
-    flare(x, y, 10, .39+energy*.58, light)
-    ctx.scale(1, .032)
-    flare(x, y/.032, 97, .26+energy*.67, light)
   }
 }
+
+type Layer = {
+  canvas: HTMLCanvasElement
+  controller: AbortController
+  draw?: (time: number, energy: number, drift: number, dark: boolean) => void
+}
+
+// The clock and observers are shared. A panorama replaces its still only after the first frame.
+const poses = [
+  { focus: .469, height: .578 }, { focus: .604, height: .442 },
+  { focus: .625, height: .456 }, { focus: .637, height: .607 }
+]
+const details = [
+  { focus: .573, height: 1.026 }, { focus: .846, height: .485 },
+  null, { focus: 1.026, height: .59 }
+]
 
 export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: HTMLElement | null,
   scene: number, quality: Quality, slow: () => void) {
   const budget = budgets[quality]
-  const layers = new Map<Element, CanvasRenderingContext2D>()
+  const layers = new Map<Element, Layer>()
+  const panorama = scene >= 3
+  const fps = panorama ? (quality === 'lite' ? 30 : 60) : budget.fps
   let frame = 0, previous = 0, due = 0, busyUntil = 0, elapsed = 0, misses = 0
-  let aim = 0, drift = 0, lastEnergy = ''
+  let probe = 0, aim = 0, drift = 0, lastEnergy = ''
   const parallax = quality !== 'lite'
   const pointer = (event: PointerEvent) => {
     if (event.pointerType === 'mouse') aim = 10 * (event.clientX / window.innerWidth - .5)
   }
   const busy = () => { busyUntil = performance.now() + 250 }
   const reflections = root.querySelectorAll<HTMLElement>('.sidebar-wallet .wallet-ring, .console-header, .signal-overview-heading, .signal-metric--balance')
+
+  const loadScene = () => Promise.all([import('../user/sky/renderer'), skies[scene]()])
+  let source: ReturnType<typeof loadScene> | undefined
+  async function project(layer: Layer, side: boolean, pose: typeof poses[number]) {
+    const { signal } = layer.controller
+    const [{ createRenderer }, sky] = await (source ??= loadScene())
+    if (signal.aborted) return
+    const renderer = createRenderer(layer.canvas, side ? 'rail' : 'banner')
+    signal.addEventListener('abort', renderer.dispose, { once: true })
+    const draw = await renderer.prepare(scene, signal, sky.default)
+    if (!draw || signal.aborted) return
+    layer.draw = (time, _, drift, dark) => {
+      draw({
+        ...pose, time: time + (scene < 5 ? 8 : 4), daylight: !dark,
+        x: drift * .061, y: .055 * sin(time * .27),
+        wave: scene === 3 ? solarAge(time) : -1,
+        travel: scene === 6 ? 1 : 0
+      })
+    }
+  }
+
   function tick(now: number) {
     if (!layers.size) return
     frame = requestAnimationFrame(tick)
     if (now < due-1) return
     const interacting = now < busyUntil
-    const interval = 1000 / (interacting ? 8 : budget.fps)
+    const interval = 1000 / (interacting ? 8 : fps)
     const delta = previous ? now - previous : 0
-    // Background windows can be throttled to 5–10 Hz even when still visible.
-    if (previous >= busyUntil && delta > interval*1.8 && delta < 1000 && document.hasFocus()) misses++
-    else misses = Math.max(0, misses-1)
-    if (misses > 36) {
-      cancelAnimationFrame(frame)
-      slow()
-      return
+    // A visible, focused window can still be throttled. Check the browser's
+    // cadence without submitting another frame before retiring a live scene.
+    const active = previous >= busyUntil && document.hasFocus()
+    const late = delta > interval*1.8 && delta < 1000
+    if (probe) {
+      if (--probe && active) {
+        previous = now
+        return
+      }
+      probe = misses = 0
+      if (active && delta < interval*1.8) {
+        cancelAnimationFrame(frame)
+        slow()
+        return
+      }
+    } else {
+      misses = active && late ? misses+1 : Math.max(0, misses-1)
+      if (misses > 36) {
+        if (!panorama) {
+          cancelAnimationFrame(frame)
+          slow()
+        } else {
+          probe = 2
+          previous = now
+        }
+        return
+      }
     }
     if (!previous) due = now
     previous = now
     due = Math.max(due + interval, now + interval*.5)
     elapsed += Math.min(120, delta)/1000
     drift += (aim - drift)*.14
-    const energy = (.5 + .5*cos(elapsed*.71 - 1.45)) ** (scene === 3 ? 9 : 4)
+    const phase = scene === 3 ? (solarAge(elapsed)-1.27)*2*Math.PI/5 : elapsed*.71-1.45
+    const energy = (.5 + .5*cos(phase)) ** 4
     const dark = document.documentElement.classList.contains('dark')
-    const extra = Math.min(12, Math.max(0, Number(root.dataset.vip ?? 0) - 5) * 2)
-    for (const [el, ctx] of layers) {
-      const side = el === rail
-      paint(ctx, scene, side, dark || (side && root.classList.contains('vip-top')),
-        elapsed, energy, drift, budget.count * (side ? .51 : 1), extra)
+    for (const [el, layer] of layers) {
+      if (!layer.draw) continue
+      layer.draw(elapsed, energy, drift, dark || (el === rail && root.classList.contains('vip-top')))
+      if (!layer.canvas.parentElement) el.append(layer.canvas)
     }
     // Update just the illuminated edges, never inherited styles on the full application.
-    const value = (.27 + Math.round(energy*10)*.061).toFixed(2)
+    const value = ((panorama ? .39 : .27) + Math.round(energy*10)*.061).toFixed(2)
     if (value !== lastEnergy) {
       reflections.forEach(el => el.style.setProperty('--vip-reflection', value))
       lastEnergy = value
     }
   }
+  function remove(target: Element) {
+    const layer = layers.get(target)
+    layer?.controller.abort()
+    layer?.canvas.remove()
+    layers.delete(target)
+    if (![...layers.values()].some(entry => entry.draw)) {
+      cancelAnimationFrame(frame)
+      previous = due = frame = probe = misses = 0
+    }
+  }
+  function run() {
+    if (!frame) frame = requestAnimationFrame(tick)
+  }
   const observer = new ResizeObserver(entries => {
     for (const { target, contentRect: { width, height } } of entries) {
-      const old = layers.get(target)
       if (!width || !height) {
-        old?.canvas.remove()
-        layers.delete(target)
+        remove(target)
         continue
       }
+      const old = layers.get(target)
       const canvas = old?.canvas ?? document.createElement('canvas')
-      const ctx = old ?? canvas.getContext('2d')
-      if (!ctx) continue
-      const scale = Math.min(window.devicePixelRatio || 1, Math.sqrt(budget.pixels * (target === rail ? .57 : 1) / (width*height)))
-      canvas.width = Math.max(1, Math.floor(width * scale))
-      canvas.height = Math.max(1, Math.floor(height * scale))
-      if (!old) {
+      const side = target === rail
+      const pose = (side ? details : poses)[scene - 3]
+      const rotate = side && scene === 3
+      const rows = side && scene === 6 ? height * .3 : height
+      const dpr = window.devicePixelRatio || 1
+      const scale = panorama ? Math.max(quality === 'ultra' ? 2 : 1.5, dpr)
+        : Math.min(dpr, Math.sqrt(budget.pixels * (side ? .57 : 1) / (width*height)))
+      canvas.width = Math.max(1, Math.floor((rotate ? height : width) * scale))
+      canvas.height = Math.max(1, Math.floor((rotate ? width : rows) * scale))
+      if (old) continue
+      const controller = new AbortController()
+      const layer: Layer = { canvas, controller }
+      layers.set(target, layer)
+      if (pose) {
+        canvas.className = 'member-panorama'
+        canvas.addEventListener('webglcontextlost', () => remove(target), { signal: controller.signal })
+        project(layer, side, pose).then(() => {
+          if (!controller.signal.aborted && layer.draw) run()
+        }).catch(() => {
+          if (!controller.signal.aborted) remove(target)
+        })
+      } else {
+        const ctx = canvas.getContext('2d')
+        if (!ctx) { remove(target); continue }
         canvas.className = 'member-light'
+        const extra = Math.min(12, Math.max(0, Number(root.dataset.vip ?? 0) - 5) * 2)
+        layer.draw = (time, energy, drift, dark) => paint(ctx, scene, side, dark,
+          time, energy, drift, budget.count * (side ? .51 : 1), extra)
         target.append(canvas)
-        layers.set(target, ctx)
+        run()
       }
     }
-    if (!layers.size) {
-      cancelAnimationFrame(frame)
-      previous = due = frame = 0
-    } else if (!frame) frame = requestAnimationFrame(tick)
   })
   if (field) observer.observe(field)
-  if (rail) observer.observe(rail)
+  if (rail && scene !== 1) observer.observe(rail)
   if (parallax) window.addEventListener('pointermove', pointer, { passive: true })
   window.addEventListener('scroll', busy, { passive: true, capture: true })
   window.addEventListener('keydown', busy)
   return () => {
-    cancelAnimationFrame(frame)
     observer.disconnect()
-    layers.forEach(ctx => ctx.canvas.remove())
-    layers.clear()
+    for (const target of layers.keys()) remove(target)
     reflections.forEach(el => el.style.removeProperty('--vip-reflection'))
     window.removeEventListener('pointermove', pointer)
     window.removeEventListener('scroll', busy, true)

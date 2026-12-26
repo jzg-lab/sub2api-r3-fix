@@ -4,10 +4,13 @@ vec3 spectrum(float x){
 }
 const vec2 starPos=vec2(0.,394.);
 const float sr=292.;
+float loopAge(float onset){
+ return panel>0?mod(wave-onset,5.):wave-onset;
+}
 float burstAt(float t){
  float charge=.5*smoothstep(.0,.41,t);
  float flash=smoothstep(.63,.81,t)*(.45+.38*bell((t-.9)/.28));
- return (charge+flash)*(1.-smoothstep(1.31,4.65,t))*(1.-smoothstep(3.93,4.83,wave));
+ return (charge+flash)*(1.-smoothstep(1.31,4.65,t))*(panel>0?1.:1.-smoothstep(3.93,4.83,wave));
 }
 // Longitude, onset, half span and apex height in the local solar frame.
 vec4 activeRegion(int i){
@@ -16,6 +19,19 @@ vec4 activeRegion(int i){
   vec4(-.237,.92,7.3,6.2),vec4(.249,1.19,9.4,7.1),
   vec4(0.,.55,9.7,8.7),vec4(0.,.12,7.4,6.3));
  vec4 site=region[i];
+ if(panel>0){
+   // Offsetting the active longitudes leaves smaller, quieter loops after a major release.
+   const vec4 arc[7]=vec4[7](
+     vec4(.195,0.,31.,32.),vec4(-.005,.78,17.,13.),vec4(.36,.07,11.,11.),
+     vec4(-.15,2.61,14.,15.),vec4(.309,1.59,10.,17.),
+     vec4(.128,2.63,21.,23.),vec4(.26,3.7,12.,14.));
+   site=arc[i];
+   if(panel==2){
+     site.x-=.195;
+     site.zw*=vec2(.93,.872);
+   }
+   return site;
+ }
  float field=widthView()*sceneHeight();
  float scale=min(1.,field/222.);
  site.x=site.x*scale+(.474-focus)*field/sr;

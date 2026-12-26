@@ -81,6 +81,15 @@ function cardPlatforms(w: VueWrapper): string[] {
   return w.findAll('[data-testid="platform-card"]').map((c) => c.attributes('data-platform') ?? '')
 }
 
+it('更新余额时按实际显示长度适配字号并保留小数', async () => {
+  const w = mountStats(makeStats())
+  const value = w.get('.signal-metric--balance .signal-value')
+  expect(value.text()).toBe('$0.00')
+  await w.setProps({ balance: 1412460.50 })
+  expect(value.text()).toBe('$1,412,460.50')
+  expect((value.element as HTMLElement).style.getPropertyValue('--balance-length')).toBe('13')
+})
+
 describe('UserDashboardStats 按平台拆分', () => {
   it('只有用量的平台才产生卡片；三档全空的限额记录不产生卡片', () => {
     const w = mountStats(

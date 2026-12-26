@@ -35,6 +35,11 @@ vec3 background(vec2 dir,float b,float x){
  vec3 field=vec3(.009,.010,.014)+vec3(.712,.682,.641)*dim*(.246+milky*.84)*(.34+grain.g);
  vec3 stars=distantLights(pos,5.9,.39)*.443+distantLights(pos+19.,14.2,.51)*.787+
             distantLights(pos+61.,37.6,.674)*.97;
+ if(panel>0){
+  field+=caustics(pos,39.)*2.38+caustics(pos+22.,52.)*2.46;
+  stars*=daylight?2.4:3.36;
+  field+=vec3(.925,.715,.603)*.17*bell((b-1.72)/.54)*(.30+grain.g);
+ }
  field+=stars*(.43+.65*milky);
  return field*smoothstep(1.09,1.6,b);
 }
@@ -49,7 +54,7 @@ vec3 flow(float r,float az,float lambda,float blur){
  float u=fract(time*.113),v=fract(u+.5);
  float spin=(.008-.335*rate)/.113;
  blur+=1.46*smoothstep(8.,25.,r);
- vec2 st=vec2(az/TAU-.026*time,.83*log(r)+.023*r);
+ vec2 st=vec2(az/TAU-(panel>0?.046:.026)*time,.83*log(r)+.023*r);
  vec2 a=st-vec2(spin*(u-.5),0.);
  vec2 b=st-vec2(spin*(v-.5),0.);
  float mixW=sq(cos(PI*u));
@@ -58,6 +63,7 @@ vec3 flow(float r,float az,float lambda,float blur){
  float streak=mix(textureLod(flecks,ridge+vec2(a.x,0.),blur+.38).g,
                   textureLod(flecks,ridge+vec2(b.x,0.),blur+.38).g,mixW);
  float heat=.139+.96*f.r+.75*streak+.21*f.b;
+ if(panel>0)heat*=.71+.62*f.g+.59*(streak-.5);
  float profile=smoothstep(5.97,7.33,r)*pow(7.45/max(7.31,r),2.34)*(1.-smoothstep(32.,46.,r));
  float flux=3.75*profile*sq(g*g);
  // Camera response to bolometric flux. The near side obscures starlight.

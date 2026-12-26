@@ -6,7 +6,16 @@ let tick: FrameRequestCallback
 const raf = vi.fn((fn: FrameRequestCallback) => { tick = fn; return 12 })
 const cancel = vi.fn()
 const disconnect = vi.fn()
+const observe = vi.fn()
 const draw = vi.fn()
+const arc = vi.fn()
+const project = vi.fn()
+const dispose = vi.fn()
+const prepare = vi.fn(async () => project)
+const createRenderer = vi.fn(() => ({ prepare, dispose }))
+const load = vi.hoisted(() => vi.fn(async () => ({ default: {} })))
+vi.mock('../../user/sky/renderer', () => ({ createRenderer }))
+vi.mock('../../user/sky/scenes', () => ({ skies: Array(7).fill(load) }))
 const slow = vi.fn()
 const size = (target: Element, width = 0, height = 0) => ({ target, contentRect: { width, height } })
 const root = document.createElement('main')
@@ -18,12 +27,13 @@ root.append(header, field, rail)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  document.documentElement.classList.remove('dark')
   vi.stubGlobal('requestAnimationFrame', raf)
   vi.stubGlobal('cancelAnimationFrame', cancel)
   vi.stubGlobal('devicePixelRatio', 3)
   vi.stubGlobal('ResizeObserver', class {
     constructor(fn: typeof resize) { resize = fn }
-    observe() {}
+    observe = observe
     disconnect = disconnect
   })
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function(this: HTMLCanvasElement, type) {
@@ -31,7 +41,7 @@ beforeEach(() => {
     const noop = () => {}
     return {
       canvas: this, clearRect: draw, setTransform: noop, fillRect: noop, beginPath: noop,
-      lineTo: noop, arc: noop, stroke: noop, save: noop, restore: noop,
+      lineTo: noop, arc, stroke: noop, save: noop, restore: noop,
       translate: noop, scale: noop, rotate: noop, createRadialGradient: () => ({ addColorStop: noop })
     } as unknown as CanvasRenderingContext2D
   })
@@ -41,7 +51,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it.each([0,1,2,3,4,5,6])('draws view %i on one clock and releases hidden surfaces', scene => {
+it.each([0,2])('draws view %i on one clock and releases hidden surfaces', scene => {
   const stop = illuminate(root, field, rail, scene, 'lite', slow)
   try {
     resize([size(field, 685, 171), size(rail)])
@@ -74,6 +84,104 @@ it.each([0,1,2,3,4,5,6])('draws view %i on one clock and releases hidden surface
   expect(disconnect).toHaveBeenCalledOnce()
   expect(root.querySelector('canvas')).toBeNull()
   expect(header.style.getPropertyValue('--vip-reflection')).toBe('')
+})
+
+it('keeps the classic lunar orbit independent of the banner canvas', () => {
+  const stop = illuminate(root, field, rail, 1, 'high', slow)
+  try {
+    expect(observe).toHaveBeenCalledExactlyOnceWith(field)
+    resize([size(field, 980, 245)])
+    tick(1)
+    expect(draw).toHaveBeenCalledOnce()
+    expect(rail.children).toHaveLength(0)
+  } finally { stop() }
+})
+
+it.each([3,4,5,6])('projects scene %i into its own cameras and stops only the hidden one', async scene => {
+  const stop = illuminate(root, field, rail, scene, 'high', slow)
+  try {
+    resize([size(field, 960, 240), size(rail, 256, 720)])
+    expect(field.querySelector('canvas')).toBeNull()
+    await vi.dynamicImportSettled()
+    expect(raf).toHaveBeenCalledOnce()
+    const cameras = scene === 5 ? 1 : 2
+    expect(load).toHaveBeenCalledOnce()
+    expect(createRenderer).toHaveBeenCalledTimes(cameras)
+    expect(createRenderer).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 'banner')
+    expect(prepare).toHaveBeenCalledWith(scene, expect.any(AbortSignal), {})
+    tick(50)
+    expect(project).toHaveBeenCalledTimes(cameras)
+    expect(project).toHaveBeenCalledWith(expect.objectContaining({
+      travel: scene === 6 ? 1 : 0, daylight: true, wave: scene === 3 ? 1.45 : -1
+    }))
+    expect(field.querySelector('.member-panorama')).not.toBeNull()
+    const detail = rail.querySelector('canvas')!
+    expect(detail.className).toBe(scene === 5 ? 'member-light' : 'member-panorama')
+    if (scene === 6) expect(detail.height).toBe(648)
+    document.documentElement.classList.add('dark')
+    tick(100)
+    expect(project).toHaveBeenLastCalledWith(expect.objectContaining({ daylight: false }))
+    if (scene === 5) {
+      const first = arc.mock.calls[0]
+      expect(first.slice(0, 2)).toEqual([268, 398])
+      expect(arc.mock.calls.some(a => a[2] === first[2] && a[3] > first[3])).toBe(true)
+    }
+    resize([size(field)])
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(field.children).toHaveLength(0)
+    tick(150)
+    expect(project).toHaveBeenCalledTimes(3*cameras-1)
+    expect(rail.children).toHaveLength(1)
+  } finally {
+    stop()
+    document.documentElement.classList.remove('dark')
+  }
+  expect(dispose).toHaveBeenCalledTimes(scene === 5 ? 1 : 2)
+  expect(root.querySelector('canvas')).toBeNull()
+})
+
+it('never mounts a late panorama or starts a clock after leaving a page', async () => {
+  const stop = illuminate(root, field, null, 4, 'high', slow)
+  resize([size(field, 960, 240)])
+  stop()
+  await vi.dynamicImportSettled()
+  expect(createRenderer).not.toHaveBeenCalled()
+  expect(raf).not.toHaveBeenCalled()
+  expect(field.children).toHaveLength(0)
+})
+
+it('falls back to the poster if a shader fails or the context is lost', async () => {
+  prepare.mockRejectedValueOnce(new Error('unsupported shader'))
+  const stop = illuminate(root, field, null, 5, 'high', slow)
+  try {
+    resize([size(field, 960, 240)])
+    await vi.dynamicImportSettled()
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(field.children).toHaveLength(0)
+    resize([size(field, 800, 200)])
+    await vi.dynamicImportSettled()
+    tick(1)
+    field.querySelector('canvas')!.dispatchEvent(new Event('webglcontextlost'))
+    expect(dispose).toHaveBeenCalledTimes(2)
+    expect(field.children).toHaveLength(0)
+    expect(cancel).toHaveBeenCalledWith(12)
+  } finally { stop() }
+})
+
+it('keeps a live panorama through browser throttling but yields if drawing is slow', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  const stop = illuminate(root, field, null, 4, 'high', slow)
+  try {
+    resize([size(field, 960, 240)])
+    await vi.dynamicImportSettled()
+    for (let i = 1; i <= 40; i++) tick(i*97)
+    expect(slow).not.toHaveBeenCalled()
+    expect(field.querySelector('canvas')).not.toBeNull()
+    for (let i = 41; i <= 77; i++) tick(i*97)
+    tick(77*97+17)
+    tick(77*97+34)
+    expect(slow).toHaveBeenCalledOnce()
+  } finally { stop() }
 })
 
 it('yields during input, only reducing quality after persistent missed frames', () => {

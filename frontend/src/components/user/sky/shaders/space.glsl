@@ -12,6 +12,7 @@ vec3 deepField(vec2 uv){
  vec3 base=vec3(.005,.007,.021)+vec3(.063,.102,.221)*cirrus.r*cirrus.b;
  vec3 core=vec3(1.,.926,.863)*(.69*exp(-radius*6.91)+.87*exp(-radius*17.));
  core+=vec3(1.,.97,.94)*1.89*exp(-length(ray)*71.);
+ if(panel==2)core*=.68;
  float rise=smoothstep(-.058,.079,ray.y);
  vec3 light=base+core*rise;
  if(den<.065)return base+core;
@@ -38,7 +39,7 @@ vec3 deepField(vec2 uv){
    vec3 n=textureLod(lanes,st,0.).rgb;
    vec3 knots=textureLod(lanes,st*3.16+.031*n.rg,0.).rgb;
    float thread=sin(a+.174*(n.g-.5)+.046*(knots.b-.5));
-   float arm=bell(thread/.33)*smoothstep(.058,.215,r);
+   float arm=bell(thread/(panel==1?.403:.33))*smoothstep(.058,.215,r);
    float young=bell(z*.553)*arm*(.226+.862*field.b+.908*sq(n.g));
    float grain=.42*n.r+.32*n.b+.46*knots.g;
    float clumps=smoothstep(.14,.96,grain);
@@ -66,7 +67,13 @@ vec3 deepField(vec2 uv){
    float gas=bell(sin(theta-.253)/.219);
    float gain=smoothstep(.039,.29,fgR)*(1.-smoothstep(.85,1.17,fgR));
    light*=exp(-vec3(.97,1.15,1.34)*gain*(.29+1.68*gas)*dust*dust);
-   light+=vec3(.334,.551,.922)*gain*arm*(.10+.756*dust*dust)*(.48+filament.g);
+   light+=vec3(.334,.551,.922)*gain*arm*(panel==1?.195+.918*dust*dust:.10+.756*dust*dust)*(.48+filament.g);
+   if(panel==1){
+     float veil=bell(sin(theta+.61+.52*(filament.g-.5))/.274);
+     float knots=smoothstep(.41,.78,ridge.g*.67+filament.b*.44);
+     light+=vec3(.386,.53,.943)*gain*veil*(.12+knots*.59);
+     light+=vec3(.73,.46,.52)*gain*arm*knots*knots*.49;
+   }
    light+=vec3(.084,.147,.285)*gain*dust*(.56+.49*filament.g);
  }
 
