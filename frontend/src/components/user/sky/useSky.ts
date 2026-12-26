@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { skies } from './scenes'
-import { framePacing } from './framePacing'
+import { framePacing, frameProbe } from './framePacing'
 import type { SkyQuality } from '@/stores/membership'
 import type { cameraMotion } from './camera'
 import { useSkyVisibility } from '@/composables/useSkyVisibility'
@@ -36,7 +36,7 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
   let previous = 0
   let targetX = 0
   let targetY = 0
-  let misses = 0
+  const probe = frameProbe()
   let resolution = 1
   let drag: { id: number; x: number; y: number; fromX: number; fromY: number } | null = null
   let dragged = false
@@ -51,9 +51,11 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
   function resize() {
     const el = canvas.value
     if (!el || !width || !height) return
-    const limit = quality.value === 'lite' ? (scene.value === 4 ? 860000 : 610000)
-      : scene.value === 4 ? 2750000 : expanded.value || quality.value === 'ultra' ? 2016000 : 1390000
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.8, Math.sqrt(limit / (width * height))) * resolution
+    const lite = quality.value === 'lite'
+    const limit = lite ? (scene.value === 4 ? 860000 : 610000)
+      : expanded.value || quality.value === 'ultra' ? 5760000 : 3686400
+    const dpr = Math.max(lite ? 1 : 1.2, window.devicePixelRatio || 1)
+    const ratio = Math.min(dpr, 2, Math.sqrt(limit / (width * height))) * resolution
     const w = Math.max(2, Math.round(width * ratio))
     const h = Math.max(2, Math.round(height * ratio))
     if (el.width !== w) el.width = w
@@ -84,17 +86,17 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
       const elapsed = previous ? now - previous : 0
       const seconds = Math.min(quality.value === 'lite' ? .075 : 1 / 24, elapsed / 1000)
       previous = now
-      if (elapsed > late && elapsed < 1000 && document.hasFocus()) misses++
-      else if (elapsed > 0) misses = Math.max(0, misses - 1)
       const floor = scene.value === 4 ? .88 : .70
-      if (misses > 18 && resolution > floor) {
-        resolution = Math.max(floor, resolution * .84)
-        misses = 0
-        resize()
+      const action = probe(elapsed, late, resolution > floor ? 18 : 42)
+      if (action === 'skip') {
+        frameId = requestAnimationFrame(tick)
+        return
       }
-      if (misses > 42) {
-        misses = 0
-        slow()
+      if (action === 'reduce') {
+        if (resolution > floor) {
+          resolution = Math.max(floor, resolution * .84)
+          resize()
+        } else slow()
       }
       // Follow elapsed time through low refresh rates without speeding up pointer easing.
       frame.time += active === 6 ? Math.min(.12, elapsed / 1000) : seconds
@@ -119,7 +121,6 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
   }
   watch(quality, () => {
     if (quality.value === 'static') return stop()
-    misses = 0
     resolution = 1
     refresh()
   })
@@ -161,7 +162,8 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
     })
   }, { flush: 'post' })
 
-  watch([canvas, scene, visible], ([el, finish], old, cleanup) => {
+  const detailedEarth = () => scene.value === 2 && quality.value !== 'lite'
+  watch([canvas, scene, visible, detailedEarth], ([el, finish, , detailed], old, cleanup) => {
     // Let the current disk keep moving until the other lens and its maps are ready.
     const switching = el === old[0] && !!draw && active >= 5 && finish >= 5
     if (!switching && (old[1] !== finish || el !== old[0])) {
@@ -169,10 +171,15 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
       ready.value = false
       draw = undefined
       drag = null
-      targetX = targetY = frame.x = frame.y = misses = 0
+      targetX = targetY = frame.x = frame.y = 0
       resolution = 1
       frame.time = [.64, .81, .53, 1.08, .46, .043, .63][finish]
       frame.wave = -1
+    }
+    // Replace the maps without replaying the launch or resetting the camera.
+    if (finish === 2 && detailed !== old[3] && draw) {
+      stop()
+      draw = undefined
     }
     if (!el || (draw && active === finish)) return
     if (!visible.value) {
@@ -186,7 +193,9 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
     void Promise.all([import('./renderer'), skies[finish]()]).then(async ([module, sky]) => {
       if (signal.aborted) return
       renderer ??= module.createRenderer(el)
-      const paint = await renderer.prepare(finish, signal, sky.default)
+      const source = sky.default
+      const view = detailed && 'hdMaps' in source ? { ...source, maps: source.hdMaps } : source
+      const paint = await renderer.prepare(finish, signal, view)
       if (signal.aborted) return
       active = finish
       if (!switching || paused.value) position = finish === 6 ? 1 : 0

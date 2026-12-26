@@ -130,5 +130,5 @@ void main(){
  vec2 p=(uv*vec2(widthView(),1.)-flightCenter())*(lensR/flightRadius());
  vec3 c=wide(turn(-mix(hA,discTilt(),smoothstep(.0,.75,travel)))*p);
  c*=1.-.25*smoothstep(.38,.77,length(uv-.5));
- rendered=vec4(soften(c),1.);
+ rendered=vec4(eclipse(c,length(p)/lensR,1.),1.);
 }

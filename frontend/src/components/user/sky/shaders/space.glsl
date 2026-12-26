@@ -33,7 +33,7 @@ vec3 deepField(vec2 uv){
    float a=spiralPhase(gal,r);
    float z=(h-warpG(gal,a,r))/spacing;
    float envelope=1.-smoothstep(.84,1.32,r);
-   vec3 field=textureLod(spiral,clamp(.5+.50*gal,vec2(.003),vec2(.997)),1.).rgb;
+   vec3 field=textureLod(spiral,clamp(.5+.50*gal,vec2(.003),vec2(.997)),panel==0?0.:1.).rgb;
    vec2 st=.5+gal*vec2(1.52,1.18)+vec2(.229,-.565)*h;
    st+=.009*(field.gb-.5);
    vec3 n=textureLod(lanes,st,0.).rgb;
@@ -65,9 +65,17 @@ vec3 deepField(vec2 uv){
    float theta=spiralPhase(fgPos,fgR)+.21*(filament.g-.5);
    float arm=bell(sin(theta)/.255);
    float gas=bell(sin(theta-.253)/.219);
-   float gain=smoothstep(.039,.29,fgR)*(1.-smoothstep(.85,1.17,fgR));
+   float gain=(daylight?smoothstep(.134,.477,fgR):smoothstep(.039,.29,fgR))*(1.-smoothstep(.85,1.17,fgR));
    light*=exp(-vec3(.97,1.15,1.34)*gain*(.29+1.68*gas)*dust*dust);
    light+=vec3(.334,.551,.922)*gain*arm*(panel==1?.195+.918*dust*dust:.10+.756*dust*dust)*(.48+filament.g);
+   if(panel==0){
+     // Fine dust follows the same warped surface as the near arm.
+     float footprint=8.*float(textureSize(lanes,0).x)*s*camera/(size.y*focalG()*den);
+     vec3 grains=textureLod(lanes,fgPos*8.+.008*ridge.gb,max(0.,log2(footprint)-.45)).rgb;
+     float knots=smoothstep(.478,.791,.39*grains.g+.4*ridge.b+.21*filament.r);
+     light+=gain*arm*knots*knots*vec3(.337,.497,.683);
+     light*=1.-.54*gain*gas*dust*grains.b;
+   }
    if(panel==1){
      float veil=bell(sin(theta+.61+.52*(filament.g-.5))/.274);
      float knots=smoothstep(.41,.78,ridge.g*.67+filament.b*.44);

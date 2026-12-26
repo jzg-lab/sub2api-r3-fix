@@ -53,7 +53,7 @@ void main(){
    float mag=pow(v,13.);
    float powerStar=(.132+.314*rand(i*1.91)+1.13*mag)*(1.+.72*pulse);
    float extinction=exp(-1.03*max(0.,depth-.244)*bell(h0/.104));
-   float pixelScale=panel>0?clamp(size.y/(panel==2?1570.:690.),.48,1.82):clamp(size.y/840.,.76,1.75);
+   float pixelScale=panel>0?clamp(size.y/(panel==2?1570.:690.),.48,1.82):clamp(size.y/866.,.76,2.55);
    float pin=(1.66+mag*2.2+.32*pulse)*sqrt(dist);
    shade=tint*powerStar*extinction;
    radius=max(2.25,pin*pixelScale);
@@ -69,9 +69,9 @@ void main(){
      if(giant>0.&&d<.71)shade=vec3(.431,.645,1.31)*(.91+.53*pulse);
    }
    if(panel>0&&kind>3.5){
-     radius*=1.22;
-     flare*=1.67;
-     shade*=1.19;
+     radius*=1.11;
+     flare*=1.23;
+     shade*=daylight?.74:1.09;
    }
    if(halo<.5)shade*=.69+.41*smoothstep(-.034,.027,-h0);
    shade*=gain*smoothstep(.036,.066,depth);

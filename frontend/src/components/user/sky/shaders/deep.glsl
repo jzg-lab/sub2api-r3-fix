@@ -56,11 +56,19 @@ vec3 soften(vec3 c){
    return mix(vec3(1.),ink,smoothstep(.087,.695,value)*(1.-.78*smoothstep(.783,.992,value)));
  }
  if(tier==4){
-   float arm=smoothstep(-.072,.12,light.b-light.r);
-   vec3 pigment=mix(vec3(.91,.678,.405),vec3(.141,.306,.66),arm);
-   float density=smoothstep(.044,.825,value+.19*(light.b-light.r));
-   return mix(vec3(1.),pigment,density*(1.-.93*smoothstep(.665,.99,value)));
+   // Let dust shade the arms without staining the warm nucleus.
+   float blue=light.b-light.r;
+   float arm=smoothstep(-.09,.244,blue);
+   vec3 pigment=mix(vec3(.982,.895,.741),vec3(.194,.383,.687),arm);
+   float density=(1.-exp(-2.52*(value+.19*blue)))*smoothstep(.0,.163,value);
+   return mix(vec3(1.),pigment,density*(1.-.93*smoothstep(.59,.994,value)));
  }
- vec3 gold=mix(vec3(.426,.329,.239),vec3(.967,.755,.457),smoothstep(.28,.94,value));
- return mix(vec3(1.),gold,smoothstep(.103,.643,value)*(1.-.66*smoothstep(.83,1.,value)));
+ vec3 gold=mix(vec3(.554,.451,.344),vec3(.992,.793,.489),smoothstep(.23,.91,value));
+ return mix(vec3(1.),gold,smoothstep(.09,.632,value)*(1.-.66*smoothstep(.79,1.,value)));
+}
+vec3 eclipse(vec3 c,float radius,float transmission){
+ vec3 light=soften(c);
+ if(!daylight)return light;
+ float shadow=(1.-smoothstep(.957,1.,radius))*(1.-smoothstep(.132,.49,c.r));
+ return mix(light,vec3(.141,.144,.187),shadow*transmission*(1.-.067*radius));
 }

@@ -1,5 +1,5 @@
 import { skies } from '../user/sky/scenes'
-import { framePacing } from '../user/sky/framePacing'
+import { framePacing, frameProbe } from '../user/sky/framePacing'
 import type { SkyQuality } from '@/stores/membership'
 
 type Quality = Exclude<SkyQuality, 'static'>
@@ -26,7 +26,7 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
   const h = side ? 720 : 240
   const lens = scene === 5
   const tint = lens ? (dark ? '#ffdaa5' : '#a56d35') : (dark ? glow : ink)[scene]
-  const light = dark ? '#fff8eb' : tint
+  const light = dark ? '#fff8eb' : scene === 2 ? '#ba7324' : tint
   ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = ctx.strokeStyle = tint
@@ -51,10 +51,11 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
   }
   if (side && scene === 2) {
     // A moving veil of high cloud softens different city clusters in turn.
-    for (const [x, y] of coastalLights) {
+    for (const [cityX, y] of coastalLights) {
+      const x = cityX + (dark ? 0 : 20)
       const clear = .5 + .31*cos(.93*time + .034*y) + .19*sin(.57*time + .127*x)
-      flare(x, y, 23, .35*clear, dark ? '#ffbe78' : tint)
-      flare(x, y, 6, .83*clear**3, light)
+      flare(x, y, 18, .27*clear, dark ? '#ffbe78' : '#e9ad64')
+      flare(x, y, 5, .64*clear**3, light)
     }
     // Short trains catch sunlight over the coast at different inclinations.
     for (let line = 0; line < 3; line++) {
@@ -68,7 +69,7 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
         const shine = Math.exp(-(((dy-glintY)/134)**2))
         const glint = shine*(.29+.71*(.5+.5*cos(time*2.6+line+i*.57))**5)
         mote(x, y, 1.55, glint*1.1)
-        flare(x, y, 2+8*glint, glint, light)
+        flare(x, y, 2+6*glint, glint*.82, dark ? light : tint)
       }
     }
     return
@@ -145,14 +146,13 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
     flare(-r*.8, -r*.58, 47, .08+.34*energy)
   } else if (scene === 2) {
     // Low orbit reflections are only visible near the moving specular angle.
-    const sun = -.135+.041*sin(time*.66)
-    flare(r*sin(sun), -r*cos(sun), 46, .27+.42*energy, light)
     for (let i = 0; i < 66; i++) {
       const a = (i*.019 + time*.041) % 1.254 - .627
-      const glint = (.5+.5*cos(a*15 - time*.89))**12 * (.53+.47*sin(i*11 + time*3))
+      const angle = a+.14-.21*sin(.31*time)
+      const glint = Math.exp(-83*angle*angle) * (.5+.5*cos(1.7*time + i*.91))**4
       const x = (r+16)*sin(a), y = -(r+16)*cos(a)
-      mote(x, y, 1.8, glint)
-      flare(x, y, 5, glint*.63, light)
+      mote(x, y, 1.45, glint)
+      flare(x, y, 4, glint*.51, dark ? light : tint)
     }
   }
 }
@@ -181,13 +181,15 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
   const { gap, late: lateFrame } = framePacing(quality)
   // The viewer may mount after the rail and owns quality changes on /vip.
   const stage = root.dataset.page === '/vip' ? root.getElementsByClassName('sky-stage') : null
-  let frame = 0, previous = 0, elapsed = 0, misses = 0
-  let probe = 0, aim = 0, drift = 0, lastEnergy = ''
+  const probe = frameProbe()
+  let frame = 0, previous = 0, elapsed = 0
+  let aim = 0, drift = 0, energy = 0, lastEnergy = ''
+  let dark = document.documentElement.classList.contains('dark')
   const parallax = quality !== 'lite'
   const pointer = (event: PointerEvent) => {
     if (event.pointerType === 'mouse') aim = 10 * (event.clientX / window.innerWidth - .5)
   }
-  const reflections = root.querySelectorAll<HTMLElement>('.sidebar-wallet .wallet-ring, .console-header, .signal-overview-heading, .signal-metric--balance')
+  const reflections = scene === 2 || scene === 4 ? [] : root.querySelectorAll<HTMLElement>('.sidebar-wallet .wallet-ring, .console-header, .signal-overview-heading, .signal-metric--balance')
 
   const loadScene = () => Promise.all([import('../user/sky/renderer'), skies[scene]()])
   let source: ReturnType<typeof loadScene> | undefined
@@ -211,54 +213,44 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
     }
   }
 
+  function drawLayer(el: Element, layer: Layer) {
+    if (!layer.draw) return
+    layer.draw(elapsed, energy, drift, dark || (el === rail && root.classList.contains('vip-top')))
+    if (!layer.canvas.parentElement) el.append(layer.canvas)
+  }
+
   function tick(now: number) {
     if (!layers.size) return
     frame = requestAnimationFrame(tick)
-    if (previous && now - previous < gap) return
+    // A new blend mode needs matching pixels even on a paused or throttled frame.
+    const wasDark = dark
+    dark = document.documentElement.classList.contains('dark')
     if (stage?.[0]?.hasAttribute('data-sky-paused')) {
+      for (const [el, layer] of layers) {
+        if (dark !== wasDark || !layer.canvas.parentElement) drawLayer(el, layer)
+      }
       previous = now
       return
     }
+    if (dark === wasDark && previous && now - previous < gap) return
     const delta = previous ? now - previous : 0
-    // A visible, focused window can still be throttled. Check the browser's
-    // cadence without submitting another frame before retiring a live scene.
-    const active = !stage && document.hasFocus()
-    const late = delta > lateFrame && delta < 1000
-    if (probe) {
-      if (--probe && active) {
-        previous = now
-        return
-      }
-      probe = misses = 0
-      if (active && delta < lateFrame) {
-        cancelAnimationFrame(frame)
-        slow()
-        return
-      }
-    } else {
-      misses = active && late ? misses+1 : Math.max(0, misses-1)
-      if (misses > 36) {
-        if (!panorama) {
-          cancelAnimationFrame(frame)
-          slow()
-        } else {
-          probe = 2
-          previous = now
-        }
-        return
-      }
+    const action = stage || dark !== wasDark ? 'draw' : probe(delta, lateFrame, 36)
+    if (action === 'skip') {
+      previous = now
+      return
+    }
+    if (action === 'reduce') {
+      cancelAnimationFrame(frame)
+      slow()
+      return
     }
     elapsed = previous ? elapsed + Math.min(120, delta)/1000 : Math.max(0, now - epoch)/1000
     previous = now
     drift += (aim - drift) * -Math.expm1(-delta*.009)
     const phase = scene === 3 ? (solarAge(elapsed)-1.27)*2*Math.PI/5 : elapsed*.71-1.45
-    const energy = (.5 + .5*cos(phase)) ** 4
-    const dark = document.documentElement.classList.contains('dark')
-    for (const [el, layer] of layers) {
-      if (!layer.draw) continue
-      layer.draw(elapsed, energy, drift, dark || (el === rail && root.classList.contains('vip-top')))
-      if (!layer.canvas.parentElement) el.append(layer.canvas)
-    }
+    energy = (.5 + .5*cos(phase)) ** 4
+    for (const [el, layer] of layers) drawLayer(el, layer)
+    if (!reflections.length) return
     // Update just the illuminated edges, never inherited styles on the full application.
     const value = ((panorama ? .39 : .27) + Math.round(energy*10)*.061).toFixed(2)
     if (value !== lastEnergy) {
@@ -273,7 +265,7 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
     layers.delete(target)
     if (![...layers.values()].some(entry => entry.draw)) {
       cancelAnimationFrame(frame)
-      previous = frame = probe = misses = 0
+      previous = frame = 0
     }
   }
   function run() {
@@ -293,9 +285,16 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
       const dpr = window.devicePixelRatio || 1
       const scale = panorama ? Math.min(budget.scale, Math.max(quality === 'ultra' ? 2 : 1.5, dpr))
         : Math.min(dpr, Math.sqrt(budget.pixels * (side ? .57 : 1) / (width*height)))
-      canvas.width = Math.max(1, Math.floor((rotate ? height : width) * scale))
-      canvas.height = Math.max(1, Math.floor((rotate ? width : height) * scale))
-      if (old) continue
+      const w = Math.max(1, Math.floor((rotate ? height : width) * scale))
+      const h = Math.max(1, Math.floor((rotate ? width : height) * scale))
+      if (old && canvas.width === w && canvas.height === h) continue
+      canvas.width = w
+      canvas.height = h
+      // Setting either dimension clears the buffer, even between animation frames.
+      if (old) {
+        drawLayer(target, old)
+        continue
+      }
       const controller = new AbortController()
       const layer: Layer = { canvas, controller }
       layers.set(target, layer)

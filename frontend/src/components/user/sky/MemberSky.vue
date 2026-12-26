@@ -16,7 +16,7 @@
       <button class="sky-art" type="button" :aria-label="ready ? t('membership.rotateSky', { effect }) : memberName(level, t)"
         :disabled="!ready" @pointerdown="press" @pointermove="move" @lostpointercapture="release"
         @pointerleave="leave" @click="activate">
-        <picture v-if="!ready">
+        <picture v-if="!interactive">
           <source media="(max-aspect-ratio: 1/1)" :srcset="portrait" />
           <img :src="poster" alt="" fetchpriority="high" />
         </picture>
@@ -130,9 +130,6 @@ onBeforeUnmount(() => { if (viewer.value?.open) viewer.value.close() })
 .sky-art:disabled { cursor: default; opacity: 1; }
 .sky-art img, .sky-art canvas { pointer-events: none; }
 .sky-art img { object-fit: cover; object-position: center; }
-.sky-art canvas { visibility: hidden; }
-.sky-stage[data-live] canvas { visibility: visible; }
-.sky-stage[data-live] img { visibility: hidden; }
 .sky-stage::after {
   content: '';
   pointer-events: none;
@@ -217,7 +214,7 @@ onBeforeUnmount(() => { if (viewer.value?.open) viewer.value.close() })
   transform: translateX(-50%);
   z-index: 2;
 }
-.sky-stage[data-sky="planet"] img { object-position: 16% 50%; }
+.sky-stage[data-sky="planet"] img { object-position: 67.3% 48.8%; }
 /* Overscan follows the sensor, independent of the pulse. */
 .sky-stage[data-sky="singularity"] :is(canvas,img) {
   inset: -2.5%;

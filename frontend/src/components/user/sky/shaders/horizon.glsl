@@ -202,5 +202,5 @@ void main(){
  col+=vec3(1.,.861,.76)*(glow+streak)*emission*(1.+pulse)*(.73+.27*through*visibility);
  col*=1.-.20*smoothstep(.35,.82,length(uv-.5));
  col/=1.+lowWindow()*(.10+.21*pulse)*smoothstep(.29,.95,col.r);
- rendered=vec4(soften(col),1.);
+ rendered=vec4(eclipse(col,length(screen-center)/radius,through*visibility),1.);
 }

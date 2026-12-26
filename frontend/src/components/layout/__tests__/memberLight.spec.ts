@@ -68,7 +68,7 @@ it.each([0,2])('draws view %i on one clock and releases hidden surfaces', scene 
     expect(draw).toHaveBeenCalledTimes(2)
     tick(163)
     expect(draw).toHaveBeenCalledTimes(4)
-    expect(header.style.getPropertyValue('--vip-reflection')).not.toBe('')
+    expect(!!header.style.getPropertyValue('--vip-reflection')).toBe(scene !== 2)
     resize([size(field)])
     tick(230)
     expect(draw).toHaveBeenCalledTimes(5)
@@ -143,6 +143,25 @@ it.each([3,4,5,6])('projects scene %i into its own cameras and stops only the hi
   expect(root.querySelector('canvas')).toBeNull()
 })
 
+it('redraws resized galaxies at the same instant without flashing the whole dashboard', async () => {
+  const stop = illuminate(root, field, rail, 4, 'high', slow)
+  try {
+    resize([size(field, 960, 240), size(rail, 256, 720)])
+    await vi.dynamicImportSettled()
+    tick(100)
+    expect(header.style.getPropertyValue('--vip-reflection')).toBe('')
+    const canvas = field.querySelector('canvas')!
+    const width = vi.spyOn(canvas, 'width', 'set')
+    resize([size(field, 960, 240)])
+    expect(width).not.toHaveBeenCalled()
+    expect(project).toHaveBeenCalledTimes(2)
+    resize([size(field, 800, 200)])
+    expect(width).toHaveBeenCalledOnce()
+    expect(project).toHaveBeenCalledTimes(3)
+    expect(project.mock.calls[2]).toEqual(project.mock.calls[0])
+  } finally { stop() }
+})
+
 it('never mounts a late panorama or starts a clock after leaving a page', async () => {
   const stop = illuminate(root, field, null, 4, 'high', slow)
   resize([size(field, 960, 240)])
@@ -180,6 +199,7 @@ it('keeps a live panorama through browser throttling but yields if drawing is sl
     for (let i = 1; i <= 40; i++) tick(i*97)
     expect(slow).not.toHaveBeenCalled()
     expect(field.querySelector('canvas')).not.toBeNull()
+    tick(40*97+17)
     for (let i = 41; i <= 77; i++) tick(i*97)
     tick(77*97+17)
     tick(77*97+34)
@@ -204,8 +224,36 @@ it('keeps moving during input, only reducing quality after persistent missed fra
     expect(slow).not.toHaveBeenCalled()
     focus.mockReturnValue(true)
     for (let i = 41; i <= 77; i++) tick(393+i*92)
+    expect(slow).not.toHaveBeenCalled()
+    tick(393+77*92+17)
+    tick(393+77*92+34)
     expect(slow).toHaveBeenCalledOnce()
   } finally {
+    stop()
+  }
+})
+
+it('recolors paused starlight without moving it or waiting for the next frame interval', async () => {
+  root.dataset.page = '/vip'
+  field.className = 'sky-stage'
+  const stop = illuminate(root, null, rail, 4, 'lite', slow)
+  try {
+    resize([size(rail, 256, 720)])
+    await vi.dynamicImportSettled()
+    tick(100)
+    const first = project.mock.calls[0][0]
+    field.dataset.skyPaused = 'true'
+    document.documentElement.classList.add('dark')
+    tick(104)
+    expect(project).toHaveBeenCalledTimes(2)
+    expect(project).toHaveBeenLastCalledWith({ ...first, daylight: false })
+    tick(300)
+    expect(project).toHaveBeenCalledTimes(2)
+  } finally {
+    delete field.dataset.skyPaused
+    field.className = ''
+    delete root.dataset.page
+    document.documentElement.classList.remove('dark')
     stop()
   }
 })

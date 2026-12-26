@@ -180,13 +180,19 @@ vec3 earth(vec2 q,vec3 bg){
    float wind=lon-.121-.00131*t+.004*sin(uv.y*13.+.08*t);
    vec2 at=geographic(normalize(above),wind);
    vec2 shadow=geographic(normalize(hitCloud),wind);
-   float water=textureGrad(weather,at,dx,dy).r;
-   float block=textureGrad(weather,shadow,dx*1.35,dy*1.35).r;
-   vec3 turbulence=tex(at*vec2(10.,5.));
+   // Wind carries the same small eddies across the cloud tops and their shadows.
+   vec2 scale=vec2(10.,5.);
+   vec3 puffs=textureGrad(noiseMap,at*scale,dx*scale,dy*scale).rgb;
+   scale*=3.2;
+   vec3 eddies=textureGrad(noiseMap,at*scale+.003*puffs.gb,dx*scale,dy*scale).rgb;
+   vec2 drift=.0028*(puffs.gb-.5)+.0011*(eddies.rg-.5);
+   float water=textureGrad(weather,at+drift,dx,dy).r;
+   float block=textureGrad(weather,shadow+drift,dx*1.35,dy*1.35).r;
    float polar=smoothstep(.417,.497,abs(uv.y-.5));
    water=mix(water,.39,polar); block=mix(block,.39,polar);
    ground=mix(ground,vec3(.728,.787,.85),polar);
-   float cloud=smoothstep(.038,.845,water+.28*(turbulence.r-.49)*water*(1.-polar));
+   float wisps=puffs.r-.5+.48*(puffs.b-.5)+.42*(eddies.b-.5);
+   float cloud=smoothstep(.046,.84,water+1.06*wisps*water*(1.-polar));
    float opacity=mix(cloud,1.,.40*cloud*(1.-eye));
    float night=textureGrad(cities,uv,dx,dy).r;
    float lamps=textureLod(cities,uv,2.).r;
@@ -200,7 +206,7 @@ vec3 earth(vec2 q,vec3 bg){
    float glint=sat(dot(halfVector,N));
    float sheen=.51*pow(glint,273.)+.132*pow(glint,46.);
    surface+=vec3(1.,.93,.79)*blue*sheen*lit*(1.-.81*block);
-   vec3 cloudTop=vec3(.96,.982,1.)*(.038+1.12*sqrt(sat(mu+.014)))*(.81+.205*water+.23*(water-block));
+   vec3 cloudTop=vec3(.96,.982,1.)*(.038+1.12*sqrt(sat(mu+.014)))*(.807+.204*water+.32*(water-block)+.279*wisps*(1.-polar));
    vec3 atmosphere=vec3(.24,.50,1.0)*(.33+.51*day);
    float path=.104+.67*pow(1.-eye,2.59);
    col=mix(surface,cloudTop,opacity)+evening;
