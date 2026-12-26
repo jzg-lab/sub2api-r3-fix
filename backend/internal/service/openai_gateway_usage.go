@@ -558,6 +558,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		)
 	}
 
+	if apiKey.IsActivity() {
+		usageLog.CacheCreationTokens = tokens.CacheCreationTokens
+		usageLog.ActivityUsageInconsistent = result.Usage.InputTokens-tokens.CacheReadTokens < tokens.CacheCreationTokens
+	}
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")

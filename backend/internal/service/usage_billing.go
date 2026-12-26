@@ -23,21 +23,22 @@ type UsageBillingCommand struct {
 	RequestFingerprint string
 	RequestPayloadHash string
 
-	UserID              int64
-	AccountID           int64
-	SubscriptionID      *int64
-	AccountType         string
-	Model               string
-	ServiceTier         string
-	ReasoningEffort     string
-	BillingType         int8
-	InputTokens         int
-	OutputTokens        int
-	CacheCreationTokens int
-	CacheReadTokens     int
-	ImageCount          int
-	MediaType           string
-	Activity            *ActivityAllowance
+	UserID                    int64
+	AccountID                 int64
+	SubscriptionID            *int64
+	AccountType               string
+	Model                     string
+	ServiceTier               string
+	ReasoningEffort           string
+	BillingType               int8
+	InputTokens               int
+	OutputTokens              int
+	CacheCreationTokens       int
+	CacheReadTokens           int
+	ImageCount                int
+	MediaType                 string
+	Activity                  *ActivityAllowance
+	ActivityUsageInconsistent bool
 
 	TeamCost            float64
 	BalanceCost         float64
@@ -144,6 +145,9 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 	if c.Activity != nil {
 		// Time and remaining balance change between retries.
 		raw += fmt.Sprintf("|activity:%d:%d", c.Activity.CampaignID, c.Activity.GroupID)
+		if c.ActivityUsageInconsistent {
+			raw += "|inconsistent"
+		}
 	}
 	if payloadHash := strings.TrimSpace(c.RequestPayloadHash); payloadHash != "" {
 		raw += "|" + payloadHash

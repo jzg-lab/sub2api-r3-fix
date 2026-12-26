@@ -1,4 +1,5 @@
 import type { Activity, ActivityConfig, ActivityInvite, ActivityProgress, Phase, Step } from '@/api/activities'
+import type { ActivityTokenRates } from '@/types'
 
 export function activityInvite(id: unknown, code: unknown): ActivityInvite | undefined {
   if ((typeof id !== 'number' && typeof id !== 'string') || !/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id))) return
@@ -27,6 +28,34 @@ export function tokens(value: number, locale: string) {
 
 export function total(steps: Step[]) {
   return steps.reduce((sum, step) => sum + Number(step.tokens), 0)
+}
+
+export const baseRates: ActivityTokenRates = { input: 10000, output: 10000, cache_write: 10000, cache_read: 10000 }
+type Translate = (key: string, values: Record<string, number | string>) => string
+function readDiscount(r: ActivityTokenRates) {
+  return r.input === 10000 && r.output === 10000 && r.cache_write === 10000 && r.cache_read > 0 && r.cache_read < 10000
+}
+
+export function meteringText(rates: ActivityTokenRates | null | undefined, t: Translate) {
+  const r = rates ?? baseRates
+  if (readDiscount(r)) {
+    return t(r.cache_read === 5000 ? 'activities.meter.half' : 'activities.meter.cache', { percent: r.cache_read / 100 })
+  }
+  if (Object.values(r).every(n => n === 10000)) return t('activities.meter.raw', {})
+  return t('activities.meter.rule', {
+    input: r.input / 10000, output: r.output / 10000, write: r.cache_write / 10000, read: r.cache_read / 10000
+  })
+}
+
+// The limit assumes every token is a cache read. Omit it for mixed rules.
+export function benefitOffer(item: ActivityConfig, locale: string, t: Translate) {
+  const rates = item.metering
+  if (!rates || !readDiscount(rates) || !Number.isSafeInteger(rates.cache_read)) return ''
+  const amount = total(item.rules.inviter)
+  if (!Number.isSafeInteger(amount) || amount <= 0) return ''
+  const limit = Number(BigInt(amount) * 10000n / BigInt(rates.cache_read))
+  if (!Number.isSafeInteger(limit) || limit <= amount) return ''
+  return t('activities.meter.offer', { discount: meteringText(rates, t), limit: tokens(limit, locale) })
 }
 
 // Keep individual milestones and collapse only long runs of identical rewards.
@@ -88,6 +117,7 @@ export function copySettings(item: ActivityConfig): ActivityConfig {
   const { title, description, theme, group_id, starts_at, ends_at, budget, rules } = item
   return {
     title, description, theme, group_id, starts_at, ends_at, budget,
+    ...(item.metering ? { metering: { ...item.metering } } : {}),
     ...(item.daily_budget ? { daily_budget: item.daily_budget } : {}),
     rules: { newcomer: { ...rules.newcomer }, inviter: rules.inviter.map(step => ({ ...step })) }
   }

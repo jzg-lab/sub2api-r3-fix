@@ -67,6 +67,8 @@ const { getMySubscriptions } = vi.hoisted(() => ({ getMySubscriptions: vi.fn() }
 vi.mock('@/features/teams/TeamLinks.vue', () => ({ default: { template: '<div />' } }))
 
 vi.mock('@/api/subscriptions', () => ({ getMySubscriptions }))
+const { benefits, createBenefitKey } = vi.hoisted(() => ({ benefits: vi.fn(), createBenefitKey: vi.fn() }))
+vi.mock('@/api/activities', () => ({ activityAPI: { benefits, createKey: createBenefitKey } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { balance: 20 } }) }))
 
 vi.mock('@/api/channelMonitorV2', () => ({ getLiveGroups }))
@@ -116,6 +118,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
+      locale: { value: "en" },
       t: (key: string) => messages[key] ?? key,
     }),
   }
@@ -288,6 +291,9 @@ describe('user KeysView column settings', () => {
   beforeEach(() => {
     localStorage.clear()
     getMySubscriptions.mockResolvedValue([])
+    benefits.mockResolvedValue([])
+    createBenefitKey.mockReset().mockResolvedValue({id: 501})
+    createKey.mockClear()
 
     getLiveGroups.mockReset()
     listKeys.mockReset()
@@ -656,12 +662,13 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findAll('[data-testid="smart-routing-groups"] li')).toHaveLength(2)
     expect(routeSelect().props('options')).toHaveLength(0)
     await wrapper.get('[data-tour="key-form-name"]').setValue('Mixed route')
-    const source = wrapper.getComponent('#api-key-billing-source')
-    expect(source.props('modelValue')).toBeNull()
-    expect(source.props('options').map((option: { value: unknown }) => option.value)).toEqual(['balance', 41, 42])
+    const source = wrapper.get('#api-key-billing-source')
+    expect(source.find('input:checked').exists()).toBe(false)
+    expect(source.findAll('input').map(o => o.attributes('value'))).toEqual(['balance', 'subscription'])
+    await source.get('input[value="subscription"]').setValue()
     await wrapper.get('#key-form').trigger('submit')
     expect(createKey).not.toHaveBeenCalled()
-    source.vm.$emit('update:modelValue', 42)
+    await wrapper.get('input[name="entitlement"][value="42"]').setValue()
     await nextTick()
     await wrapper.get('#key-form').trigger('submit')
     await flushPromises()
@@ -672,6 +679,94 @@ describe('user KeysView column settings', () => {
     await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
     expect(wrapper.get<HTMLInputElement>('[data-testid="smart-routing-toggle"]').element.checked).toBe(true)
     expect(wrapper.findAll('[data-testid="smart-routing-groups"] li')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  const benefit = (id: number) => ({
+    campaign_id: id, title: 'Festival', group_name: 'Holiday', group_id: 8, usable: 123456,
+    next_expiry: '2099-12-02T13:00:00Z', state: 'active'
+  })
+  const openForm = async () => {
+    const wrapper = await mountView()
+    await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-tour="key-form-name"]').setValue('Gift')
+    return wrapper
+  }
+
+  it('keeps normal routes while choosing one campaign among duplicate titles and groups', async () => {
+    benefits.mockResolvedValue([41, 42, 43, 44, 45].map(benefit))
+    getAvailableGroups.mockResolvedValue(providerGroups)
+    const wrapper = await openForm()
+    expect(benefits).toHaveBeenCalledWith('active')
+    expect(wrapper.find('input[name="funding"]:checked').exists()).toBe(false)
+    wrapper.get('[data-testid="smart-routing-groups"]').findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 12)
+    await nextTick()
+    await wrapper.get('input[value="activity"]').setValue()
+    expect(wrapper.find('input[name="entitlement"]:checked').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="smart-routing-toggle"]').exists()).toBe(false)
+    expect(wrapper.get('#key-form').text()).not.toContain('keys.customKeyLabel')
+    await wrapper.get('#key-form').trigger('submit')
+    expect(createBenefitKey).not.toHaveBeenCalled()
+    await wrapper.get('input[value="balance"]').setValue()
+    expect(wrapper.findAll('[data-testid="smart-routing-groups"] li')).toHaveLength(1)
+    await wrapper.get('input[value="activity"]').setValue()
+    await wrapper.get('#key-form input[type="search"]').setValue('#42')
+    expect(wrapper.findAll('input[name="entitlement"]')).toHaveLength(1)
+    await wrapper.get('input[name="entitlement"][value="42"]').setValue()
+    expect(wrapper.get('#key-form').text()).toContain('Festival · #42')
+    expect(wrapper.get('#key-form').text()).toContain('keys.groupFixed')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(createBenefitKey).toHaveBeenCalledWith(42, expect.any(String), {name:'Gift', ip_whitelist:[], ip_blacklist:[]})
+    expect(createKey).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('requires an explicit source even for a single campaign and retries the same operation', async () => {
+    benefits.mockResolvedValue([benefit(31)])
+    createBenefitKey.mockRejectedValueOnce(new Error('timeout'))
+    const wrapper = await openForm()
+    expect(wrapper.find('input[name="funding"]:checked').exists()).toBe(false)
+    await wrapper.get('input[value="activity"]').setValue()
+    expect(wrapper.find('input[name="entitlement"]').exists()).toBe(false)
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(createBenefitKey.mock.calls[0][0]).toBe(31)
+    expect(createBenefitKey.mock.calls[1]).toEqual(createBenefitKey.mock.calls[0])
+    expect(createKey).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('does not replace a stale campaign with the last remaining one or wallet', async () => {
+    benefits.mockResolvedValueOnce([benefit(41), benefit(42)]).mockResolvedValue([benefit(41)])
+    createBenefitKey.mockRejectedValueOnce({reason:'ACTIVITY_ALLOWANCE_UNAVAILABLE'})
+    const wrapper = await openForm()
+    await wrapper.get('input[value="activity"]').setValue()
+    await wrapper.get('input[name="entitlement"][value="42"]').setValue()
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('keys.benefitStale')
+    expect(wrapper.text()).toContain('keys.benefitStale')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(createBenefitKey).toHaveBeenCalledTimes(1)
+    expect(createKey).not.toHaveBeenCalled()
+    await wrapper.get('input[name="entitlement"][value="41"]').setValue()
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(createBenefitKey.mock.calls[1][0]).toBe(41)
+    wrapper.unmount()
+  })
+
+  it('does not default to wallet when benefits fail to load', async () => {
+    benefits.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await openForm()
+    expect(wrapper.get('#key-form').text()).toContain('keys.benefitLoadError')
+    expect(wrapper.find('input[name="funding"]:checked').exists()).toBe(false)
+    expect(wrapper.find('input[value="activity"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

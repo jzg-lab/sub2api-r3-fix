@@ -224,7 +224,28 @@
 
         <template #cell-cost="{ row }">
           <div class="text-sm">
-            <div class="flex items-center gap-1.5">
+            <div v-if="row.billing_type === 2" class="space-y-0.5 text-xs tabular-nums">
+              <span class="font-medium text-emerald-700 dark:text-emerald-300">{{ t('activities.keySource') }}</span>
+              <template v-if="row.activity_charge">
+                <p v-if="row.activity_charge.issue" class="text-amber-600">{{ t('activities.meter.' + row.activity_charge.issue) }}</p>
+                <template v-else>
+                  <p class="text-sm font-medium">{{ t('activities.meter.debited') }} {{ row.activity_charge.debited.toLocaleString() }} Token</p>
+                  <details>
+                    <summary class="cursor-pointer text-gray-500 dark:text-dark-300">
+                      {{ t('activities.meter.actual') }} {{ row.activity_charge.raw.toLocaleString() }}
+                      · {{ t('activities.meter.saved') }} {{ Math.max(0, row.activity_charge.raw - row.activity_charge.due).toLocaleString() }}
+                    </summary>
+                    <p class="mt-1 max-w-56 whitespace-normal">{{ meteringText(row.activity_charge.rates, t) }}</p>
+                    <p>{{ t('activities.meter.due') }} {{ row.activity_charge.due.toLocaleString() }}</p>
+                    <p v-if="row.activity_charge.due > row.activity_charge.debited" class="text-amber-600">
+                      {{ t('activities.meter.shortfall') }} {{ (row.activity_charge.due - row.activity_charge.debited).toLocaleString() }}
+                    </p>
+                  </details>
+                </template>
+              </template>
+              <p v-else class="text-gray-500 dark:text-dark-300">{{ t('activities.meter.noRecord') }}</p>
+            </div>
+            <div v-else class="flex items-center gap-1.5">
               <span class="font-medium text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
               <span
                 v-if="row.long_context_billing_applied"
@@ -244,7 +265,6 @@
               </div>
             </div>
             <div v-if="row.api_key?.billing_source === 'team'" class="mt-0.5 text-xs text-primary-600 dark:text-primary-400">{{ t('teams.balance') }}</div>
-            <div v-else-if="row.billing_type === 2" class="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">{{ t('activities.keySource') }}</div>
             <div v-else-if="row.billing_type === 1" class="mt-0.5 max-w-48 break-words text-xs text-gray-500 dark:text-dark-300">
               {{ row.subscription?.group?.name || t('keys.billingSubscription') }}<span v-if="row.subscription_id"> · #{{ row.subscription_id }}</span>
             </div>
@@ -571,6 +591,7 @@ import { useAppStore } from '@/stores/app'
 import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
 import { formatTokenPricePerMillion } from '@/utils/usagePricing'
+import { meteringText } from '@/features/activities/format'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { resolveUsageRequestType } from '@/utils/usageRequestType'
 import {

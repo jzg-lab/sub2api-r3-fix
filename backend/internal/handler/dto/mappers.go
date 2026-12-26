@@ -708,6 +708,7 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		RateMultiplier:            l.RateMultiplier,
 		LongContextBillingApplied: l.LongContextBillingApplied,
 		BillingType:               l.BillingType,
+		ActivityCharge:            l.ActivityCharge,
 		RequestType:               requestType.String(),
 		Stream:                    stream,
 		OpenAIWSMode:              openAIWSMode,

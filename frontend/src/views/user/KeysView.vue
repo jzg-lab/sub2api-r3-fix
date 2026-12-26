@@ -226,6 +226,9 @@
             <div v-if="row.billing_source === 'activity'" class="text-sm">
               <div v-if="row.activity" class="font-medium tabular-nums">
                 {{ row.activity.remaining ? t('activities.sharedTokens', { n: row.activity.remaining.toLocaleString() }) : t('activities.noTokens') }}
+                <p class="mt-0.5 max-w-56 whitespace-normal text-xs font-normal text-gray-500 dark:text-dark-300">
+                  #{{ row.activity.campaign_id }} · {{ meteringText(row.activity.metering, t) }}
+                </p>
               </div>
               <RouterLink class="text-xs text-primary-600 hover:underline dark:text-primary-400" :to="row.activity ? '/activities?campaign=' + row.activity.campaign_id : '/activities'">
                 {{ t('activities.checkBenefits') }}
@@ -382,19 +385,21 @@
           </template>
 
           <template #cell-expires_at="{ value, row }">
-            <span v-if="value" :class="[
+            <div v-if="row.billing_source === 'activity'" class="text-xs text-gray-500 dark:text-dark-300">
+              <div v-if="value" :class="new Date(value) < now ? 'text-red-500 dark:text-red-400' : ''">
+                {{ t('keys.expiration') }} · {{ formatDateTime(value) }}
+              </div>
+              <div v-if="row.activity?.next_expiry" class="tabular-nums">
+                {{ t('activities.nextExpiry') }} · {{ formatDateTime(row.activity.next_expiry) }}
+              </div>
+              <span v-else-if="!value">—</span>
+            </div>
+            <span v-else-if="value" :class="[
               'text-sm',
               new Date(value) < new Date() ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-dark-400'
             ]">
               {{ formatDateTime(value) }}
             </span>
-            <div v-else-if="row.billing_source === 'activity'" class="text-xs text-gray-500 dark:text-dark-300">
-              <template v-if="row.activity?.next_expiry">
-                {{ t('activities.nextExpiry') }}
-                <div class="tabular-nums">{{ formatDateTime(row.activity.next_expiry) }}</div>
-              </template>
-              <span v-else>—</span>
-            </div>
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
           </template>
 
@@ -524,13 +529,24 @@
           />
         </div>
 
+        <template v-if="showCreateModal">
+          <p v-if="billingLoading" class="input-hint" role="status">{{ t('common.loading') }}</p>
+          <KeyFundingPicker v-else v-model="formData.billing_choice" v-model:campaign="campaignId"
+            :options="billingOptions" :benefits="benefits" />
+          <p v-if="billingFailed || benefitFailed || benefitStale" role="alert" class="input-hint">
+            <span v-if="billingFailed">{{ t('keys.fundingLoadError') }}</span>
+            <span v-if="benefitFailed">{{ t('keys.benefitLoadError') }}</span>
+            <span v-else-if="benefitStale">{{ t('keys.benefitStale') }}</span>
+            <button type="button" class="text-primary-600 underline dark:text-primary-400" @click="loadBillingOptions">{{ t('common.refresh') }}</button>
+          </p>
+        </template>
         <div v-if="editingActivity" class="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
           <strong>{{ selectedKey?.group?.name }} · {{ t('activities.keySource') }}</strong>
           <p class="mt-1">{{ t('activities.keyLocked') }}</p>
         </div>
-        <GroupProviderFilter v-else :model-value="formProvider" @update:model-value="setFormProvider" />
+        <GroupProviderFilter v-else-if="!creatingActivity" :model-value="formProvider" @update:model-value="setFormProvider" />
 
-        <div v-if="!editingActivity" class="space-y-3">
+        <div v-if="!editingActivity && !creatingActivity" class="space-y-3">
           <div class="flex items-center justify-between gap-3">
             <span class="input-label mb-0">{{ t('keys.groupLabel') }}</span>
             <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-700 dark:text-dark-200">
@@ -647,7 +663,7 @@
           </div>
         </div>
 
-        <div v-if="!editingActivity">
+        <div v-if="showEditModal && !editingActivity">
           <label for="api-key-billing-source" class="input-label">{{ t('keys.billingSource') }}</label>
           <Select id="api-key-billing-source" v-model="formData.billing_choice" :options="billingOptions"
             :placeholder="t(billingLoading ? 'common.loading' : 'keys.chooseFunding')" :disabled="billingLoading"
@@ -669,7 +685,7 @@
         </div>
 
         <!-- Custom Key Section (only for create) -->
-        <div v-if="!showEditModal" class="space-y-3">
+        <div v-if="!showEditModal && !creatingActivity" class="space-y-3">
           <div class="flex items-center justify-between">
             <label class="input-label mb-0">{{ t('keys.customKeyLabel') }}</label>
             <button
@@ -757,7 +773,7 @@
         </div>
 
         <!-- Quota Limit Section -->
-        <div v-if="!editingActivity" class="space-y-3">
+        <div v-if="!editingActivity && !creatingActivity" class="space-y-3">
           <label class="input-label">{{ t('keys.quotaLimit') }}</label>
           <!-- Switch commented out - always show input, 0 = unlimited
           <div class="flex items-center justify-between">
@@ -823,7 +839,7 @@
         </div>
 
         <!-- Rate Limit Section -->
-        <div v-if="!editingActivity" class="space-y-3">
+        <div v-if="!editingActivity && !creatingActivity" class="space-y-3">
           <div class="flex items-center justify-between">
             <label class="input-label mb-0">{{ t('keys.rateLimitSection') }}</label>
             <button
@@ -1018,6 +1034,7 @@
           </div>
 
           <div v-if="formData.enable_expiration" class="space-y-4 pt-2">
+            <p v-if="creatingActivity || editingActivity" class="input-hint">{{ t('keys.benefitExpiry') }}</p>
             <!-- Quick select buttons (for both create and edit mode) -->
             <div class="flex flex-wrap gap-2">
               <button
@@ -1289,6 +1306,9 @@ import GroupChannelBadges from '@/components/keys/GroupChannelBadges.vue'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { useKeyGroupStatus } from '@/features/channel-monitor-v2/useKeyGroupStatus'
 import GroupProviderFilter from '@/components/keys/GroupProviderFilter.vue'
+import KeyFundingPicker from '@/components/keys/KeyFundingPicker.vue'
+import { activityAPI, type ActivityBenefit } from '@/api/activities'
+import { meteringText } from '@/features/activities/format'
 import { extractApiErrorCode } from '@/utils/apiError'
 import { keyGroupProvider, sortKeyOptions, type KeyGroupProvider } from '@/utils/keyGroupProvider'
 	import { ref, reactive, computed, onMounted, onUnmounted, watch, type ComponentPublicInstance } from 'vue'
@@ -1851,6 +1871,15 @@ const billingSourceForKey = (key: ApiKey): ApiKeyBillingSource =>
   key.billing_source ?? ((key.group?.subscription_type === 'subscription' || key.group?.subscription_type === 'legacy_route') ? 'subscription' : 'balance')
 
 const subscriptions = ref<UserSubscription[]>([])
+const benefits = ref<ActivityBenefit[]>([])
+const campaignId = ref<number | null>(null)
+const creatingActivity = computed(() => showCreateModal.value && formData.value.billing_choice === 'activity')
+const benefitFailed = ref(false)
+const benefitStale = ref(false)
+let activityAttempt: { payload: string; operation: string } | undefined
+watch([campaignId, creatingActivity], ([id, active]) => {
+  if (id !== null || !active) benefitStale.value = false
+})
 const billingLoading = ref(true)
 const billingFailed = ref(false)
 let billingRequest = 0
@@ -1906,21 +1935,31 @@ async function loadBillingOptions() {
   const request = ++billingRequest
   billingLoading.value = true
   billingFailed.value = false
-  try {
-    const items = await getMySubscriptions()
-    if (request !== billingRequest) return
-    subscriptions.value = items
-    if (showCreateModal.value && formData.value.billing_choice == null && !activeFunding.value.length) {
-      formData.value.billing_choice = 'balance'
-    }
-  } catch {
-    if (request === billingRequest) billingFailed.value = true
-  } finally {
-    if (request === billingRequest) billingLoading.value = false
+  benefitFailed.value = false
+  const creating = showCreateModal.value
+  const [plans, rewards] = await Promise.allSettled([
+    getMySubscriptions(),
+    creating && !authStore.isSimpleMode ? activityAPI.benefits('active') : []
+  ])
+  if (request !== billingRequest) return
+  billingFailed.value = plans.status === 'rejected'
+  benefitFailed.value = rewards.status === 'rejected'
+  subscriptions.value = plans.status === 'fulfilled' ? plans.value : []
+  benefits.value = rewards.status === 'fulfilled' ? rewards.value : []
+  if (creatingActivity.value && campaignId.value !== null &&
+      !benefits.value.some(b => b.campaign_id === campaignId.value)) {
+    campaignId.value = null
+    benefitStale.value = true
+  }
+  billingLoading.value = false
+  if (creating && !billingFailed.value && !benefitFailed.value && !benefitStale.value &&
+      formData.value.billing_choice == null && !activeFunding.value.length && !benefits.value.length) {
+    formData.value.billing_choice = 'balance'
   }
 }
 watch([showCreateModal, showEditModal], ([creating, editing]) => {
   if (creating || (editing && !editingActivity.value)) void loadBillingOptions()
+  else billingRequest++
 })
 
 const editKey = (key: ApiKey) => {
@@ -2036,15 +2075,16 @@ const confirmDelete = (key: ApiKey) => {
 }
 
 const handleSubmit = async () => {
+  if (submitting.value) return
   if (formData.value.smart_routing) formData.value.group_id = formData.value.group_ids[0] ?? null
   // Validate group_id is required
-  if (formData.value.group_id === null) {
+  if (!creatingActivity.value && formData.value.group_id === null) {
     appStore.showError(t('keys.groupRequired'))
     return
   }
 
   const choice = formData.value.billing_choice
-  if (!editingActivity.value && (billingLoading.value || choice === null || choice === 'activity' || (typeof choice === 'number' &&
+  if (!editingActivity.value && (billingLoading.value || choice === null || (choice === 'subscription' && showCreateModal.value) || (typeof choice === 'number' &&
       !activeFunding.value.some(sub => sub.id === choice) && choice !== selectedKey.value?.billing_subscription_id))) {
     appStore.showError(t('keys.chooseFunding'))
     return
@@ -2053,7 +2093,7 @@ const handleSubmit = async () => {
   const subscriptionId = typeof choice === 'number' ? choice : undefined
 
   // Validate custom key if enabled
-  if (!showEditModal.value && formData.value.use_custom_key) {
+  if (!showEditModal.value && !creatingActivity.value && formData.value.use_custom_key) {
     if (!formData.value.custom_key) {
       appStore.showError(t('keys.customKeyRequired'))
       return
@@ -2077,7 +2117,7 @@ const handleSubmit = async () => {
   let expiresInDays: number | undefined
   let expiresAt: string | null | undefined
   if (formData.value.enable_expiration && formData.value.expiration_date) {
-    if (!showEditModal.value) {
+    if (!showEditModal.value && !creatingActivity.value) {
       // Create mode: calculate days from date
       const expDate = new Date(formData.value.expiration_date)
       const now = new Date()
@@ -2101,10 +2141,30 @@ const handleSubmit = async () => {
 
   submitting.value = true
   try {
-    if (showEditModal.value && selectedKey.value) {
+    if (creatingActivity.value) {
+      const benefit = benefits.value.find(b => b.campaign_id === campaignId.value)
+      if (!benefit) {
+        appStore.showError(t('keys.chooseBenefit'))
+        return
+      }
+      if (!formData.value.name.trim()) {
+        appStore.showError(t('keys.benefitNameRequired'))
+        return
+      }
+      const options = {
+        name: formData.value.name.trim(), ip_whitelist: ipWhitelist, ip_blacklist: ipBlacklist,
+        expires_at: expiresAt || undefined
+      }
+      const payload = JSON.stringify([benefit.campaign_id, options])
+      if (activityAttempt?.payload !== payload) {
+        activityAttempt = { payload, operation: `activity-key-${benefit.campaign_id}-${globalThis.crypto?.randomUUID?.() ?? Date.now()}` }
+      }
+      await activityAPI.createKey(benefit.campaign_id, activityAttempt.operation, options)
+      appStore.showSuccess(t('keys.keyCreatedSuccess'))
+    } else if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
         name: formData.value.name,
-        ...(!editingActivity.value && {
+        ...(!editingActivity.value && formData.value.group_id !== null && {
           billing_source: billingSource,
           billing_subscription_id: subscriptionId,
           group_id: formData.value.group_id,
@@ -2144,7 +2204,13 @@ const handleSubmit = async () => {
     closeModals()
     loadApiKeys()
   } catch (error: any) {
-    if (formData.value.smart_routing && extractApiErrorCode(error) === 'GROUP_NOT_ALLOWED') {
+    if (creatingActivity.value && extractApiErrorCode(error) === 'ACTIVITY_ALLOWANCE_UNAVAILABLE') {
+      benefitStale.value = true
+      campaignId.value = null
+      activityAttempt = undefined
+      appStore.showError(t('keys.benefitStale'))
+      await loadBillingOptions()
+    } else if (formData.value.smart_routing && extractApiErrorCode(error) === 'GROUP_NOT_ALLOWED') {
       appStore.showError(t('keys.groupNotAllowed'))
       await loadGroups()
     } else {
@@ -2176,6 +2242,9 @@ const handleDelete = async () => {
 }
 
 const closeModals = () => {
+  campaignId.value = null
+  benefitStale.value = false
+  activityAttempt = undefined
   formProvider.value = null
   showCreateModal.value = false
   showEditModal.value = false

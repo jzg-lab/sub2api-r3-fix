@@ -11,6 +11,16 @@
         </button>
       </header>
       <TeamLinks tab="overview" class="mb-4" />
+      <div v-if="benefits.length" class="mb-4 flex flex-wrap gap-2">
+        <RouterLink v-for="b in benefits" :key="b.campaign_id"
+          :to="showSubscriptions ? '/subscriptions' : '/activities?campaign=' + b.campaign_id"
+          class="inline-flex max-w-full flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm hover:underline dark:border-emerald-900 dark:bg-emerald-950/30">
+          <span class="break-words">{{ b.title }} · #{{ b.campaign_id }}</span>
+          <strong class="font-medium tabular-nums text-emerald-700 dark:text-emerald-300">{{ t('activities.sharedTokens', { n: b.usable.toLocaleString() }) }}</strong>
+          <span class="text-xs text-gray-500 dark:text-dark-300">{{ meteringText(b.metering, t) }}</span>
+          <span v-if="b.next_expiry" class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.nearestExpiry', { time: displayTime(b.next_expiry) }) }}</span>
+        </RouterLink>
+      </div>
       <div v-if="loading" class="flex items-center justify-center py-12"><LoadingSpinner /></div>
       <template v-else-if="stats">
         <UserDashboardStats :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas">
@@ -39,12 +49,25 @@ import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.v
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'; import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions.vue'
 import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'
 import { getMyPlatformQuotas } from '@/api/user'
+import { activityAPI, type ActivityBenefit } from '@/api/activities'
+import { displayTime, meteringText } from '@/features/activities/format'
+import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { formatDateLocalInput } from '@/utils/format'
 
 const authStore = useAuthStore(); const user = computed(() => authStore.user)
 const stats = ref<UserStatsType | null>(null); const loading = ref(false); const loadingUsage = ref(false); const loadingCharts = ref(false)
 const trendData = ref<TrendDataPoint[]>([]); const modelStats = ref<ModelStat[]>([]); const recentUsage = ref<UsageLog[]>([])
 const platformQuotas = ref<PlatformQuotaItem[] | null>(null)
+const benefits = ref<ActivityBenefit[]>([])
+const showSubscriptions = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
+async function loadBenefits() {
+  if (authStore.isSimpleMode) return
+  try {
+    benefits.value = await activityAPI.benefits('active')
+  } catch {
+    benefits.value = []
+  }
+}
 
 const startDate = ref(formatDateLocalInput(new Date(Date.now() - 6 * 86400000))); const endDate = ref(formatDateLocalInput(new Date())); const granularity = ref('day')
 
@@ -52,7 +75,7 @@ const loadStats = async () => { loading.value = true; try { await authStore.refr
 const loadCharts = async () => { loadingCharts.value = true; try { const res = await Promise.all([usageAPI.getDashboardTrend({ start_date: startDate.value, end_date: endDate.value, granularity: granularity.value as any }), usageAPI.getDashboardModels({ start_date: startDate.value, end_date: endDate.value })]); trendData.value = res[0].trend || []; modelStats.value = res[1].models || [] } catch (error) { console.error('Failed to load charts:', error) } finally { loadingCharts.value = false } }
 const loadRecent = async () => { loadingUsage.value = true; try { const res = await usageAPI.getByDateRange(startDate.value, endDate.value); recentUsage.value = res.items.slice(0, 5) } catch (error) { console.error('Failed to load recent usage:', error) } finally { loadingUsage.value = false } }
 const loadPlatformQuotas = async () => { try { const data = await getMyPlatformQuotas(); platformQuotas.value = data.platform_quotas ?? [] } catch (error) { console.warn('Failed to load platform quotas:', error); platformQuotas.value = [] } }
-const refreshAll = () => { loadStats(); loadCharts(); loadRecent(); loadPlatformQuotas() }
+const refreshAll = () => { loadStats(); loadCharts(); loadRecent(); loadPlatformQuotas(); loadBenefits() }
 
 onMounted(() => { refreshAll() })
 </script>

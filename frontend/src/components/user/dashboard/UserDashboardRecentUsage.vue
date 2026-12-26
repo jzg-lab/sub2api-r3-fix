@@ -22,7 +22,15 @@
               <p class="text-xs text-gray-500 dark:text-dark-400">{{ formatDateTime(log.created_at) }}</p>
             </div>
           </div>
-          <div class="text-right">
+          <div v-if="log.billing_type === 2" class="text-right text-sm tabular-nums">
+            <p class="font-medium text-emerald-700 dark:text-emerald-300">{{ t('activities.keySource') }}</p>
+            <p v-if="log.activity_charge && !log.activity_charge.issue" class="text-xs">
+              {{ t('activities.meter.actual') }} {{ log.activity_charge.raw.toLocaleString() }} ·
+              {{ t('activities.meter.debited') }} {{ log.activity_charge.debited.toLocaleString() }} Token
+            </p>
+            <p v-else class="text-xs">{{ t('activities.meter.' + (log.activity_charge?.issue || 'noRecord')) }}</p>
+          </div>
+          <div v-else class="text-right">
             <p class="text-sm font-semibold">
               <span class="text-green-600 dark:text-green-400" :title="t('dashboard.actual')">${{ formatCost(log.actual_cost) }}</span>
               <span class="font-normal text-gray-400 dark:text-gray-500" :title="t('dashboard.standard')"> / ${{ formatCost(log.total_cost) }}</span>

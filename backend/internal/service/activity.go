@@ -37,6 +37,7 @@ func (s *ActivityService) Enabled() bool {
 }
 
 type ActivitySettings struct {
+	Metering    *ActivityTokenRates     `json:"metering,omitempty"`
 	DailyBudget int64                   `json:"daily_budget,omitempty"`
 	Title       string                  `json:"title"`
 	Description string                  `json:"description"`
@@ -77,7 +78,8 @@ func ActivityTemplate() ActivityConfig {
 		Budget: 10_000_000_000,
 		ActivitySettings: ActivitySettings{
 			Title: "元旦算力盛典", Theme: "midnight", Description: "邀请好友，解锁限时专属算力。邀请奖励逐档累加，到账后限时使用。",
-			Rules: NewYearInvitationRules(),
+			Rules:    NewYearInvitationRules(),
+			Metering: &ActivityTokenRates{Input: tokenRateBase, Output: tokenRateBase, CacheWrite: tokenRateBase, CacheRead: tokenRateBase / 2},
 		},
 	}
 }
@@ -106,7 +108,7 @@ func (c ActivityConfig) validate() error {
 		!slices.Contains([]string{"midnight", "ruby", "jade"}, c.Theme) ||
 		c.StartsAt.IsZero() || !c.EndsAt.After(c.StartsAt) || c.GroupID < 0 ||
 		c.Budget <= 0 || c.Budget > maxTokens || c.DailyBudget < 0 || c.DailyBudget > c.Budget || len(c.Rules.Inviter) > 100 ||
-		c.Rules.Validate() != nil {
+		c.Rules.Validate() != nil || !c.Metering.valid() {
 		return ErrActivityInvalid
 	}
 	var total int64
@@ -123,7 +125,7 @@ func (c ActivityConfig) validate() error {
 func (c ActivityConfig) sameCore(prev ActivityConfig) bool {
 	return c.GroupID == prev.GroupID && c.DailyBudget == prev.DailyBudget && c.StartsAt.Equal(prev.StartsAt) && c.Title == prev.Title &&
 		c.Description == prev.Description && c.Theme == prev.Theme && c.Rules.Newcomer == prev.Rules.Newcomer &&
-		slices.Equal(c.Rules.Inviter, prev.Rules.Inviter)
+		slices.Equal(c.Rules.Inviter, prev.Rules.Inviter) && c.Metering.Effective() == prev.Metering.Effective()
 }
 
 func (a *Activity) apply(change ActivityChange, now time.Time) error {
@@ -226,6 +228,7 @@ func readActivity(row interface{ Scan(...any) error }, now time.Time, extra ...a
 // A hidden campaign is never a public card. Its own participants only need
 // enough information to identify and use their existing rewards.
 type ActivityRewardEntry struct {
+	Metering  *ActivityTokenRates   `json:"metering,omitempty"`
 	ID        int64                 `json:"id"`
 	Title     string                `json:"title"`
 	GroupName string                `json:"group_name"`
@@ -296,7 +299,7 @@ func (s *ActivityService) List(ctx context.Context, uid int64, admin bool) (Acti
 		}
 		if !admin && summary.State != "none" {
 			out.Rewards = append(out.Rewards, ActivityRewardEntry{
-				ID: a.ID, Title: a.Title, GroupName: a.GroupName, Phase: a.Phase, EndsAt: a.EndsAt, Summary: summary,
+				ID: a.ID, Title: a.Title, GroupName: a.GroupName, Phase: a.Phase, EndsAt: a.EndsAt, Summary: summary, Metering: a.Metering,
 			})
 		}
 		if admin || !a.Hidden {

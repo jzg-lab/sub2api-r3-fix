@@ -5,6 +5,10 @@ import { reactive } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Activity, ActivityConfig, ActivityList, ActivityProgress, ActivityReport, ActivityRewardSummary } from '@/api/activities'
 import RewardProgress from '../RewardProgress.vue'
+import ActivityCard from '../ActivityCard.vue'
+import BenefitSubscription from '../BenefitSubscription.vue'
+import AdminBenefitList from '../AdminBenefitList.vue'
+import BenefitGroupDialog from '../BenefitGroupDialog.vue'
 import { activityAPI } from '@/api/activities'
 import * as authAPI from '@/api/auth'
 import adminComplianceAPI from '@/api/admin/compliance'
@@ -15,7 +19,7 @@ import Admin from '@/views/admin/ActivitiesView.vue'
 import Invitation from '@/views/ActivityInvitationView.vue'
 import activities from '@/i18n/locales/zh/activities'
 import callRisk from '@/i18n/locales/zh/callRisk'
-import { milestones, rewardBands } from '../format'
+import { baseRates, milestones, rewardBands } from '../format'
 import ActivityCaptchaStatus from '../ActivityCaptchaStatus.vue'
 import { activityInvite, available, beijing, copySettings, currentPhase, fromBeijing, inviteURL, tokens, total } from '../format'
 
@@ -528,6 +532,106 @@ it('preserves the draft and never replays a blocked save after acknowledgement',
   expect(change).toHaveBeenCalledOnce()
   expect(activityAPI.admin).toHaveBeenCalledOnce()
   expect(wrapper.get<HTMLInputElement>('input[maxlength="60"]').element.value).toBe('未提交的活动')
+  wrapper.unmount()
+})
+
+it('uses the current invitation cap and the cache rate for a qualified theoretical limit', async () => {
+  const config = { ...item, metering: { ...baseRates, cache_read: 5000 }, rules: {
+    ...item.rules, inviter: [{ tokens: 500_000_000, hours: 72 }]
+  } }
+  const wrapper = mount(ActivityCard, { props: { item: config }, global })
+  expect(wrapper.text()).toContain('最高免费领 5 亿 Token')
+  expect(wrapper.text()).toContain('缓存读取享五折，全为缓存读取时理论最高可用 10 亿 Token')
+  await wrapper.setProps({ mode: 'member' })
+  expect(wrapper.text()).toContain('缓存读取享五折')
+  expect(wrapper.text()).not.toContain('理论最高')
+  await wrapper.setProps({ mode: 'discover' })
+  const copy = copySettings(config)
+  copy.metering!.cache_read = 8000
+  expect(config.metering.cache_read).toBe(5000)
+  await wrapper.setProps({ item: { ...config, ...copy } })
+  expect(wrapper.text()).toContain('6.25 亿 Token')
+  await wrapper.setProps({ item: { ...config, metering: { ...config.metering, input: 4000 } } })
+  expect(wrapper.text()).not.toContain('理论最高')
+  await wrapper.setProps({ item })
+  expect(wrapper.text()).not.toContain('五折')
+  wrapper.unmount()
+})
+
+it('previews the exact debit, saves basis points and locks the published rule', async () => {
+  const config = { ...item, metering: { ...baseRates, cache_read: 5000 } }
+  vi.mocked(activityAPI.admin).mockResolvedValue({ items: [config], template: copySettings(config), now })
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '续期与加预算')!.trigger('click')
+  expect(wrapper.get('[data-rate="cache_read"]').element.closest('fieldset')?.disabled).toBe(true)
+  await wrapper.findAll('button').find(b => b.text() === activities.back)!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === activities.create)!.trigger('click')
+  expect(wrapper.text()).toContain('福利扣除 52,000 Token')
+  const rate = wrapper.get<HTMLInputElement>('[data-rate="cache_read"]')
+  await rate.setValue('0')
+  expect(rate.element.value).toBe('0')
+  expect(rate.element.validity.valid).toBe(false)
+  await rate.setValue('0.75')
+  expect(wrapper.text()).toContain('福利扣除 72,000 Token')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(change.mock.calls[0][3]?.metering?.cache_read).toBe(7500)
+  expect(config.metering.cache_read).toBe(5000)
+  wrapper.unmount()
+})
+
+const pack = {
+  campaign_id: 11, user_id: 31, group_id: 21, title: '节日活动', group_name: '本期分组',
+  state: 'active' as const, granted: 1000000, usable: 620000, used: 100000, held: 20000, frozen: 180000,
+  expiring: 100000, next_expiry: item.ends_at, metering: { ...baseRates, cache_read: 5000 },
+  keys: [{ id: 19, name: '专属测试' }]
+}
+it('lists lot accounting, original keys and a visible-only create action for the member', async () => {
+  const create = vi.spyOn(activityAPI, 'createKey').mockResolvedValue({ id: 22 })
+  const wrapper = mount(BenefitSubscription, { props: { item: pack }, global })
+  expect(wrapper.text()).toContain('最近一笔 100,000 Token')
+  expect(wrapper.text()).toContain('过期或撤销 80,000')
+  expect(wrapper.text()).toContain('冻结 180,000')
+  expect(wrapper.text()).toContain('预占 20,000')
+  expect(wrapper.text()).toContain('专属测试')
+  expect(wrapper.text()).not.toContain('$')
+  await wrapper.get('[data-testid="create-activity-key"]').trigger('click')
+  await flushPromises()
+  expect(create).toHaveBeenCalledWith(11, expect.any(String), { visible_only: true })
+  expect(wrapper.emitted('created')).toHaveLength(1)
+  await wrapper.setProps({ item: { ...pack, keys: [...pack.keys, { id: 22, name: '刚创建的密钥' }] } })
+  expect(wrapper.text()).toContain('Key #22')
+  expect(wrapper.text()).toContain('刚创建的密钥')
+  wrapper.unmount()
+})
+
+it('keeps campaign rows out of ordinary subscription mutations and filters by owner/group/campaign', async () => {
+  const list = vi.spyOn(activityAPI, 'adminBenefits').mockResolvedValue({ items: [pack], total: 1 })
+  const wrapper = mount(AdminBenefitList, { global })
+  await flushPromises()
+  const filters = wrapper.findAll('form input')
+  await filters[0].setValue('31')
+  await filters[1].setValue('11')
+  await filters[2].setValue('21')
+  await wrapper.get('form select').setValue('active')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(list).toHaveBeenLastCalledWith({ user_id: 31, group_id: 21, campaign_id: 11, page: 1, state: 'active' })
+  expect(wrapper.get('article').text()).toContain('发放与风控')
+  expect(wrapper.get('article').find('button').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('shows both actual and debited token totals only in linked group details', async () => {
+  vi.spyOn(activityAPI, 'benefitGroups').mockResolvedValue([{ ...pack, used: 52000, holders: 3, issued: 50000000, logged_tokens: 92000, estimated_cost_usd: 0.06 }])
+  const wrapper = mount(BenefitGroupDialog, { props: { group: { id: 21, name: '活动组' } }, global })
+  await flushPromises()
+  expect(wrapper.text()).toContain('92,000')
+  expect(wrapper.text()).toContain('52,000')
+  expect(wrapper.text()).toContain('缓存读取享五折')
+  expect(wrapper.text()).toContain('0.06')
   wrapper.unmount()
 })
 

@@ -38,6 +38,15 @@ func TestActivityAuthAndStepUp(t *testing.T) {
 		want                               int
 	}{
 		{"GET", "/activities", "", "", "", 403},
+		{"GET", "/activities/benefits", "", "", "", 403},
+		{"GET", "/activities/benefits", "user", service.AuditAuthMethodMCPOAuth, "", 403},
+		{"GET", "/admin/activities/benefits", "user", "jwt", "", 403},
+		{"GET", "/admin/activities/benefits", "admin", service.AuditAuthMethodAdminAPIKey, "", 403},
+		{"GET", "/admin/activities/benefits?state=unknown", "admin", "jwt", "", 400},
+		{"GET", "/admin/activities/benefits?user_id=-1", "admin", "jwt", "", 400},
+		{"GET", "/admin/activities/benefit-groups", "user", "jwt", "", 403},
+		{"GET", "/admin/activities/benefit-groups/2", "admin", service.AuditAuthMethodMCPOAuth, "", 403},
+		{"GET", "/admin/activities/benefit-groups/0", "admin", "jwt", "", 400},
 		{"GET", "/activities/freeze-warnings", "", "", "", 403},
 		{"GET", "/activities/freeze-warnings", "user", service.AuditAuthMethodMCPOAuth, "", 403},
 		{"POST", "/activities/1/freeze-warnings/8/read", "", "", "", 403},
@@ -70,6 +79,14 @@ func TestActivityAuthAndStepUp(t *testing.T) {
 		req.Header.Set("Verified", tt.verified)
 		r.ServeHTTP(w, req)
 		require.Equal(t, tt.want, w.Code, tt.path)
+	}
+	for _, body := range []string{"null", "{}{}", `{"group_id":1}`, `{"billing_source":"balance"}`,
+		`{"quota":1}`, `{"custom_key":"custom"}`, `{"name":"` + strings.Repeat("a", 32<<10) + `"}`} {
+		req := httptest.NewRequest("POST", "/activities/1/keys", strings.NewReader(body))
+		req.Header.Set("Role", "user")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusBadRequest, w.Code)
 	}
 	cfg.RunMode = config.RunModeSimple
 	req := httptest.NewRequest("GET", "/activities", nil)

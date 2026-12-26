@@ -62,6 +62,7 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 	require.ErrorIs(t, a.apply(ActivityChange{Action: "pause"}, now), ErrActivityStale)
 	for _, mutate := range []func(*ActivityConfig){
 		func(c *ActivityConfig) { c.Title += "!" },
+		func(c *ActivityConfig) { c.Metering = nil },
 		func(c *ActivityConfig) { c.Description += "!" },
 		func(c *ActivityConfig) { c.Theme = "jade" },
 		func(c *ActivityConfig) { c.Budget-- },

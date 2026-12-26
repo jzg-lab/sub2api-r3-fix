@@ -3,7 +3,8 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"math"
+	"encoding/json"
+	"errors"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -17,27 +18,44 @@ func debitActivityTokens(ctx context.Context, tx *sql.Tx, cmd *service.UsageBill
 		cmd.TeamCost != 0 || cmd.SubscriptionCost != 0 || cmd.SubscriptionID != nil || cmd.BalanceCost != 0 {
 		return 0, service.ErrUsageBillingRequestConflict
 	}
-	var tokens int64
-	for _, n := range []int{cmd.InputTokens, cmd.OutputTokens, cmd.CacheCreationTokens, cmd.CacheReadTokens} {
-		if n < 0 || int64(n) > math.MaxInt64-tokens {
-			return 0, service.ErrUsageBillingRequestConflict
-		}
-		tokens += int64(n)
+	var rates *service.ActivityTokenRates
+	err := tx.QueryRowContext(ctx, `SELECT c.settings->'metering' FROM api_keys k
+    JOIN activity_campaigns c ON c.id=k.activity_campaign_id AND c.group_id=k.group_id
+    WHERE k.id=$1 AND k.user_id=$2 AND k.activity_campaign_id=$3 AND k.group_id=$4 AND k.billing_source='activity'`,
+		cmd.APIKeyID, cmd.UserID, a.CampaignID, a.GroupID).Scan(&rates)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, service.ErrUsageBillingRequestConflict
 	}
-	var valid bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM api_keys
-    WHERE id=$1 AND user_id=$2 AND activity_campaign_id=$3 AND group_id=$4 AND billing_source='activity')`,
-		cmd.APIKeyID, cmd.UserID, a.CampaignID, a.GroupID).Scan(&valid)
 	if err != nil {
 		return 0, err
 	}
-	if !valid {
-		return 0, service.ErrUsageBillingRequestConflict
+	charge, err := rates.Charge(cmd)
+	if err != nil {
+		return 0, err
 	}
-	if tokens == 0 {
-		return 0, nil
+	if charge.Due > 0 {
+		charge.Debited, err = spendActivityLots(ctx, tx, cmd, charge.Due)
+		if err != nil {
+			return 0, err
+		}
 	}
+	rule, err := json.Marshal(charge.Rates)
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO activity_token_charges
+ (request_id,api_key_id,campaign_id,user_id,input_tokens,output_tokens,cache_write,cache_read,rates,due,debited,issue)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12)`,
+		cmd.RequestID, cmd.APIKeyID, a.CampaignID, cmd.UserID, cmd.InputTokens, cmd.OutputTokens, cmd.CacheCreationTokens, cmd.CacheReadTokens,
+		string(rule), charge.Due, charge.Debited, charge.Issue)
+	if err != nil {
+		return 0, err
+	}
+	return charge.Debited, nil
+}
 
+func spendActivityLots(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, tokens int64) (int64, error) {
+	a := cmd.Activity
 	// A concurrent extension may move expiry dates. Lock in stable ID order,
 	// then order the latest versions by expiry. Multiple keys share these lots.
 	rows, err := tx.QueryContext(ctx, `SELECT id,available FROM (

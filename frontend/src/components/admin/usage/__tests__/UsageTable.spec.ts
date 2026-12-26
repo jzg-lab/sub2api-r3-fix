@@ -145,6 +145,22 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it('separates benefit savings from concurrent shortfalls and hides account cost in the member view', () => {
+    const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', billing_type: 2,
+      input_tokens: 10000, output_tokens: 2000, cache_read_tokens: 80000, actual_cost: 0,
+      activity_charge: { raw: 92000, due: 52000, debited: 30000,
+        rates: { input: 10000, output: 10000, cache_write: 10000, cache_read: 5000 } } }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [], showAccountBilling: false },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    expect(wrapper.text()).toContain('activities.meter.saved 40,000')
+    expect(wrapper.text()).toContain('activities.meter.shortfall 22,000')
+    expect(wrapper.text()).toContain('activities.meter.debited 30,000 Token')
+    expect(wrapper.text()).not.toContain('$')
+    wrapper.unmount()
+  })
+
   it('shows the two OpenAI cache-write buckets without Anthropic lifetime labels', async () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', cache_creation_tokens: 2399, cache_creation_30m_tokens: 9, cache_creation_12h_tokens: 2390 }
     const wrapper = mount(UsageTable, {

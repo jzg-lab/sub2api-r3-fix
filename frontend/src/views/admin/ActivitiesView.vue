@@ -117,6 +117,8 @@
               <span class="font-normal text-gray-500 dark:text-dark-300">{{ t('activities.dailyHint', { n: tokens(largestPair, locale) }) }}</span>
             </label>
           </section>
+          <ActivityMeteringEditor v-model="draft.metering" :locked="locked"
+            :pair="Number(draft.rules.newcomer.tokens) + Number(draft.rules.inviter[0]?.tokens || 0)" />
           <fieldset :disabled="locked" class="card min-w-0 space-y-4 p-5">
             <h2>{{ t('activities.newcomerReward') }}</h2>
             <div class="grid grid-cols-2 gap-3">
@@ -223,6 +225,7 @@ import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
 import ActivityCard from '@/features/activities/ActivityCard.vue'
 import ActivityCaptchaStatus from '@/features/activities/ActivityCaptchaStatus.vue'
 import ActivityReport from '@/features/activities/ActivityReport.vue'
+import ActivityMeteringEditor from '@/features/activities/ActivityMeteringEditor.vue'
 import EarlyEndDialog from '@/features/activities/EarlyEndDialog.vue'
 import RewardRules from '@/features/activities/RewardRules.vue'
 import { activityAPI, type Action, type ActivityConfig, type Activity } from '@/api/activities'

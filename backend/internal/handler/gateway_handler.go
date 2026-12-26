@@ -2066,7 +2066,7 @@ func (h *GatewayHandler) usageUnrestricted(c *gin.Context, ctx context.Context, 
 			h.errorResponse(c, http.StatusForbidden, "ACTIVITY_ALLOWANCE_UNAVAILABLE", service.ErrActivityAllowance.Message)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"mode": "activity", "isValid": apiKey.Activity.Remaining > 0, "unit": "Token", "remaining": apiKey.Activity.Remaining, "usage": usageData, "daily_usage": dailyUsage, "model_stats": modelStats})
+		c.JSON(http.StatusOK, gin.H{"mode": "activity", "isValid": apiKey.Activity.Remaining > 0, "unit": "Token", "remaining": apiKey.Activity.Remaining, "next_expiry": apiKey.Activity.NextExpiry, "metering": apiKey.Activity.Metering, "usage": usageData, "daily_usage": dailyUsage, "model_stats": modelStats})
 		return
 	}
 	if apiKey.IsTeam() {

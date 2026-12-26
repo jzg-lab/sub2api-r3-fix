@@ -1,8 +1,16 @@
 <template>
   <AppLayout>
     <TablePageLayout>
-      <template #actions><GroupSubscriptionNav /></template>
-      <template #filters>
+      <template #actions>
+        <GroupSubscriptionNav />
+        <div class="mt-4 inline-flex rounded-lg bg-gray-100 p-1 dark:bg-dark-900">
+          <button v-for="tab in (['ordinary', 'activity'] as const)" :key="tab" type="button"
+            :aria-pressed="source === tab" class="rounded-md px-3 py-1.5 text-sm font-medium"
+            :class="source === tab ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-500 dark:text-dark-300'"
+            @click="source = tab">{{ t('activities.benefit.' + tab) }}</button>
+        </div>
+      </template>
+      <template v-if="source === 'ordinary'" #filters>
         <!-- Top Toolbar: Left (search + filters) / Right (actions) -->
         <div class="flex flex-wrap items-start justify-between gap-4">
           <!-- Left: Fuzzy user search + filters (wrap to multiple lines) -->
@@ -196,7 +204,9 @@
 
       <!-- Subscriptions Table -->
       <template #table>
+        <AdminBenefitList v-if="source === 'activity'" />
         <DataTable
+          v-else
           :columns="columns"
           :data="subscriptions"
           :loading="loading"
@@ -466,7 +476,7 @@
       </template>
 
       <!-- Pagination -->
-      <template #pagination>
+      <template v-if="source === 'ordinary'" #pagination>
       <Pagination
         v-if="pagination.total > 0"
         :page="pagination.page"
@@ -852,6 +862,7 @@ import type { Column } from '@/components/common/types'
 import { formatDateTimeToMinute } from '@/utils/format'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import GroupSubscriptionNav from '@/components/admin/group/GroupSubscriptionNav.vue'
+import AdminBenefitList from '@/features/activities/AdminBenefitList.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -873,6 +884,7 @@ import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const source = ref<'ordinary' | 'activity'>('ordinary')
 
 interface GroupOption {
   value: number

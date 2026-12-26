@@ -12,7 +12,10 @@ func registerActivities(parent *gin.RouterGroup, h *handler.ActivityHandler, adm
 	}
 	g := parent.Group("/activities")
 	g.GET("", h.List(admin))
+	g.GET("/benefits", h.Benefits(admin))
 	if admin {
+		g.GET("/benefit-groups", h.GroupBenefits)
+		g.GET("/benefit-groups/:id", h.GroupBenefits)
 		g.GET("/:id/monitor", h.Monitor)
 		g.GET("/:id/report", h.Report)
 		g.POST("/:id/reviews", gin.HandlerFunc(step), h.Decide)

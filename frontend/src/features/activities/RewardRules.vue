@@ -7,6 +7,8 @@
     </template>
     <p>{{ t('activities.both', { newbie: tokens(item.rules.newcomer.tokens, locale), hours: item.rules.newcomer.hours, count: item.rules.inviter.length }) }}</p>
     <p v-if="item.daily_budget">{{ t('activities.dailyRule', { n: tokens(item.daily_budget, locale) }) }}</p>
+    <p>{{ benefitOffer(item, locale, t) || meteringText(item.metering, t) }}</p>
+    <p v-if="benefitOffer(item, locale, t)" class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.meter.terms') }}</p>
     <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-dark-700">
       <table class="w-full text-center tabular-nums">
         <thead class="bg-gray-50 text-xs font-medium text-gray-500 dark:bg-dark-800 dark:text-dark-300">
@@ -45,7 +47,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { Activity } from '@/api/activities'
-import { available, displayTime, tokens, rewardBands } from './format'
+import { available, benefitOffer, displayTime, meteringText, tokens, rewardBands } from './format'
 
 defineProps<{ item: Activity; showOverview?: boolean }>()
 const { t, locale } = useI18n()

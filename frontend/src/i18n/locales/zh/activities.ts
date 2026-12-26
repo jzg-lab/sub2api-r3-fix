@@ -1,4 +1,26 @@
 export default {
+  meter: {
+    title: '福利扣量规则', raw: '按实际 Token 扣量', weighted: '按倍率扣量', half: '缓存读取享五折',
+    cache: '缓存读取按 {percent}% 扣量', rule: '输入 ×{input} · 输出 ×{output} · 缓存写入 ×{write} · 读取 ×{read}',
+    input: '输入', output: '输出', cache_write: '缓存写入', cache_read: '缓存读取',
+    preview: '输入 10,000、输出 2,000、缓存读取 80,000，实际用量 92,000 Token，福利扣除 {n} Token。',
+    pool: '首档双方合计占用奖池 {n} Token。使用折扣不改变发放面额。发布后倍率锁定。',
+    headline: '最高免费领 {amount} Token', offer: '{discount}，全为缓存读取时理论最高可用 {limit} Token',
+    terms: '邀请奖励上限按到账面额计算。实际可用量受缓存占比、有效期和调用限制影响。每次请求合计后向上取整。',
+    stop: '用完或到期即停，不扣其他额度。', saved: '优惠', due: '应扣', debited: '实扣', shortfall: '并发尾差',
+    actual: '实际用量', settled_tokens: '已结算原量', saved_tokens: '折扣节省', due_tokens: '折算应扣',
+    debited_tokens: '福利实扣', shortfall_tokens: '并发尾差', history: '以下只统计有扣量明细的请求，历史奖励不会重新结算。',
+    missing: '未收到用量，未扣除', inconsistent: '用量分项不一致，未扣除', review: '有 {n} 次调用的用量分项不一致，请核对。',
+    noRecord: '无扣量明细'
+  },
+  benefit: {
+    package: '活动赠送 · Token 包', next: '最近一笔 {n} Token 于 {time} 到期（北京时间）',
+    usable: '可用', used: '已扣', frozen: '冻结', held: '预占', expired: '过期或撤销',
+    details: '到账明细与关联 Key', state: { active: '可用', frozen: '已冻结', held: '预占中', spent: '已用完', expired: '已失效', unavailable: '暂不可用' },
+    ordinary: '普通订阅', activity: '活动福利 · Token 包', user: '用户 ID', group: '分组 ID', campaign: '活动 ID',
+    allStates: '全部状态', find: '查询', linked: '关联福利', holders: '有效持有人', logged_tokens: '实际用量',
+    issued: '累计发放', noResults: '未找到符合条件的 Token 包。', name: '活动与限定分组'
+  },
   captchaStatus: {
     checking: '正在检查人机验证设置…', enabled: '已启用人机验证 · {provider}', disabled: '未启用人机验证',
     unknown: '无法确认人机验证设置，请在开放活动前核对。', tencent: '腾讯云', aliyun: '阿里云',
@@ -35,7 +57,7 @@ export default {
   logTokens: '用量日志 · {n} 次请求', costEstimate: '上游估算成本（美元）',
   costHint: '按留存的用量日志和账号倍率估算，其中 {fallback} 次采用标准费用。日志可能延迟，实际扣量以福利包为准。',
   unmetered: '有 {n} 次请求未记录 Token，请核对分组模型和上游用量回传。',
-  logExcess: '日志用量高出福利扣量 {n} Token。可在用量明细筛选「活动福利」核查。',
+  logExcess: '日志中有 {n} Token 未能与扣量记录对应。可在用量明细筛选「活动福利」核查。',
   keySource: '活动福利', createKey: '创建分组 Key', anotherKey: '再创建一把', viewKeys: '前往 API 密钥',
   keyHint: '仅用于「{group}」。本期所有活动 Key 共用可用 Token，优先消耗即将到期的奖励。用完或到期即停，不扣余额或订阅。',
   keyLocked: '活动 Key 的分组和扣费来源已固定。可用额度和到期时间请到活动中心查看。',

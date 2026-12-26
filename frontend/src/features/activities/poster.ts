@@ -3,6 +3,7 @@ import type { Activity } from '@/api/activities'
 import artwork from './invitation.svg?url'
 
 export interface PosterCopy {
+  offer?: string
   site: string
   title: string
   total: string
@@ -76,7 +77,8 @@ export async function renderPoster(copy: PosterCopy): Promise<Blob> {
   ctx.drawImage(envelope, 85, 160, 430, 287)
   label(copy.tier, 300, 469, 17, 506, '#fff3d9')
   label(copy.total, 300, 518, 51, 500, gold, 700, true)
-  label(copy.welcome, 300, 570, 19, 505, '#fff4da', 600)
+  label(copy.welcome, 300, copy.offer ? 555 : 570, 19, 505, '#fff4da', 600)
+  if (copy.offer) label(copy.offer, 300, 583, 15, 510, '#ffe5b2', 600)
   ctx.fillStyle = '#fff4d9'
   ctx.fillRect(40, 606, 520, 181)
   ctx.drawImage(qr, 386, 611, 170, 170)

@@ -1,6 +1,16 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
+      <div v-if="!loading && subscriptions.length && benefits.length" class="inline-flex max-w-full rounded-lg bg-gray-100 p-1 dark:bg-dark-900">
+        <button v-for="tab in tabs" :key="tab.name" type="button" :aria-pressed="source === tab.name"
+          class="rounded-md px-3 py-1.5 text-sm font-medium"
+          :class="source === tab.name ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-500 dark:text-dark-300'"
+          @click="source = tab.name">{{ t(tab.label) }} ({{ tab.count }})</button>
+      </div>
+      <p v-if="benefitFailed" role="alert" class="text-sm text-amber-700 dark:text-amber-300">
+        {{ t('keys.benefitLoadError') }}
+        <button class="underline" @click="loadBenefits">{{ t('common.refresh') }}</button>
+      </p>
       <!-- Loading State -->
       <div v-if="loading" class="flex justify-center py-12">
         <div
@@ -9,7 +19,7 @@
       </div>
 
       <!-- Empty State -->
-      <div v-else-if="subscriptions.length === 0" class="card p-12 text-center">
+      <div v-else-if="!subscriptions.length && !benefits.length && !benefitFailed" class="card p-12 text-center">
         <div
           class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-gray-100 dark:bg-dark-700"
         >
@@ -25,8 +35,9 @@
 
       <!-- Subscriptions Grid -->
       <div v-else class="grid gap-6 lg:grid-cols-2">
+        <BenefitSubscription v-for="benefit in source === 'ordinary' ? [] : benefits" :key="'activity-' + benefit.campaign_id" :item="benefit" @created="loadBenefits" />
         <div
-          v-for="subscription in subscriptions"
+          v-for="subscription in source === 'activity' ? [] : subscriptions"
           :key="subscription.id"
           class="overflow-hidden rounded-2xl border bg-white dark:bg-dark-800"
           :class="platformBorderClass(subscription.group?.platform || '')"
@@ -246,11 +257,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import subscriptionsAPI from '@/api/subscriptions'
+import { activityAPI, type ActivityBenefit } from '@/api/activities'
+import BenefitSubscription from '@/features/activities/BenefitSubscription.vue'
 import type { UserSubscription } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -278,9 +291,32 @@ const router = useRouter()
 const appStore = useAppStore()
 
 const subscriptions = ref<UserSubscription[]>([])
+const benefits = ref<ActivityBenefit[]>([])
+const source = ref<'all' | 'ordinary' | 'activity'>('all')
+const tabs = computed(() => [
+  { name: 'all', label: 'common.all', count: subscriptions.value.length + benefits.value.length },
+  { name: 'ordinary', label: 'keys.ordinarySubscription', count: subscriptions.value.length },
+  { name: 'activity', label: 'activities.keySource', count: benefits.value.length }
+] as const)
+const benefitFailed = ref(false)
 const loading = ref(true)
+let benefitRequestID = 0
+
+async function loadBenefits() {
+  const request = ++benefitRequestID
+  benefitFailed.value = false
+  try {
+    const items = await activityAPI.benefits()
+    if (request !== benefitRequestID) return
+    benefits.value = items
+    if (!items.length && source.value === 'activity') source.value = 'all'
+  } catch {
+    if (request === benefitRequestID) benefitFailed.value = true
+  }
+}
 
 async function loadSubscriptions() {
+  const benefitRequest = loadBenefits()
   try {
     loading.value = true
     subscriptions.value = await subscriptionsAPI.getMySubscriptions()
@@ -288,6 +324,7 @@ async function loadSubscriptions() {
     console.error('Failed to load subscriptions:', error)
     appStore.showError(t('userSubscriptions.failedToLoad'))
   } finally {
+    await benefitRequest
     loading.value = false
   }
 }
@@ -377,7 +414,12 @@ function formatResetTime(windowStart: string | null, windowHours: number): strin
   return parts ? formatDurationParts(parts) : t('userSubscriptions.windowNotActive')
 }
 
+function refreshBenefits() {
+  if (!document.hidden && !loading.value) void loadBenefits()
+}
 onMounted(() => {
-  loadSubscriptions()
+  void loadSubscriptions()
+  document.addEventListener('visibilitychange', refreshBenefits)
 })
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshBenefits))
 </script>
