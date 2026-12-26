@@ -117,7 +117,10 @@ it.each([3,4,5,6])('projects scene %i into its own cameras and stops only the hi
     expect(field.querySelector('.member-panorama')).not.toBeNull()
     const detail = rail.querySelector('canvas')!
     expect(detail.className).toBe(scene === 5 ? 'member-light' : 'member-panorama')
-    if (scene === 6) expect(detail.height).toBe(648)
+    if (scene === 6) {
+      expect(detail.height / detail.width).toBeCloseTo(720 / 256, 2)
+      expect(project).toHaveBeenCalledWith(expect.objectContaining({ focus: 1.185 }))
+    }
     document.documentElement.classList.add('dark')
     tick(100)
     expect(project).toHaveBeenLastCalledWith(expect.objectContaining({ daylight: false }))
@@ -184,19 +187,17 @@ it('keeps a live panorama through browser throttling but yields if drawing is sl
   } finally { stop() }
 })
 
-it('yields during input, only reducing quality after persistent missed frames', () => {
-  vi.spyOn(performance, 'now').mockReturnValue(110)
+it('keeps moving during input, only reducing quality after persistent missed frames', () => {
   const stop = illuminate(root, field, null, 2, 'high', slow)
   try {
     resize([size(field, 1024, 256)])
     tick(100)
     window.dispatchEvent(new Event('scroll'))
-    tick(142)
-    tick(196)
-    tick(230)
-    expect(draw).toHaveBeenCalledTimes(2)
-    tick(267)
-    tick(393)
+    tick(117)
+    window.dispatchEvent(new Event('keydown'))
+    tick(133)
+    tick(150)
+    expect(draw).toHaveBeenCalledTimes(4)
     expect(slow).not.toHaveBeenCalled()
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
     for (let i = 1; i <= 40; i++) tick(393+i*92)
@@ -206,5 +207,43 @@ it('yields during input, only reducing quality after persistent missed frames', 
     expect(slow).toHaveBeenCalledOnce()
   } finally {
     stop()
+  }
+})
+
+it('uses the dedicated near-axis view on the membership rail and honors pause', async () => {
+  load.mockResolvedValueOnce({ default: { rail: { surface: 'vortex' } } })
+  root.dataset.page = '/vip'
+  field.className = 'sky-stage'
+  const stop = illuminate(root, null, rail, 6, 'high', slow)
+  try {
+    resize([size(rail, 256, 720)])
+    await vi.dynamicImportSettled()
+    expect(prepare).toHaveBeenCalledWith(6, expect.any(AbortSignal), { surface: 'vortex' })
+    tick(100)
+    field.dataset.skyPaused = 'true'
+    tick(500)
+    expect(project).toHaveBeenCalledOnce()
+    delete field.dataset.skyPaused
+    tick(517)
+    expect(project).toHaveBeenCalledTimes(2)
+  } finally {
+    delete field.dataset.skyPaused
+    field.className = ''
+    delete root.dataset.page
+    stop()
+  }
+})
+
+it.each([
+  [60, 60, 30], [90, 45, 30], [120, 60, 30], [144, 72, 36]
+])('paces motion evenly at %i Hz', (hz, standard, lite) => {
+  for (const quality of ['high', 'lite'] as const) {
+    draw.mockClear()
+    const stop = illuminate(root, field, null, 2, quality, slow)
+    try {
+      resize([size(field, 960, 240)])
+      for (let i = 1; i <= hz; i++) tick(i * 1000/hz)
+      expect(draw).toHaveBeenCalledTimes(quality === 'high' ? standard : lite)
+    } finally { stop() }
   }
 })

@@ -259,8 +259,8 @@
 [data-sky]:is([data-sky="moon"],[data-sky="singularity"]) .member-rail:where(:not(:lang(en))) {
   mask-image: linear-gradient(90deg, transparent 29%, #0003 49%, #000d 65%, black 83%);
 }
-:is([data-sky="moon"],[data-sky="singularity"]) .member-rail::before,
-:is([data-sky="moon"],[data-sky="singularity"]) .member-rail::after {
+:is([data-sky="moon"],[data-view="wide"]) .member-rail::before,
+:is([data-sky="moon"],[data-view="wide"]) .member-rail::after {
   content: '';
   position: absolute;
   width: 4px; height: 4px;
@@ -276,29 +276,24 @@
   box-shadow: 0 0 4px currentColor, 0 0 8px 1px var(--vip-trim), 108px 24px 0 -1px currentColor;
 }
 [data-sky="moon"] .member-rail::after { left: 171px; top: 333px; box-shadow: 0 0 4px 1px currentColor, 0 0 11px 2px var(--vip-tone); }
-[data-sky="singularity"] .member-rail::before, [data-sky="singularity"] .member-rail::after {
+[data-view="wide"] .member-rail::before, [data-view="wide"] .member-rail::after {
   left: 188px; top: 318px; width: 160px; height: 160px;
   background: conic-gradient(transparent 11%,#fdcc8aa3 23%,#fff4d7 27%,transparent 28% 58%,#fff2d5 71%,transparent 72%);
   mask-image: radial-gradient(closest-side,transparent 95%,black 98%,transparent);
   box-shadow: none;
 }
-[data-view="near"] .member-rail::before, [data-view="near"] .member-rail::after {
-  left: 129px; top: 231px; width: 264px; height: 264px;
-  mask-image: radial-gradient(closest-side,transparent 98%,black 99%,transparent);
-}
-[data-sky="singularity"] .member-rail::after { scale: 1.24; rotate: -34deg; opacity: .67; }
 [data-view="wide"] .member-rail::after {
   left: 157px; top: 287px; width: 222px; height: 222px;
-  scale: 1; rotate: 51deg;
+  opacity: .67; rotate: 51deg;
   mask-image: radial-gradient(closest-side,transparent 98%,black 99%,transparent);
   background: conic-gradient(transparent, currentColor 18%, transparent 19% 42%, currentColor 56%, transparent 57% 78%,currentColor 89%, transparent 90%);
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-effects="dynamic"][data-sky="moon"] .member-rail::before { animation: member-revolve 26s linear -2s infinite; }
   [data-effects="dynamic"][data-sky="moon"] .member-rail::after { animation: member-twinkle 5.8s -2.4s ease-in-out infinite; }
-  [data-effects="dynamic"][data-sky="singularity"] .member-rail::before,
-  [data-effects="dynamic"][data-sky="singularity"] .member-rail::after { animation: member-revolve 9s linear -4s infinite; }
-  [data-effects="dynamic"][data-sky="singularity"] .member-rail::after { animation-duration: 16s; animation-delay: -7s; }
+  [data-effects="dynamic"][data-view="wide"] .member-rail::before,
+  [data-effects="dynamic"][data-view="wide"] .member-rail::after { animation: member-revolve 9s linear -4s infinite; }
+  [data-effects="dynamic"][data-view="wide"] .member-rail::after { animation-duration: 16s; animation-delay: -7s; }
 }
 [data-resting] .member-rail::before, [data-resting] .member-rail::after { animation-play-state: paused !important; }
 .member-panorama, .member-light {
@@ -317,19 +312,16 @@
   translate: -50% -50%;
   rotate: -90deg;
 }
-[data-view="near"] .member-rail .member-panorama {
-  top: 314px;
-  height: 30%;
-  mask-image: linear-gradient(80deg, transparent 21%, black 49%),
-    linear-gradient(170deg, transparent 27%, black 41% 57%, transparent 77%);
-  mask-composite: intersect;
-}
+[data-page="/vip"]:has(.sky-expanded) .member-rail { display: none; }
+[data-page="/vip"]:has([data-sky-paused]) .member-rail::before,
+[data-page="/vip"]:has([data-sky-paused]) .member-rail::after { animation-play-state: paused; }
 [data-vip]:is([data-sky="star"],[data-sky="galaxy"]) .member-rail {
   mask-image: linear-gradient(90deg, transparent 32%, #0001 47%, #000d 74%, black 90%),
     linear-gradient(transparent 3%, #0003 19%, black 33% 66%, #0004 82%, transparent 97%);
   mask-composite: intersect;
   opacity: .96;
 }
+[data-vip][data-page="/vip"] .member-rail { opacity: .78; }
 .member-light { mix-blend-mode: multiply; }
 .dark .member-light, .vip-top .member-rail .member-light { mix-blend-mode: screen; }
 [data-vip] .sidebar:has(.sidebar-header-collapsed) .member-rail { display: none; }

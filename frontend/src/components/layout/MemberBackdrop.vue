@@ -31,7 +31,7 @@ watch([horizon, () => props.banner], ([el, banner]) => {
     ? el?.parentElement?.querySelector('.profile-overview, .checkin-letter, .plaza-nav') ?? null
     : null
 }, { flush: 'post' })
-const visible = useSkyVisibility(computed(() => inset.value ?? horizon.value), () => props.loop)
+const visible = useSkyVisibility(computed(() => inset.value ?? (props.banner ? horizon.value : null)), () => props.loop)
 
 // The rail stays in view when the dashboard title scrolls away. Both regions
 // share a clock, and only mounted, visible regions get a backing store.
@@ -41,7 +41,8 @@ watch([horizon, light, () => props.quality, () => props.hidden, () => props.loop
     if (!surface || !props.loop || props.hidden || props.quality === 'static' ||
       typeof ResizeObserver === 'undefined' || typeof IntersectionObserver === 'undefined') return
     const rail = surface.querySelector<HTMLElement>('.member-rail')
-    if (!field && !rail) return
+    // The interactive view owns its own camera. Its sidebar still animates.
+    if (!field && (!rail || props.finish === 1)) return
     let disposed = false
     let stop: (() => void) | undefined
     cleanup(() => {

@@ -177,14 +177,13 @@ void main(){
  vec2 screen=uv*vec2(aspect,1.);
  vec2 center=focusCenter();
  if(travel<1.)screen=center+(screen-flightCenter())*(radius/flightRadius());
- // The sidebar artwork already provides the ring above the moving dust.
- vec3 col=panel==2?vec3(.056,.051,.052):corona(screen-center,radius,pulse);
+ vec3 col=corona(screen-center,radius,pulse);
  vec2 foot=contact(radius,-1.);
  vec2 point=screen-axis();
  vec2 sun=point-foot;
  vec2 other=point-contact(radius,1.);
  // Expose for the bright approaching limb when it fills the portrait crop.
- float emission=panel==2?.47:.88-.24*lowWindow();
+ float emission=.88-.24*lowWindow();
  float visibility=1.;
  vec2 ray=diskRay(screen);
  col=accretion(col,ray,time,sun,emission,visibility);

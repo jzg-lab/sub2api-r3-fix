@@ -21,14 +21,8 @@ float ignition(){
 uniform float travel;
 const float lensR=50.3;
 const float ringLift=.126;
-float discTilt(){
- float tilt=panel==2?-.156:panel==1?-.067:-.122/max(2.23,widthView());
- return tilt+.006*pivot.x;
-}
-float lensSize(){
- if(panel==2)return .635;
- return panel==1?widthView()*.238:max(.72,widthView()*.419);
-}
+float discTilt(){return (panel>0?-.067:-.122/max(2.23,widthView()))+.006*pivot.x;}
+float lensSize(){return panel>0?widthView()*.238:max(.72,widthView()*.419);}
 vec2 axis(){
  float aspect=widthView();
  if(panel>0)return vec2(aspect*focus,viewY)+pivot*vec2(.034,.033);

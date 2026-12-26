@@ -1,4 +1,5 @@
 import { skies } from '../user/sky/scenes'
+import { framePacing } from '../user/sky/framePacing'
 import type { SkyQuality } from '@/stores/membership'
 
 type Quality = Exclude<SkyQuality, 'static'>
@@ -7,22 +8,23 @@ const density = [.08, .105, .14]
 const glow = ['#80edff', '#ffe2b9', '#a4eaff']
 const ink = ['#2972b8', '#b07338', '#2967b1']
 const budgets = {
-  lite:  { fps: 16, pixels: 88000, count: 110 },
-  high:  { fps: 24, pixels: 245000, count: 410 },
-  ultra: { fps: 30, pixels: 480000, count: 780 }
+  lite:  { pixels: 88000, scale: 1.35, count: 110 },
+  high:  { pixels: 245000, scale: 1.65, count: 410 },
+  ultra: { pixels: 480000, scale: 2, count: 780 }
 }
 
 // Highlights follow the original 960 × 240 and 256 × 720 artwork.
 const banner = [[501,143,0,-17], [584,110,80,0], [584,758,642,0]]
-const sidebar = [[176,461,0,-71], [], [584,366,394,-90]]
-const solarAge = (time: number) => (1.45 + time*.38) % 5
+const coastalLights = [[175,399], [210,331], [189,449], [184,473], [207,536], [233,343], [248,352]]
+const solarAge = (time: number) => (1.45 + time*.38 + .21*sin(time*.21)) % 5
+// Preserve the animation phase across console route changes.
+const epoch = performance.now()
 
 function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark: boolean,
   time: number, energy: number, drift: number, stars: number, extra: number) {
   const w = side ? 256 : 960
   const h = side ? 720 : 240
   const lens = scene === 5
-  const [cx, cy, r, tilt] = lens ? [268,398,80,0] : (side ? sidebar : banner)[scene]
   const tint = lens ? (dark ? '#ffdaa5' : '#a56d35') : (dark ? glow : ink)[scene]
   const light = dark ? '#fff8eb' : tint
   ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
@@ -47,6 +49,31 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
     ctx.fillRect(x - radius, y - radius, 2*radius, 2*radius)
     ctx.fillStyle = tint
   }
+  if (side && scene === 2) {
+    // A moving veil of high cloud softens different city clusters in turn.
+    for (const [x, y] of coastalLights) {
+      const clear = .5 + .31*cos(.93*time + .034*y) + .19*sin(.57*time + .127*x)
+      flare(x, y, 23, .35*clear, dark ? '#ffbe78' : tint)
+      flare(x, y, 6, .83*clear**3, light)
+    }
+    // Short trains catch sunlight over the coast at different inclinations.
+    for (let line = 0; line < 3; line++) {
+      const pass = time*32 + line*508/3 + 16*sin(.11*time+line*2)
+      const offset = [0,9,-24][line]
+      const glintY = 52*sin(.21*time+line*4)
+      for (let i = 0; i < 12; i++) {
+        const y = 606 - (pass+i*9)%508
+        const dy = y-340
+        const x = 146 + .00086*dy*dy + .084*dy + offset
+        const shine = Math.exp(-(((dy-glintY)/134)**2))
+        const glint = shine*(.29+.71*(.5+.5*cos(time*2.6+line+i*.57))**5)
+        mote(x, y, 1.55, glint*1.1)
+        flare(x, y, 2+8*glint, glint, light)
+      }
+    }
+    return
+  }
+  const [cx, cy, r, tilt] = lens ? [268,398,80,0] : side ? [176,461,0,-71] : banner[scene]
   if (lens) {
     // Rim light stretches along the orbit as each knot passes the critical curve.
     for (let i = 0; i < 6; i++) {
@@ -90,16 +117,18 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
   ctx.rotate(tilt * Math.PI / 180)
   if (scene === 0) {
     // The blue ion tail streams straight out, the heavier dust fans away.
+    const flow = side ? time*.71+3.3 : time
+    const head = side ? (.5+.5*sin(flow*1.27))**4 : energy
     for (let i = 0; i < stars*.6; i++) {
       const ion = i%3 === 0
       const z = (i*.56984) % 1
-      const u = (i*117.54 + time*(33+46*z)*(ion ? 1.7 : 1)) % 420
+      const u = (i*117.54 + flow*(33+46*z)*(ion ? 1.7 : 1)) % 420
       const v = u*(ion ? .031*sin(i*98) : .078+.00033*u+.107*sin(i*36))
       mote(u, v+sin(u*.03+i), .62+z, (1-u/420)*(.37+.55*z))
     }
-    flare(0, 0, 40, .21+energy*.35)
+    flare(0, 0, 40, .21+head*.35)
     ctx.scale(1, .055)
-    flare(0, 0, 55+25*energy, .46+energy*.5, light)
+    flare(0, 0, 55+25*head, .46+head*.5, light)
   } else if (scene === 1) {
     // One pass along the oblique major orbit and a grazing reflection on the limb.
     const a = time*.24
@@ -140,8 +169,8 @@ const poses = [
   { focus: .625, height: .456 }, { focus: .637, height: .607 }
 ]
 const details = [
-  { focus: .573, height: 1.026 }, { focus: .846, height: .485 },
-  null, { focus: 1.026, height: .59 }
+  { focus: .573, height: 1.026 }, { focus: 1.29, height: .232 },
+  null, { focus: 1.185, height: .513 }
 ]
 
 export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: HTMLElement | null,
@@ -149,14 +178,15 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
   const budget = budgets[quality]
   const layers = new Map<Element, Layer>()
   const panorama = scene >= 3
-  const fps = panorama ? (quality === 'lite' ? 30 : 60) : budget.fps
-  let frame = 0, previous = 0, due = 0, busyUntil = 0, elapsed = 0, misses = 0
+  const { gap, late: lateFrame } = framePacing(quality)
+  // The viewer may mount after the rail and owns quality changes on /vip.
+  const stage = root.dataset.page === '/vip' ? root.getElementsByClassName('sky-stage') : null
+  let frame = 0, previous = 0, elapsed = 0, misses = 0
   let probe = 0, aim = 0, drift = 0, lastEnergy = ''
   const parallax = quality !== 'lite'
   const pointer = (event: PointerEvent) => {
     if (event.pointerType === 'mouse') aim = 10 * (event.clientX / window.innerWidth - .5)
   }
-  const busy = () => { busyUntil = performance.now() + 250 }
   const reflections = root.querySelectorAll<HTMLElement>('.sidebar-wallet .wallet-ring, .console-header, .signal-overview-heading, .signal-metric--balance')
 
   const loadScene = () => Promise.all([import('../user/sky/renderer'), skies[scene]()])
@@ -167,13 +197,15 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
     if (signal.aborted) return
     const renderer = createRenderer(layer.canvas, side ? 'rail' : 'banner')
     signal.addEventListener('abort', renderer.dispose, { once: true })
-    const draw = await renderer.prepare(scene, signal, sky.default)
+    const sourceView = side && 'rail' in sky.default ? sky.default.rail : sky.default
+    const draw = await renderer.prepare(scene, signal, sourceView)
     if (!draw || signal.aborted) return
     layer.draw = (time, _, drift, dark) => {
+      const local = side ? time*.83 : time
       draw({
-        ...pose, time: time + (scene < 5 ? 8 : 4), daylight: !dark,
-        x: drift * .061, y: .055 * sin(time * .27),
-        wave: scene === 3 ? solarAge(time) : -1,
+        ...pose, time: local + (scene < 5 ? 8 : 4), daylight: !dark,
+        x: drift * (side ? .025 : .061), y: .055 * sin(local * .27),
+        wave: scene === 3 ? solarAge(local + (side ? .73 : 0)) : -1,
         travel: scene === 6 ? 1 : 0
       })
     }
@@ -182,21 +214,23 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
   function tick(now: number) {
     if (!layers.size) return
     frame = requestAnimationFrame(tick)
-    if (now < due-1) return
-    const interacting = now < busyUntil
-    const interval = 1000 / (interacting ? 8 : fps)
+    if (previous && now - previous < gap) return
+    if (stage?.[0]?.hasAttribute('data-sky-paused')) {
+      previous = now
+      return
+    }
     const delta = previous ? now - previous : 0
     // A visible, focused window can still be throttled. Check the browser's
     // cadence without submitting another frame before retiring a live scene.
-    const active = previous >= busyUntil && document.hasFocus()
-    const late = delta > interval*1.8 && delta < 1000
+    const active = !stage && document.hasFocus()
+    const late = delta > lateFrame && delta < 1000
     if (probe) {
       if (--probe && active) {
         previous = now
         return
       }
       probe = misses = 0
-      if (active && delta < interval*1.8) {
+      if (active && delta < lateFrame) {
         cancelAnimationFrame(frame)
         slow()
         return
@@ -214,11 +248,9 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
         return
       }
     }
-    if (!previous) due = now
+    elapsed = previous ? elapsed + Math.min(120, delta)/1000 : Math.max(0, now - epoch)/1000
     previous = now
-    due = Math.max(due + interval, now + interval*.5)
-    elapsed += Math.min(120, delta)/1000
-    drift += (aim - drift)*.14
+    drift += (aim - drift) * -Math.expm1(-delta*.009)
     const phase = scene === 3 ? (solarAge(elapsed)-1.27)*2*Math.PI/5 : elapsed*.71-1.45
     const energy = (.5 + .5*cos(phase)) ** 4
     const dark = document.documentElement.classList.contains('dark')
@@ -241,7 +273,7 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
     layers.delete(target)
     if (![...layers.values()].some(entry => entry.draw)) {
       cancelAnimationFrame(frame)
-      previous = due = frame = probe = misses = 0
+      previous = frame = probe = misses = 0
     }
   }
   function run() {
@@ -258,12 +290,11 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
       const side = target === rail
       const pose = (side ? details : poses)[scene - 3]
       const rotate = side && scene === 3
-      const rows = side && scene === 6 ? height * .3 : height
       const dpr = window.devicePixelRatio || 1
-      const scale = panorama ? Math.max(quality === 'ultra' ? 2 : 1.5, dpr)
+      const scale = panorama ? Math.min(budget.scale, Math.max(quality === 'ultra' ? 2 : 1.5, dpr))
         : Math.min(dpr, Math.sqrt(budget.pixels * (side ? .57 : 1) / (width*height)))
       canvas.width = Math.max(1, Math.floor((rotate ? height : width) * scale))
-      canvas.height = Math.max(1, Math.floor((rotate ? width : rows) * scale))
+      canvas.height = Math.max(1, Math.floor((rotate ? width : height) * scale))
       if (old) continue
       const controller = new AbortController()
       const layer: Layer = { canvas, controller }
@@ -291,14 +322,10 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
   if (field) observer.observe(field)
   if (rail && scene !== 1) observer.observe(rail)
   if (parallax) window.addEventListener('pointermove', pointer, { passive: true })
-  window.addEventListener('scroll', busy, { passive: true, capture: true })
-  window.addEventListener('keydown', busy)
   return () => {
     observer.disconnect()
     for (const target of layers.keys()) remove(target)
     reflections.forEach(el => el.style.removeProperty('--vip-reflection'))
     window.removeEventListener('pointermove', pointer)
-    window.removeEventListener('scroll', busy, true)
-    window.removeEventListener('keydown', busy)
   }
 }

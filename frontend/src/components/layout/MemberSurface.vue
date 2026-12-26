@@ -15,7 +15,7 @@
       :collapsed="!!collapsed" :standalone="!consoleLayout"
       :banner="!!consoleLayout && !['/vip', '/profile', '/activities/checkin', '/model-plaza'].includes(route.path)"
       :near="theme.view === 'near'" :quality="membership.quality" :hidden="hidden" @slow="membership.reduceQuality"
-      :loop="route.path !== '/vip' && membership.effects === 'dynamic'" />
+      :loop="membership.effects === 'dynamic'" />
     <div v-else-if="consoleLayout" class="pointer-events-none fixed inset-0 console-grid"></div>
     <button v-if="preview >= 0" class="member-preview" @click="membership.previewId = ''">
       {{ t('membership.exitPreview', { rank: preview }) }}

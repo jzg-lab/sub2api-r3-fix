@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { skies } from './scenes'
+import { framePacing } from './framePacing'
 import type { SkyQuality } from '@/stores/membership'
 import type { cameraMotion } from './camera'
 import { useSkyVisibility } from '@/composables/useSkyVisibility'
@@ -33,7 +34,6 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
   let position = 0
   let frameId = 0
   let previous = 0
-  let due = 0
   let targetX = 0
   let targetY = 0
   let misses = 0
@@ -46,7 +46,7 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
 
   function stop() {
     cancelAnimationFrame(frameId)
-    frameId = previous = due = 0
+    frameId = previous = 0
   }
   function resize() {
     const el = canvas.value
@@ -79,16 +79,12 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
   function tick(now: number) {
     frameId = 0
     if (!draw || !visible.value || paused.value) return
-    if (!previous) previous = due = now
-    const responsive = scene.value >= 5 || drag || (frame.wave >= 0 && frame.wave < 4.9)
-    const interval = 1000 / (quality.value === 'lite' ? (responsive ? 24 : 20) : responsive ? 60 : 30)
-    if (now >= due - 1) {
-      const elapsed = now - previous
+    const { gap, late } = framePacing(quality.value)
+    if (!previous || now - previous >= gap) {
+      const elapsed = previous ? now - previous : 0
       const seconds = Math.min(quality.value === 'lite' ? .075 : 1 / 24, elapsed / 1000)
       previous = now
-      // Rebase missed deadlines without waiting a second interval or bursting to catch up.
-      due = Math.max(due + interval, now + interval * .5)
-      if (elapsed > interval * 1.72 && elapsed < 1000 && document.hasFocus()) misses++
+      if (elapsed > late && elapsed < 1000 && document.hasFocus()) misses++
       else if (elapsed > 0) misses = Math.max(0, misses - 1)
       const floor = scene.value === 4 ? .88 : .70
       if (misses > 18 && resolution > floor) {
@@ -230,7 +226,6 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
     paused.value = false
     if (frame.wave < 0 || frame.wave > (camera ? 2.5 : scene.value === 3 ? 4.85 : 3.65)) {
       frame.wave = 0
-      due = 0
       camera?.pulse()
     }
   }

@@ -203,7 +203,7 @@ it('starts legacy palettes in the wide view and respects a later choice on every
   view.unmount()
 })
 
-it('only animates visible console headers and disconnects on static or membership pages', async () => {
+it('observes the visible header only when it has space for a panorama', async () => {
   const observe = vi.fn()
   const disconnect = vi.fn()
   let notify!: (entries: { isIntersecting: boolean }[]) => void
@@ -225,20 +225,23 @@ it('only animates visible console headers and disconnects on static or membershi
     route.path = '/activities/checkin'
     await nextTick()
     expect(view.find('.sky-horizon').exists()).toBe(false)
-    expect(view.get('.member-sky').classes()).toContain('in-view')
+    expect(sky.classes()).not.toContain('in-view')
+    expect(disconnect).toHaveBeenCalledTimes(1)
+    route.path = '/keys'
+    await nextTick()
     notify([{ isIntersecting: false }])
     await nextTick()
     expect(sky.classes()).not.toContain('in-view')
     const store = useMembershipStore()
     store.setEffects('static')
     await nextTick()
-    expect(disconnect).toHaveBeenCalledTimes(1)
+    expect(disconnect).toHaveBeenCalledTimes(2)
     store.setEffects('dynamic')
     await nextTick()
-    expect(observe).toHaveBeenCalledTimes(2)
+    expect(observe).toHaveBeenCalledTimes(3)
     route.path = '/vip'
     await nextTick()
-    expect(disconnect).toHaveBeenCalledTimes(2)
+    expect(disconnect).toHaveBeenCalledTimes(3)
   } finally {
     view.unmount()
     vi.unstubAllGlobals()
@@ -487,4 +490,25 @@ it('disconnects the ambient drawing layer on page hide, static mode and exit', a
     hidden.mockRestore()
   }
   expect(disconnect).toHaveBeenCalledTimes(3)
+})
+
+it('keeps the sidebar live beside the member sky without creating a console banner', async () => {
+  const observe = vi.fn()
+  const disconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    observe = observe
+    disconnect = disconnect
+  })
+  vi.stubGlobal('IntersectionObserver', class { observe = vi.fn(); disconnect = vi.fn() })
+  const view = mount(MemberSurface, {
+    props: { consoleLayout: true }, slots: { default: '<span class="member-rail"></span>' }
+  })
+  try {
+    await vi.dynamicImportSettled()
+    expect(view.find('.sky-horizon').exists()).toBe(false)
+    expect(observe).toHaveBeenCalledExactlyOnceWith(view.get('.member-rail').element)
+    useMembershipStore().setEffects('static')
+    await nextTick()
+    expect(disconnect).toHaveBeenCalledOnce()
+  } finally { view.unmount() }
 })

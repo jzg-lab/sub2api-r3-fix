@@ -1,8 +1,8 @@
 float flyby(float t){return exp(-sq((t-1.53)/1.31))*smoothstep(0.,.57,t);}
 // View from an outer arm. The same camera basis projects the stars and
 // traces the ray through the emitting layers, from the far side to the eye.
-float bank(){return panel==2?-1.228:panel==1?-.218:-.193-.049*lowWindow()+.039*gaze.y;}
-float focalG(){return panel==2?.736:panel==1?1.68:mix(1.083,.596,lowWindow());}
+float bank(){return panel==2?-1.14:panel==1?-.218:-.193-.049*lowWindow()+.039*gaze.y;}
+float focalG(){return panel==2?1.335:panel==1?1.68:mix(1.083,.596,lowWindow());}
 // In screen coordinates the arms wind clockwise outward, trailing the rotation.
 float phaseG(){return .438+(panel>0?.033:.009)*time+sweep-.092*gaze.x;}
 float pitchG(){return (panel==2?.188:panel==1?.322:.316)+.077*gaze.y+.009*sin(.13*time);}
