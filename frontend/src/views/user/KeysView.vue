@@ -605,7 +605,9 @@
                     :peak-rate-multiplier="option.peakRateMultiplier"
                     class="max-w-full"
                   />
-                  <span v-else class="text-sm text-gray-500">#{{ id }}</span>
+                  <span v-else class="text-sm text-gray-500">
+                    #{{ id }} <span v-if="groupsLoaded" class="text-amber-700 dark:text-amber-400">{{ t('keys.routeUnavailable') }}</span>
+                  </span>
                   <GroupChannelBadges v-if="option" :statuses="groupStatuses.get(id)" :group-platform="option.platform" />
                 </div>
                 <button type="button" class="rounded p-2 disabled:opacity-30" :disabled="index === 0" :aria-label="t('keys.routeMoveUp')" @click="moveRouteGroup(index, -1)">↑</button>
@@ -1287,6 +1289,7 @@ import GroupChannelBadges from '@/components/keys/GroupChannelBadges.vue'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { useKeyGroupStatus } from '@/features/channel-monitor-v2/useKeyGroupStatus'
 import GroupProviderFilter from '@/components/keys/GroupProviderFilter.vue'
+import { extractApiErrorCode } from '@/utils/apiError'
 import { keyGroupProvider, sortKeyOptions, type KeyGroupProvider } from '@/utils/keyGroupProvider'
 	import { ref, reactive, computed, onMounted, onUnmounted, watch, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
@@ -1463,6 +1466,7 @@ const handleBulkUpdated = (succeededIds: number[]) => {
 }
 
 const availableGroups = ref<Group[]>([])
+const groupsLoaded = ref(false)
 const loading = ref(false)
 const submitting = ref(false)
 const now = ref(new Date())
@@ -1789,7 +1793,9 @@ const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
 const loadGroups = async () => {
   try {
     availableGroups.value = await userGroupsAPI.getAvailable()
+    groupsLoaded.value = true
   } catch (error) {
+    groupsLoaded.value = false
     console.error('Failed to load groups:', error)
   }
 }
@@ -2138,9 +2144,12 @@ const handleSubmit = async () => {
     closeModals()
     loadApiKeys()
   } catch (error: any) {
-    const errorMsg = error.response?.data?.detail || t('keys.failedToSave')
-    appStore.showError(errorMsg)
-    // Don't advance tour on error
+    if (formData.value.smart_routing && extractApiErrorCode(error) === 'GROUP_NOT_ALLOWED') {
+      appStore.showError(t('keys.groupNotAllowed'))
+      await loadGroups()
+    } else {
+      appStore.showError(error.response?.data?.detail || t('keys.failedToSave'))
+    }
   } finally {
     submitting.value = false
   }

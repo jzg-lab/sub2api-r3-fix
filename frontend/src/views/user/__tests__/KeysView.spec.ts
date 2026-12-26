@@ -596,6 +596,46 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it('marks a revoked backup and saves the draft order after the user removes it', async () => {
+    const revoked = 18
+    getAvailableGroups.mockResolvedValueOnce(providerGroups)
+      .mockResolvedValue(providerGroups.filter(group => group.id !== revoked))
+    listKeys.mockResolvedValue({ items: [{ ...createApiKey(), group_id: 12, group_ids: [12, 11, revoked] }], total: 1 })
+    updateKey.mockRejectedValueOnce({ status: 403, reason: 'GROUP_NOT_ALLOWED', message: 'user is not allowed to bind this group' })
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    const rows = () => wrapper.findAll('[data-testid="smart-routing-groups"] li')
+    await rows()[1].get('button[aria-label="keys.routeMoveUp"]').trigger('click')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('keys.groupNotAllowed')
+    expect(rows().map(row => row.text())).toEqual([
+      expect.stringContaining('Claude'), expect.stringContaining('GPT'), expect.stringContaining('#18 keys.routeUnavailable'),
+    ])
+    await rows()[2].get('button[aria-label="keys.routeRemove"]').trigger('click')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(updateKey).toHaveBeenLastCalledWith(1, expect.objectContaining({ group_id: 11, group_ids: [11, 12] }))
+    expect(showSuccess).toHaveBeenCalledWith('keys.keyUpdatedSuccess')
+    wrapper.unmount()
+  })
+
+  it('does not mark saved groups as unavailable when the group list fails to load', async () => {
+    getAvailableGroups.mockRejectedValueOnce(new Error('offline'))
+    listKeys.mockResolvedValue({ items: [{ ...createApiKey(), group_id: 12, group_ids: [12, 11] }], total: 1 })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const wrapper = await mountView()
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      const routes = wrapper.get('[data-testid="smart-routing-groups"]')
+      expect(routes.text()).toContain('#12')
+      expect(routes.text()).not.toContain('keys.routeUnavailable')
+      wrapper.unmount()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it('requires a selected route and allows adding across provider filters', async () => {
     getMySubscriptions.mockResolvedValue([41, 42].map(id => ({
       id, status: 'active', starts_at: '2000-01-01T00:00:00Z', expires_at: '2099-12-01T00:00:00Z',
