@@ -9,6 +9,7 @@ const disconnect = vi.fn()
 const observe = vi.fn()
 const draw = vi.fn()
 const arc = vi.fn()
+const fill = vi.fn()
 const project = vi.fn()
 const dispose = vi.fn()
 const prepare = vi.fn(async () => project)
@@ -40,7 +41,7 @@ beforeEach(() => {
     expect(type).toBe('2d')
     const noop = () => {}
     return {
-      canvas: this, clearRect: draw, setTransform: noop, fillRect: noop, beginPath: noop,
+      canvas: this, clearRect: draw, setTransform: noop, fillRect: fill, beginPath: noop,
       lineTo: noop, arc, stroke: noop, save: noop, restore: noop,
       translate: noop, scale: noop, rotate: noop, createRadialGradient: () => ({ addColorStop: noop })
     } as unknown as CanvasRenderingContext2D
@@ -86,6 +87,28 @@ it.each([0,2])('draws view %i on one clock and releases hidden surfaces', scene 
   expect(header.style.getPropertyValue('--vip-reflection')).toBe('')
 })
 
+it('shows sparse glints on different passes above the coastal lights without drawing orbit lines', () => {
+  const stop = illuminate(root, null, rail, 2, 'high', slow)
+  try {
+    resize([size(rail, 256, 720)])
+    const heading = () => {
+      const points = fill.mock.calls.filter(([, , width]) => width < 2)
+      expect(points.length).toBeGreaterThan(1)
+      expect(points.length).toBeLessThanOrEqual(5)
+      const [[x, y], [u, v]] = points
+      return Math.atan2(v-y, u-x)
+    }
+    tick(1)
+    const first = heading()
+    for (let i = 1; i <= 30; i++) {
+      fill.mockClear()
+      tick(1+i*120)
+    }
+    expect(Math.abs(Math.sin(heading()-first))).toBeGreaterThan(.5)
+    expect(arc).not.toHaveBeenCalled()
+  } finally { stop() }
+})
+
 it('keeps the classic lunar orbit independent of the banner canvas', () => {
   const stop = illuminate(root, field, rail, 1, 'high', slow)
   try {
@@ -117,9 +140,12 @@ it.each([3,4,5,6])('projects scene %i into its own cameras and stops only the hi
     expect(field.querySelector('.member-panorama')).not.toBeNull()
     const detail = rail.querySelector('canvas')!
     expect(detail.className).toBe(scene === 5 ? 'member-light' : 'member-panorama')
-    if (scene === 6) {
+    if (scene === 4 || scene === 6) {
       expect(detail.height / detail.width).toBeCloseTo(720 / 256, 2)
-      expect(project).toHaveBeenCalledWith(expect.objectContaining({ focus: 1.185 }))
+      const { focus, height } = project.mock.calls[1][0]
+      expect(focus).toBeGreaterThan(.8)
+      expect(focus).toBeLessThan(1)
+      expect(Math.abs(height - .5)).toBeLessThan(.08)
     }
     document.documentElement.classList.add('dark')
     tick(100)
@@ -258,7 +284,7 @@ it('recolors paused starlight without moving it or waiting for the next frame in
   }
 })
 
-it('uses the dedicated near-axis view on the membership rail and honors pause', async () => {
+it('uses the dedicated accretion disk view on the membership rail and honors pause', async () => {
   load.mockResolvedValueOnce({ default: { rail: { surface: 'vortex' } } })
   root.dataset.page = '/vip'
   field.className = 'sky-stage'

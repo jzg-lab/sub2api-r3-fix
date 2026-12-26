@@ -1,49 +1,51 @@
 out vec4 rendered;
 
-// Oblique view down the axis. Wind the filaments in two alternating time
-// windows so Keplerian shear never stretches a feature into a solid ring.
-vec3 stream(float angle,float d,float age){
- float speed=.054/pow(1.+max(0.,d),1.5);
- float a=angle-.023*time-speed*age;
- vec2 uv=vec2(2.73*a+.34*d,1.26*d);
- vec3 eddy=noise3(uv*vec2(.63,.48));
- uv.y+=.032*(eddy.g-.48)+.009*sin(45.*a+d*3.);
- vec3 fiber=noise3(uv*vec2(1.4,2.7));
- float rope=noise1(uv*vec2(.59,3.6)+fiber.rg*.009);
- return vec3(eddy.r,fiber.g,rope);
+// Blend two time windows so shear does not wind the dust into solid rings.
+float stream(float angle,float d,float age){
+ float speed=.067/pow(1.+max(0.,d),1.5);
+ float a=angle-.030*time-speed*age;
+ vec2 uv=vec2(2.*a+.16*d,.42*log(1.+max(0.,d)));
+ vec3 eddy=texture(flecks,uv*vec2(.5,1.73),-1.5).rgb;
+ uv.y+=.021*(eddy.g-.48);
+ vec3 fiber=texture(flecks,uv*vec2(1.,3.1),-1.85).rgb;
+ float rope=texture(flecks,uv*vec2(2.,6.4)+fiber.rg*.009,-2.).r;
+ return pow(sat(.77*eddy.r+.65*fiber.g+.45*rope-.17),3.);
 }
 
 void main(){
  vec2 uv=gl_FragCoord.xy/size;
  uv.y=1.-uv.y;
- vec2 p=(uv-vec2(focus,viewY))*vec2(widthView(),1.)-.004*pivot;
- vec2 disk=turn(-.42)*p;
- disk.x*=1.19;
- disk.y*=.79;
- float r=length(p)/.176;
- float a=atan(disk.y,-disk.x)/TAU;
- float d=mix(r,length(disk)/.176,smoothstep(.94,1.49,r)) - 1.;
- float t=fract(time/5.);
- float v=fract(t+.5);
- vec3 material=mix(stream(a,d,5.*(t-.5)),stream(a,d,5.*(v-.5)),sq(cos(PI*t)));
- vec3 pearl=vec3(1.,.905,.794),gold=vec3(1.,.708,.41);
- float doppler=.144+.91*bell((a+.014)*5.6);
+ const float radius=.084;
+ vec2 p=turn(.72)*((uv-vec2(focus,viewY))*vec2(widthView(),1.)-.004*pivot)/radius;
+ float r=length(p);
+ vec2 dir=p/max(.001,r);
  float cut=r-1.;
- vec3 arc=pearl*(1.74*bell(cut/.0065)+.44*bell(cut/.028)+.18*bell(cut/.105));
- float dust=pow(sat(.94*material.r+.55*material.g),3.);
- float ridge=pow(sat(.41*material.g+.9*material.b),4.);
- float density=exp(-max(0.,d)*2.13)*smoothstep(.018,.089,d);
- float hot=doppler*density*(.18+1.72*dust+.84*ridge+.48*bell((d-.128)/.038));
+ vec3 pearl=vec3(1.,.905,.794),gold=vec3(1.,.613,.303);
+ // The far side folds over the shadow. The near side crosses in front.
+ const float pitch=.205;
+ vec2 plane=dir/vec2(1.,pitch);
+ float sine=inversesqrt(max(.0001,dot(plane,plane)));
+ float cosine=plane.y*sine*sqrt(1.-pitch*pitch);
+ // Beloborodov approximation, in units of the shadow radius (3 sqrt(3) M).
+ float bend=.19245*sq(1.-cosine);
+ float d=r*r/max(.0001,sqrt(sq(r*sine)+bend*bend)+bend)-.873;
+ float a=atan(plane.y,-plane.x)/TAU;
+ float t=fract(time/5.),v=fract(t+.5);
+ float dust=mix(stream(a,d,5.*(t-.5)),stream(a,d,5.*(v-.5)),sq(cos(PI*t)));
+ float doppler=.53+.61*sat(-dir.x);
+ float density=smoothstep(-.18,.09,d)*exp(-max(0.,d)*.86);
+ float hot=doppler*density*(.185+1.46*dust+.24*bell((d-.18)/.139));
  vec3 color=mix(gold,pearl,sat(hot)) * hot;
- color+=gold*ridge*density*bell((d-.34)/.21)*.41;
- color+=arc*(.63+.78*doppler);
- color+=gold*.083*bell((cut-.03)/.39);
- // Sparse background sources are pulled into tangents outside the shadow.
- vec2 q=p*vec2(1.,.92);
- vec2 lens=q*(1.-.029/(dot(q,q)+.0001))*1020.+vec2(.77*time,0.);
+ // Narrow lensed light and sparse background stars share the same shadow.
+ float cover=smoothstep(-.17,.07,d)*(1.-smoothstep(.28,3.22,d))*smoothstep(-.34,.01,p.y);
+ float width=.84/(size.y*radius);
+ vec3 arc=pearl*(1.6*bell(cut/width)+.45*bell(cut/.038)+.25*bell(cut/.11));
+ float glow=(1.-cover)*(1.-.71*smoothstep(-.12,.78,dir.y));
+ arc+=gold*(.211*bell((cut-.07)/.31)+.36*bell((cut-.079)/.063)*dust);
+ color+=arc*glow*doppler;
+ vec2 lens=p*(1.-1./max(.01,r*r))*106.+vec2(.77*time,0.);
  vec3 stars=caustics(lens+832.,40.)*2.05+caustics(lens+35.,21.)*.82;
- color+=smoothstep(.018,.142,cut)*stars*(1.-smoothstep(.15,.48,abs(uv.y-.5)));
- color+=pearl*(.67*bell((d-.49)/.005)+.33*bell((d-.664)/.004))*dust;
- color*=1.-smoothstep(.32,.49,abs(uv.y-.5));
- rendered=vec4(soften(color),1.);
+ color+=smoothstep(.13,.48,cut)*stars*(1.-cover)*.71;
+ color*=1.-smoothstep(.23,.49,abs(uv.y-.5));
+ rendered=vec4(eclipse(color,r,.95*(1.-cover)),1.);
 }

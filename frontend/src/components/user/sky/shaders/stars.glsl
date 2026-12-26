@@ -3,7 +3,9 @@ flat out float kind;
 out float flare;
 out vec2 glowAxis;
 void main(){
- float i=float(gl_VertexID);
+ // Skip the fly-through foreground in the narrow rail.
+ const float foreground=7351.;
+ float i=float(gl_VertexID)+(panel==2?foreground:0.);
  float a=rand(i+8.),b=rand(i*1.7+113.),c=rand(i+113.37),d=rand(i*17.53+2.7),v=rand(i*3.1+9.1);
  float pixel=size.y/sceneHeight();
  vec2 p=vec2(0.);
@@ -25,7 +27,7 @@ void main(){
    vec2 point=turn(-phaseG())*gal;
    float s=pitchG(),ct=sqrt(1.-s*s);
    vec3 star=vec3(point.x,point.y*s+h0*ct,cameraG()-point.y*ct+h0*s);
-   float halo=step(i,7350.);
+   float halo=1.-step(foreground,i);
    float gain=1.;
    if(halo>.5){
      float z=.124+1.43*c*c;

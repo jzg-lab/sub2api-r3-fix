@@ -15,7 +15,10 @@ const budgets = {
 
 // Highlights follow the original 960 × 240 and 256 × 720 artwork.
 const banner = [[501,143,0,-17], [584,110,80,0], [584,758,642,0]]
-const coastalLights = [[175,399], [210,331], [189,449], [184,473], [207,536], [233,343], [248,352]]
+const coastalLights = [
+  [228,248], [160,293], [160,353], [194,355], [183,373], [201,373],
+  [200,401], [223,439], [186,459], [219,476], [151,504]
+]
 const solarAge = (time: number) => (1.45 + time*.38 + .21*sin(time*.21)) % 5
 // Preserve the animation phase across console route changes.
 const epoch = performance.now()
@@ -51,25 +54,23 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
   }
   if (side && scene === 2) {
     // A moving veil of high cloud softens different city clusters in turn.
-    for (const [cityX, y] of coastalLights) {
-      const x = cityX + (dark ? 0 : 20)
+    for (const [x, y] of coastalLights) {
       const clear = .5 + .31*cos(.93*time + .034*y) + .19*sin(.57*time + .127*x)
-      flare(x, y, 18, .27*clear, dark ? '#ffbe78' : '#e9ad64')
-      flare(x, y, 5, .64*clear**3, light)
+      flare(x, y, 14, .26*clear, dark ? '#ffbe78' : '#e9ad64')
+      flare(x, y, 4, .68*clear**3, light)
     }
-    // Short trains catch sunlight over the coast at different inclinations.
-    for (let line = 0; line < 3; line++) {
-      const pass = time*32 + line*508/3 + 16*sin(.11*time+line*2)
-      const offset = [0,9,-24][line]
-      const glintY = 52*sin(.21*time+line*4)
-      for (let i = 0; i < 12; i++) {
-        const y = 606 - (pass+i*9)%508
-        const dy = y-340
-        const x = 146 + .00086*dy*dy + .084*dy + offset
-        const shine = Math.exp(-(((dy-glintY)/134)**2))
-        const glint = shine*(.29+.71*(.5+.5*cos(time*2.6+line+i*.57))**5)
-        mote(x, y, 1.55, glint*1.1)
-        flare(x, y, 2+6*glint, glint*.82, dark ? light : tint)
+    // Only the sunlit segment of each low orbit is visible above the coast.
+    const clock = time/3.6
+    for (let pass = Math.floor(clock)-1; pass <= clock; pass++) {
+      const angle = pass*2.4 + .42
+      const dx = cos(angle), dy = sin(angle)
+      const cx = 206 + 24*sin(pass*3.87), cy = 357 + 141*sin(pass*1.71)
+      for (let i = -2; i <= 2; i++) {
+        const d = (clock-pass-1)*113 + i*8
+        const x = cx + d*dx, y = cy + d*dy
+        const glint = Math.exp(-((d/39)**2)) * (.61+.39*cos(time*2.6+i*1.32))
+        mote(x, y, 1.55, glint)
+        flare(x, y, 5, glint*.68)
       }
     }
     return
@@ -169,8 +170,8 @@ const poses = [
   { focus: .625, height: .456 }, { focus: .637, height: .607 }
 ]
 const details = [
-  { focus: .573, height: 1.026 }, { focus: 1.29, height: .232 },
-  null, { focus: 1.185, height: .513 }
+  { focus: .573, height: 1.026 }, { focus: .866, height: .464 },
+  null, { focus: .879, height: .473 }
 ]
 
 export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: HTMLElement | null,
