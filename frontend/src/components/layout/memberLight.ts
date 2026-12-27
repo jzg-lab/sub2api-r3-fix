@@ -15,6 +15,16 @@ const budgets = {
 
 // Highlights follow the original 960 × 240 and 256 × 720 artwork.
 const banner = [[501,143,0,-17], [584,110,80,0], [584,758,642,0]]
+// Bright peaks in the two aligned 256 × 720 Milky Way plates.
+const rift = [
+  [191,399,0.557], [220,239,0.541], [182,447,0.512], [234,294,0.505], [190,431,0.475], [234,232,0.468],
+  [217,309,0.459], [197,377,0.431], [187,413,0.43], [199,348,0.413], [224,255,0.397], [174,405,0.395],
+  [213,343,0.38], [207,394,0.379], [185,468,0.375], [243,256,0.374], [207,268,0.366], [201,314,0.366],
+  [181,362,0.361], [242,279,0.356], [170,379,0.349], [198,448,0.346], [166,450,0.344], [202,253,0.314],
+  [228,274,0.307], [186,303,0.29], [222,392,0.282], [187,285,0.278], [213,414,0.278], [193,331,0.276],
+  [248,216,0.267], [200,469,0.259], [236,371,0.246], [200,289,0.246], [166,474,0.242], [217,295,0.235],
+  [205,363,0.235], [230,315,0.227], [223,329,0.22], [249,230,0.214], [179,342,0.21], [220,223,0.208]
+]
 const coastalLights = [
   [228,248], [160,293], [160,353], [194,355], [183,373], [201,373],
   [200,401], [223,439], [186,459], [219,476], [151,504]
@@ -28,7 +38,7 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
   const w = side ? 256 : 960
   const h = side ? 720 : 240
   const lens = scene === 5
-  const tint = lens ? (dark ? '#ffdaa5' : '#a56d35') : (dark ? glow : ink)[scene]
+  const tint = scene === 4 ? '#91baff' : lens ? (dark ? '#ffdaa5' : '#a56d35') : (dark ? glow : ink)[scene]
   const light = dark ? '#fff8eb' : scene === 2 ? '#ba7324' : tint
   ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0)
   ctx.clearRect(0, 0, w, h)
@@ -52,12 +62,36 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
     ctx.fillRect(x - radius, y - radius, 2*radius, 2*radius)
     ctx.fillStyle = tint
   }
+  if (scene === 4) {
+    for (let i = 0; i < rift.length; i++) {
+      const [x, y, flux] = rift[i]
+      const phase = (x*23 + y*5)*.41
+      const wave = .5 + .5*sin(time*(1.1 + i*23%37*.047) + phase + .47*sin(.84*time + phase*3))
+      const k = wave**6 * (.67 + .33*sin(.97*time + phase*1.39)**2)
+      const power = k*(.63 + flux*.77)*(dark ? 1.12 : .52)
+      if (power < .03) continue
+      flare(x, y, 5.2+5.5*k, power*.55, i%6 ? tint : '#ffd39b')
+      flare(x, y, 1.65+1.25*k, power*1.36, '#f8fbff')
+      if (i%4 === 0 && k > .18) {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.scale(.24, 1)
+        flare(0, 0, 4+4*k, power*.69, '#d0e6ff')
+        ctx.scale(3.5, .22)
+        flare(0, 0, 3+5*k, power*.51, '#d0e6ff')
+        ctx.restore()
+      }
+    }
+    return
+  }
   if (side && scene === 2) {
     // A moving veil of high cloud softens different city clusters in turn.
-    for (const [x, y] of coastalLights) {
-      const clear = .5 + .31*cos(.93*time + .034*y) + .19*sin(.57*time + .127*x)
-      flare(x, y, 14, .26*clear, dark ? '#ffbe78' : '#e9ad64')
-      flare(x, y, 4, .68*clear**3, light)
+    if (dark) {
+      for (const [x, y] of coastalLights) {
+        const clear = .5 + .31*cos(.93*time + .034*y) + .19*sin(.57*time + .127*x)
+        flare(x, y, 14, .26*clear, '#ffbe78')
+        flare(x, y, 4, .68*clear**3, light)
+      }
     }
     // Only the sunlit segment of each low orbit is visible above the coast.
     const clock = time/3.6
@@ -132,6 +166,7 @@ function paint(ctx: CanvasRenderingContext2D, scene: number, side: boolean, dark
     ctx.scale(1, .055)
     flare(0, 0, 55+25*head, .46+head*.5, light)
   } else if (scene === 1) {
+    if (!dark) return
     // One pass along the oblique major orbit and a grazing reflection on the limb.
     const a = time*.24
     const u = r*1.16*cos(a)/.315
@@ -170,7 +205,7 @@ const poses = [
   { focus: .625, height: .456 }, { focus: .637, height: .607 }
 ]
 const details = [
-  { focus: .573, height: 1.026 }, { focus: .866, height: .464 },
+  { focus: .573, height: 1.026 }, null,
   null, { focus: .879, height: .473 }
 ]
 
@@ -284,7 +319,7 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
       const pose = (side ? details : poses)[scene - 3]
       const rotate = side && scene === 3
       const dpr = window.devicePixelRatio || 1
-      const scale = panorama ? Math.min(budget.scale, Math.max(quality === 'ultra' ? 2 : 1.5, dpr))
+      const scale = panorama && !(side && scene === 4) ? Math.min(budget.scale, Math.max(quality === 'ultra' ? 2 : 1.5, dpr))
         : Math.min(dpr, Math.sqrt(budget.pixels * (side ? .57 : 1) / (width*height)))
       const w = Math.max(1, Math.floor((rotate ? height : width) * scale))
       const h = Math.max(1, Math.floor((rotate ? width : height) * scale))

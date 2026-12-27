@@ -315,11 +315,28 @@
 [data-page="/vip"]:has(.sky-expanded) .member-rail { display: none; }
 [data-page="/vip"]:has([data-sky-paused]) .member-rail::before,
 [data-page="/vip"]:has([data-sky-paused]) .member-rail::after { animation-play-state: paused; }
-[data-vip]:is([data-sky="star"],[data-sky="galaxy"]) .member-rail {
+[data-vip][data-sky="star"] .member-rail {
   mask-image: linear-gradient(90deg, transparent 32%, #0001 47%, #000d 74%, black 90%),
     linear-gradient(transparent 3%, #0003 19%, black 33% 66%, #0004 82%, transparent 97%);
   mask-composite: intersect;
   opacity: .96;
+}
+[data-vip][data-sky="galaxy"] .member-rail {
+  mask-image: linear-gradient(90deg, transparent 46%, black 63%);
+  opacity: 1;
+}
+[data-vip][data-sky="galaxy"] .member-rail:lang(en) {
+  mask-image: linear-gradient(90deg, transparent 48%, #0003 69%, black 91%);
+}
+[data-sky="galaxy"] .member-light { mix-blend-mode: screen; }
+:root:not(.dark) [data-vip][data-sky="moon"] .member-rail::before,
+:root:not(.dark) [data-vip][data-sky="moon"] .member-rail::after { display: none; }
+:root:not(.dark) [data-sky="galaxy"] .sky-field:has(.member-panorama) {
+  background-image: var(--vip-day);
+}
+:root:not(.dark) [data-sky="galaxy"] .member-panorama {
+  mix-blend-mode: multiply;
+  opacity: .32;
 }
 [data-vip][data-page="/vip"] .member-rail { opacity: .78; }
 .member-light { mix-blend-mode: multiply; }
@@ -756,4 +773,23 @@
   [data-vip][data-effects=dynamic] .signal-actions-list button:hover svg:last-child { transform: translateX(3px); }
   [data-vip][data-effects=dynamic] .signal-stat-strip .signal-metric { transition: background-color .3s,border-color .3s; }
   [data-vip][data-effects=dynamic] .signal-stat-strip .signal-metric:hover { background-color: var(--vip-metal); }
+}
+
+/* Capture the current viewport only during a daylight switch. */
+:root:has([data-effects="dynamic"][data-sky])::view-transition-group(root) {
+  animation-duration: 640ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition [data-sky="moon"] .sky-horizon .sky-field {
+    animation: member-rise 640ms ease-out;
+    --rise: 42%;
+  }
+  :root:active-view-transition [data-sky="planet"] .sky-horizon .sky-field {
+    animation: member-rise 640ms ease-out;
+    --rise: 29%;
+  }
+  :root.dark:active-view-transition .sky-horizon .sky-field { --rise: -29%; }
+}
+@keyframes member-rise {
+  from { transform: translateY(var(--rise)); }
 }

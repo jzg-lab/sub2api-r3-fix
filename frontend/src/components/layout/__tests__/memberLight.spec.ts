@@ -121,13 +121,13 @@ it('keeps the classic lunar orbit independent of the banner canvas', () => {
 })
 
 it.each([3,4,5,6])('projects scene %i into its own cameras and stops only the hidden one', async scene => {
+  const cameras = scene === 4 || scene === 5 ? 1 : 2
   const stop = illuminate(root, field, rail, scene, 'high', slow)
   try {
     resize([size(field, 960, 240), size(rail, 256, 720)])
     expect(field.querySelector('canvas')).toBeNull()
     await vi.dynamicImportSettled()
     expect(raf).toHaveBeenCalledOnce()
-    const cameras = scene === 5 ? 1 : 2
     expect(load).toHaveBeenCalledOnce()
     expect(createRenderer).toHaveBeenCalledTimes(cameras)
     expect(createRenderer).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 'banner')
@@ -139,8 +139,8 @@ it.each([3,4,5,6])('projects scene %i into its own cameras and stops only the hi
     }))
     expect(field.querySelector('.member-panorama')).not.toBeNull()
     const detail = rail.querySelector('canvas')!
-    expect(detail.className).toBe(scene === 5 ? 'member-light' : 'member-panorama')
-    if (scene === 4 || scene === 6) {
+    expect(detail.className).toBe(cameras === 1 ? 'member-light' : 'member-panorama')
+    if (scene === 6) {
       expect(detail.height / detail.width).toBeCloseTo(720 / 256, 2)
       const { focus, height } = project.mock.calls[1][0]
       expect(focus).toBeGreaterThan(.8)
@@ -165,7 +165,7 @@ it.each([3,4,5,6])('projects scene %i into its own cameras and stops only the hi
     stop()
     document.documentElement.classList.remove('dark')
   }
-  expect(dispose).toHaveBeenCalledTimes(scene === 5 ? 1 : 2)
+  expect(dispose).toHaveBeenCalledTimes(cameras)
   expect(root.querySelector('canvas')).toBeNull()
 })
 
@@ -180,11 +180,11 @@ it('redraws resized galaxies at the same instant without flashing the whole dash
     const width = vi.spyOn(canvas, 'width', 'set')
     resize([size(field, 960, 240)])
     expect(width).not.toHaveBeenCalled()
-    expect(project).toHaveBeenCalledTimes(2)
+    expect(project).toHaveBeenCalledOnce()
     resize([size(field, 800, 200)])
     expect(width).toHaveBeenCalledOnce()
-    expect(project).toHaveBeenCalledTimes(3)
-    expect(project.mock.calls[2]).toEqual(project.mock.calls[0])
+    expect(project).toHaveBeenCalledTimes(2)
+    expect(project.mock.calls[1]).toEqual(project.mock.calls[0])
   } finally { stop() }
 })
 
@@ -267,14 +267,18 @@ it('recolors paused starlight without moving it or waiting for the next frame in
     resize([size(rail, 256, 720)])
     await vi.dynamicImportSettled()
     tick(100)
-    const first = project.mock.calls[0][0]
+    expect(load).not.toHaveBeenCalled()
+    expect(fill).toHaveBeenCalled()
+    const centers = () => fill.mock.calls.map(([x,y,w]) => [Math.round(x+w/2), Math.round(y+w/2)])
+    const first = centers()
+    fill.mockClear()
     field.dataset.skyPaused = 'true'
     document.documentElement.classList.add('dark')
     tick(104)
-    expect(project).toHaveBeenCalledTimes(2)
-    expect(project).toHaveBeenLastCalledWith({ ...first, daylight: false })
+    expect(draw).toHaveBeenCalledTimes(2)
+    expect(centers()).toEqual(expect.arrayContaining(first))
     tick(300)
-    expect(project).toHaveBeenCalledTimes(2)
+    expect(draw).toHaveBeenCalledTimes(2)
   } finally {
     delete field.dataset.skyPaused
     field.className = ''
