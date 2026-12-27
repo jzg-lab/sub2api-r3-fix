@@ -31,12 +31,12 @@
               <div v-for="item in gates" :key="item.key" class="flex items-center gap-3 py-2">
                 <label class="flex min-w-0 flex-1 items-center gap-2">
                   <input type="checkbox" class="rounded border-gray-300 text-primary-600" :checked="active[item.key]"
-                    :aria-label="label('use', { name: label(item.key) })" @change="toggleGate(item.key)" />
-                  {{ label(item.key) }}
+                    :aria-label="label('use', { name: gateName(item.key) })" @change="toggleGate(item.key)" />
+                  {{ gateName(item.key) }}
                 </label>
                 <span class="text-gray-500">{{ item.op }}</span>
                 <input v-model.number="rule[item.key]" type="number" class="input !w-24 !py-1.5 text-right tabular-nums"
-                  :aria-label="label(item.key)" :disabled="!active[item.key]" :min="item.step" :max="item.max"
+                  :aria-label="gateName(item.key)" :disabled="!active[item.key]" :min="item.step" :max="item.max"
                   :step="item.step" required />
                 <span class="w-8 text-xs text-gray-500 dark:text-dark-300">{{ label(item.unit) }}</span>
               </div>
@@ -52,8 +52,23 @@
                 <span class="w-8 text-xs text-gray-500 dark:text-dark-300">%</span>
               </label>
             </div>
+            <div v-if="rule.trial_enabled" class="grid gap-3 sm:grid-cols-2">
+              <label v-if="active.min_cache_pct" class="flex items-center justify-between gap-2">
+                {{ label('minFollowups') }}
+                <input v-model.number="rule.min_followup_samples" type="number" class="input !w-20 !py-1.5 text-right tabular-nums"
+                  :aria-label="label('minFollowups')" min="1" max="1000000" required />
+              </label>
+              <label class="flex items-center justify-between gap-2">
+                {{ label('retryMinutes') }}
+                <input v-model.number="rule.trial_cooldown_minutes" type="number" class="input !w-20 !py-1.5 text-right tabular-nums"
+                  :aria-label="label('retryMinutes')" min="1" max="10" required />
+              </label>
+            </div>
             <p class="!mt-1.5 text-xs leading-5 text-gray-500 dark:text-dark-300">
               {{ label(!active.min_attempts ? 'needsSamples' : rule.trial_enabled ? 'trialOn' : 'trialOff', { pct: rule.trial_pct }) }}
+            </p>
+            <p v-if="rule.trial_enabled && active.min_cache_pct" class="!mt-1 text-xs leading-5 text-gray-500 dark:text-dark-300">
+              {{ label('followupHint') }}
             </p>
             <section class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
               <div class="flex items-center justify-between gap-3">
@@ -104,6 +119,7 @@
               <p class="font-medium text-primary-700 dark:text-primary-300">{{ label('order') }}</p>
               <details>
                 <summary class="cursor-pointer text-gray-600 dark:text-gray-300">{{ label('details') }}</summary>
+                <p v-if="rule.trial_enabled" class="mt-1">{{ label('cooldownHint') }}</p>
                 <p v-for="key in ['metrics', 'rate', 'scope', 'fallback', 'cacheFilterFormula']" :key="key" class="mt-1">{{ label(key) }}</p>
               </details>
             </div>
@@ -179,12 +195,15 @@ function toggleGate(key: Gate) {
   active[key] = !active[key]
   if (key === 'min_attempts' && !active[key] && rule.value) rule.value.trial_enabled = false
 }
+const gateName = (key: Gate) => label(key === 'min_cache_pct' && rule.value?.trial_enabled ? 'followupRate' : key)
 const formula = computed(() => {
   const current = rule.value
   if (!current) return ''
-  return gates.filter(g => active[g.key]).map(g =>
-    `${label(g.key)} ${g.op} ${current[g.key]} ${label(g.unit)}`
-  ).join(label('and')) || label('all')
+  const parts = gates.filter(g => active[g.key]).map(g =>
+    `${gateName(g.key)} ${g.op} ${current[g.key]} ${label(g.unit)}`
+  )
+  if (current.trial_enabled && active.min_cache_pct) parts.push(label('followupMinimum', { n: current.min_followup_samples }))
+  return parts.join(label('and')) || label('all')
 })
 let request = 0
 async function load() {
@@ -206,7 +225,10 @@ async function load() {
       window_mode: mode,
       window_size: saved.cache_filter?.window_size ?? cacheWindows[mode].initial
     }
-    const draft = { ...saved, cache_filter, trial_pct: saved.trial_pct || 2 }
+    const draft = {
+      ...saved, cache_filter, trial_pct: saved.trial_pct || 5,
+      min_followup_samples: saved.min_followup_samples ?? 10, trial_cooldown_minutes: saved.trial_cooldown_minutes ?? 10
+    }
     for (const g of gates) {
       active[g.key] = saved[g.key] > 0
       if (!active[g.key]) draft[g.key] = g.initial
@@ -231,8 +253,15 @@ async function save() {
     filter.window_size = initial
   }
   for (const g of gates) if (!active[g.key]) payload[g.key] = 0
-  // A disabled trial must be saveable even after an invalid draft percentage.
-  if (!payload.trial_enabled && !(payload.trial_pct >= 0.01 && payload.trial_pct <= 100)) payload.trial_pct = 2
+  // Hidden inputs may contain an unfinished edit.
+  const validCount = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max
+  if (!payload.trial_enabled) {
+    if (!(payload.trial_pct >= 0.01 && payload.trial_pct <= 100)) payload.trial_pct = 5
+    if (!validCount(payload.trial_cooldown_minutes, 10)) payload.trial_cooldown_minutes = 10
+  }
+  if ((!payload.trial_enabled || !active.min_cache_pct) && !validCount(payload.min_followup_samples, 1000000)) {
+    payload.min_followup_samples = 10
+  }
   saving.value = true
   error.value = ''
   const ids = [groupID.value, ...targets.value]

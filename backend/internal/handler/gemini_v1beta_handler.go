@@ -805,7 +805,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			accountReleaseFunc()
 		}
 		if action == "generateContent" || action == "streamGenerateContent" {
-			h.gatewayService.ObserveAccountAttempt(c, account, result, err, fs.ForceCacheBilling)
+			h.gatewayService.ObserveAccountAttempt(c, account, result, err, fs.ForceCacheBilling, routingFollowup(apiKey, clientRequestedModel(c, reqModel), selection.IsFollowup(fs.SameAccountRetryCount[account.ID])))
 		}
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError

@@ -25,8 +25,14 @@ type AccountRecentStats struct {
 	RawCacheReadTokens  int64 `json:"-"`
 	RawInputTokens      int64 `json:"-"`
 	CacheFilterApplied  bool  `json:"-"`
+	FollowupSamples     int64 `json:"followup_samples,omitempty"`
+	FollowupReadTokens  int64 `json:"-"`
+	FollowupInputTokens int64 `json:"-"`
 	TTFTSumMs           int64 `json:"-"`
 	TTFTCount           int64 `json:"latency_samples"`
+	trialBelowThreshold bool
+	LastQueueRejectedAt int64 `json:"-"`
+	ObservedSince       int64 `json:"-"`
 	LastObservedAt      int64 `json:"last_observed_at"`
 	ConsecutiveFailures int64 `json:"consecutive_failures"`
 }
@@ -38,9 +44,20 @@ const (
 	AccountTimeout       = "timeout"
 )
 
+// Group, user and public model match the existing cache filter. No session identifier is stored.
+type AccountFollowup struct {
+	GroupID, UserID int64
+	Model           string
+}
+
+func (s *AccountSelectionResult) IsFollowup(retries int) bool {
+	return s != nil && s.stickySessionHit && retries == 0
+}
+
 type AccountAttemptObservation struct {
 	FailureKind     string
 	Success         bool
+	Followup        *AccountFollowup
 	CacheReadTokens int64
 	InputTokens     int64
 	FirstTokenMs    *int
@@ -69,6 +86,7 @@ type AccountRecentStatsView struct {
 	CacheHitRate         *float64 `json:"cache_hit_rate"`
 	RawCacheHitRate      *float64 `json:"raw_cache_hit_rate,omitempty"`
 	CacheFiltered        bool     `json:"cache_filtered,omitempty"`
+	FollowupCacheHitRate *float64 `json:"followup_cache_hit_rate,omitempty"`
 	TTFTAvgMs            *float64 `json:"ttft_avg_ms"`
 }
 
@@ -93,6 +111,10 @@ func (s AccountRecentStats) View() AccountRecentStatsView {
 			v.RawCacheHitRate = &rate
 		}
 	}
+	if s.FollowupInputTokens > 0 {
+		rate := math.Min(1, float64(s.FollowupReadTokens)/float64(s.FollowupInputTokens))
+		v.FollowupCacheHitRate = &rate
+	}
 	if s.TTFTCount > 0 {
 		ms := float64(s.TTFTSumMs) / float64(s.TTFTCount)
 		v.TTFTAvgMs = &ms
@@ -110,22 +132,11 @@ func LoadAccountRecentStats(ctx context.Context, cache GatewayCache, ids []int64
 	return store.GetAccountRecentStats(ctx, ids, time.Now())
 }
 
-type recentAccountStatsKey struct{}
-
-func withRecentAccountStats(ctx context.Context, cache GatewayCache, accounts []Account) context.Context {
-	ids := make([]int64, 0, len(accounts))
-	for _, account := range accounts {
-		if account.Type == AccountTypeAPIKey {
-			ids = append(ids, account.ID)
-		}
-	}
-	stats, _ := LoadAccountRecentStats(ctx, cache, ids)
-	return context.WithValue(ctx, recentAccountStatsKey{}, stats)
-}
-
 // Preserve the existing eligibility and priority tiers; quality only tilts the weighted order.
-func sortByRecentQuality(ctx context.Context, accounts []*Account) bool {
-	stats, _ := ctx.Value(recentAccountStatsKey{}).(map[int64]AccountRecentStats)
+func sortByRecentQuality(stats map[int64]AccountRecentStats, accounts []*Account) bool {
+	if len(stats) == 0 || len(accounts) < 2 {
+		return false
+	}
 	applied := false
 	for start := 0; start < len(accounts); {
 		end := start + 1
@@ -163,14 +174,17 @@ func sortByRecentQuality(ctx context.Context, accounts []*Account) bool {
 	return applied
 }
 
-func orderLoadedAccountsByRecentQuality(ctx context.Context, accounts []accountWithLoad) bool {
+func orderLoadedAccountsByRecentQuality(stats map[int64]AccountRecentStats, accounts []accountWithLoad) bool {
+	if len(stats) == 0 || len(accounts) < 2 {
+		return false
+	}
 	ordered := make([]*Account, len(accounts))
 	byID := make(map[int64]accountWithLoad, len(accounts))
 	for i, candidate := range accounts {
 		ordered[i] = candidate.account
 		byID[candidate.account.ID] = candidate
 	}
-	if !sortByRecentQuality(ctx, ordered) {
+	if !sortByRecentQuality(stats, ordered) {
 		return false
 	}
 	for i, account := range ordered {
@@ -314,6 +328,9 @@ func recordAccountAttempt(c *gin.Context, cache GatewayCache, account *Account, 
 	if IsForceCacheBilling(c.Request.Context()) {
 		observation.CacheReadTokens, observation.InputTokens = 0, 0
 	}
+	if account.Type != AccountTypeAPIKey || !observation.Success || observation.InputTokens <= 0 {
+		observation.Followup = nil
+	}
 	saveAccountObservation(c.Request.Context(), store, account.ID, observation)
 }
 
@@ -332,11 +349,11 @@ func (s *OpenAIGatewayService) ObserveAccountQueueRejection(ctx context.Context,
 	}
 }
 
-func (s *GatewayService) ObserveAccountAttempt(c *gin.Context, account *Account, result *ForwardResult, err error, forceCacheBilling bool) {
+func (s *GatewayService) ObserveAccountAttempt(c *gin.Context, account *Account, result *ForwardResult, err error, forceCacheBilling bool, followup *AccountFollowup) {
 	if s == nil || (result == nil && err == nil) || (result != nil && (result.ImageCount > 0 || result.AudioUsage != nil)) {
 		return
 	}
-	o := AccountAttemptObservation{Success: err == nil}
+	o := AccountAttemptObservation{Success: err == nil, Followup: followup}
 	if result != nil && o.Success {
 		o.CacheReadTokens = int64(max(0, result.Usage.CacheReadInputTokens))
 		o.InputTokens = int64(max(0, result.Usage.InputTokens)+max(0, result.Usage.CacheCreationInputTokens)) + o.CacheReadTokens
@@ -348,11 +365,11 @@ func (s *GatewayService) ObserveAccountAttempt(c *gin.Context, account *Account,
 	recordAccountAttempt(c, s.cache, account, o, err, result != nil && result.ClientDisconnect)
 }
 
-func (s *OpenAIGatewayService) ObserveAccountAttempt(c *gin.Context, account *Account, result *OpenAIForwardResult, err error) {
+func (s *OpenAIGatewayService) ObserveAccountAttempt(c *gin.Context, account *Account, result *OpenAIForwardResult, err error, followup *AccountFollowup) {
 	if s == nil || (result == nil && err == nil) || (result != nil && (result.ImageCount > 0 || result.VideoCount > 0 || result.AudioUsage != nil)) {
 		return
 	}
-	o := AccountAttemptObservation{Success: err == nil && result.SucceededForScheduling()}
+	o := AccountAttemptObservation{Success: err == nil && result.SucceededForScheduling(), Followup: followup}
 	if result != nil && o.Success {
 		o.CacheReadTokens = int64(max(0, result.Usage.CacheReadInputTokens))
 		// OpenAI input_tokens includes cached tokens; usage persistence uses this same normalization.

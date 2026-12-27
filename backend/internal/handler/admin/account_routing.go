@@ -63,7 +63,7 @@ func (h *AccountHandler) UpdateAccountRoutingRule(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var rule service.AccountRoutingRule
+	rule := service.AccountRoutingRuleForDecode()
 	if err := c.ShouldBindJSON(&rule); err != nil {
 		response.BadRequest(c, "Invalid account routing rule")
 		return

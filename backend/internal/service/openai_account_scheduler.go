@@ -105,6 +105,10 @@ type OpenAIAccountScheduleDecision struct {
 	SelectedAccountType string
 }
 
+func (d OpenAIAccountScheduleDecision) IsFollowup(retries int) bool {
+	return retries == 0 && (d.StickyPreviousHit || (d.StickySessionHit && d.Layer != openAIAccountScheduleLayerGuardianParent))
+}
+
 type OpenAIAccountSchedulerMetricsSnapshot struct {
 	SelectTotal              int64
 	StickyPreviousHitTotal   int64
@@ -927,13 +931,8 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	filtered []*Account,
 	loadMap map[int64]*AccountLoadInfo,
 ) openAIAccountLoadPlan {
-	ids := make([]int64, 0, len(filtered))
-	for _, account := range filtered {
-		if account.Type == AccountTypeAPIKey {
-			ids = append(ids, account.ID)
-		}
-	}
-	recent, _ := LoadAccountRecentStats(ctx, s.service.cache, ids)
+	route := routingSelection(ctx)
+	window, recent := route.stats(ctx, s.service.cache, filtered)
 	allCandidates := make([]openAIAccountCandidateScore, 0, len(filtered))
 	for _, account := range filtered {
 		loadInfo, loadKnown := loadMap[account.ID]
@@ -975,7 +974,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	}
 
 	plan := openAIAccountLoadPlan{
-		routingOrder:              routingSelection(ctx).load(ctx, s.service.cache, filtered, recent),
+		routingOrder:              route.rule.order(filtered, window, route.trial),
 		allCandidates:             allCandidates,
 		candidates:                candidates,
 		staleSnapshotCompactRetry: staleSnapshotCompactRetry,

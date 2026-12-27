@@ -243,26 +243,30 @@ WITH routing_windows AS (
   SELECT group_id,window_minutes
   FROM jsonb_to_recordset($2::jsonb) AS x(group_id BIGINT,window_minutes INTEGER)
 )
-SELECT p.group_id,p.account_id,SUM(p.read_tokens),SUM(p.input_tokens)
+SELECT p.group_id,p.account_id,p.read_tokens,p.input_tokens,p.user_id,p.model,p.bucket_start
 FROM account_cache_filter_buckets p
 JOIN routing_windows rw ON rw.group_id=p.group_id
 WHERE p.evaluated_at > $1::timestamptz - $3 * INTERVAL '1 second'
  AND p.bucket_start > date_trunc('minute',$1::timestamptz)-rw.window_minutes*INTERVAL '1 minute'
- AND p.bucket_start <= date_trunc('minute',$1::timestamptz)
-GROUP BY p.group_id,p.account_id`, now, string(rawWindows), service.AccountCacheFilterSnapshotTTL.Seconds())
+ AND p.bucket_start <= date_trunc('minute',$1::timestamptz)`, now, string(rawWindows), service.AccountCacheFilterSnapshotTTL.Seconds())
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var groupID, accountID int64
-		var adjustment service.AccountCacheFilterAdjustment
-		if err := rows.Scan(&groupID, &accountID, &adjustment.CacheReadTokens, &adjustment.InputTokens); err != nil {
+		var groupID, accountID, read, input, userID int64
+		var model string
+		var bucket time.Time
+		if err := rows.Scan(&groupID, &accountID, &read, &input, &userID, &model, &bucket); err != nil {
 			return nil, err
 		}
 		if result[groupID] == nil {
 			result[groupID] = make(map[int64]service.AccountCacheFilterAdjustment)
 		}
+		adjustment := result[groupID][accountID]
+		adjustment.CacheReadTokens += read
+		adjustment.InputTokens += input
+		adjustment.FollowupBuckets = append(adjustment.FollowupBuckets, followupBucketKey(groupID, accountID, userID, model, bucket))
 		result[groupID][accountID] = adjustment
 	}
 	return result, rows.Err()

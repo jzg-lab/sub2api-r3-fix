@@ -1207,7 +1207,6 @@ func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID 
 // true); the third contains deterministic
 // exclusion diagnostics for the evaluated snapshot.
 func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *int64, platform string, accounts []Account, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, requiredCapability OpenAIEndpointCapability, preferLowUpstreamRate bool) (*Account, bool, openAISelectionFilterStats) {
-	ctx = withRecentAccountStats(ctx, s.cache, accounts)
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	compactBlocked := false
 	filterStats := openAISelectionFilterStats{pool: len(accounts)}
@@ -1279,14 +1278,15 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 	for end < len(eligible) && compactTiers[eligible[end].ID] == compactTiers[eligible[0].ID] && rateOrder.compare(eligible[end], eligible[0]) == 0 {
 		end++
 	}
-	sortByRecentQuality(ctx, eligible[:end])
-	if route := routingSelection(ctx); route.rule.Enabled {
+	route := routingSelection(ctx)
+	window, recent := route.stats(ctx, s.cache, eligible)
+	sortByRecentQuality(recent, eligible[:end])
+	if route.rule.Enabled {
 		end = 1
 		for end < len(eligible) && compactTiers[eligible[end].ID] == compactTiers[eligible[0].ID] {
 			end++
 		}
-		recent, _ := ctx.Value(recentAccountStatsKey{}).(map[int64]AccountRecentStats)
-		applyAccountRouting(eligible[:end], route.load(ctx, s.cache, eligible[:end], recent), routingAccount)
+		applyAccountRouting(eligible[:end], route.rule.order(eligible[:end], window, route.trial), routingAccount)
 	}
 	return eligible[0], compactBlocked, filterStats
 }
@@ -1592,9 +1592,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	if len(candidates) == 0 {
 		return nil, noAvailableOpenAISelectionError(requestedModel, false, filterStats.summary(""))
 	}
-	ctx = withRecentAccountStats(ctx, s.cache, accounts)
-	recent, _ := ctx.Value(recentAccountStatsKey{}).(map[int64]AccountRecentStats)
-	routeOrder := routingSelection(ctx).load(ctx, s.cache, candidates, recent)
+	route := routingSelection(ctx)
+	window, recent := route.stats(ctx, s.cache, candidates)
+	routeOrder := route.rule.order(candidates, window, route.trial)
 	rateOrder := openAILegacyUpstreamRateOrder{}
 	if preferLowUpstreamRate {
 		rateOrder = newOpenAILegacyUpstreamRateOrder(candidates, time.Now(), s.openAIOAuthSchedulingRateMultiplier(ctx))
@@ -1647,7 +1647,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			}
 		})
 		shuffleWithinSortGroups(available)
-		orderLoadedAccountsByRecentQuality(ctx, available)
+		orderLoadedAccountsByRecentQuality(recent, available)
 		if rateOrder.enabled {
 			sort.SliceStable(available, func(i, j int) bool {
 				return rateOrder.compare(available[i].account, available[j].account) < 0
@@ -1705,7 +1705,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	if err != nil {
 		ordered := append([]*Account(nil), candidates...)
 		sortAccountsByPriorityAndLastUsed(ordered, false)
-		sortByRecentQuality(ctx, ordered)
+		sortByRecentQuality(recent, ordered)
 		if rateOrder.enabled {
 			sort.SliceStable(ordered, func(i, j int) bool {
 				return rateOrder.compare(ordered[i], ordered[j]) < 0
@@ -1757,7 +1757,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 
 	// ============ Layer 3: Fallback wait ============
 	sortAccountsByPriorityAndLastUsed(candidates, false)
-	sortByRecentQuality(ctx, candidates)
+	sortByRecentQuality(recent, candidates)
 	if rateOrder.enabled {
 		sort.SliceStable(candidates, func(i, j int) bool {
 			return rateOrder.compare(candidates[i], candidates[j]) < 0

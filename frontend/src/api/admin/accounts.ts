@@ -643,6 +643,8 @@ export interface AccountRoutingRule {
   min_attempts: number
   trial_enabled: boolean
   trial_pct: number
+  min_followup_samples: number
+  trial_cooldown_minutes: number
   cache_filter?: AccountCacheFilterRule
 }
 
@@ -669,7 +671,10 @@ export interface AccountCacheFilterStatus {
 }
 
 export interface AccountRoutingStatus {
-  state: 'qualified' | 'observing' | 'backup' | 'unavailable' | 'unknown'
+  state: 'qualified' | 'observing' | 'warming' | 'backup' | 'unavailable' | 'unknown'
+  trial_rank?: number
+  trial_cooldown_seconds?: number
+  trial_skip_reason?: 'priority' | 'rate'
   rank?: number
   rate: number
   unavailable_reason?: 'limited' | 'overloaded' | 'cooldown' | 'expired' | 'quota' | 'paused'
@@ -721,6 +726,8 @@ export interface AccountRecentStats {
   cache_hit_rate: number | null
   raw_cache_hit_rate?: number | null
   cache_filtered?: boolean
+  followup_samples?: number
+  followup_cache_hit_rate?: number
   ttft_avg_ms: number | null
   latency_samples: number
   last_observed_at: number

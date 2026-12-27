@@ -163,24 +163,23 @@ func TestRecentQualityPreservesOAuthScoresAndMixedPoolCandidates(t *testing.T) {
 			require.InDelta(t, 1-cache.stats[2].Reliability(time.Now()), candidate.errorRate, 0.0001)
 		}
 	}
-	ctx := context.WithValue(context.Background(), recentAccountStatsKey{}, cache.stats)
 	oauthOnly := []*Account{{ID: 1, Type: AccountTypeOAuth}, {ID: 4, Type: AccountTypeOAuth}}
-	require.False(t, sortByRecentQuality(ctx, oauthOnly))
+	require.False(t, sortByRecentQuality(cache.stats, oauthOnly))
 	require.EqualValues(t, 1, oauthOnly[0].ID)
 	counts := map[int64]int{}
 	for range 300 {
 		ordered := append([]*Account(nil), accounts...)
-		require.True(t, sortByRecentQuality(ctx, ordered))
+		require.True(t, sortByRecentQuality(cache.stats, ordered))
 		counts[ordered[0].ID]++
 	}
 	require.Len(t, counts, 3, "mixed pools retain both account types and near-equal API keys")
 }
 
 func TestRecentQualityLeavesUnscoredPriorityTierInOriginalOrder(t *testing.T) {
-	ctx := context.WithValue(context.Background(), recentAccountStatsKey{}, map[int64]AccountRecentStats{3: {Successes: 100}})
+	stats := map[int64]AccountRecentStats{3: {Successes: 100}}
 	for range 30 {
 		accounts := []*Account{{ID: 1, Type: AccountTypeOAuth, Priority: 0}, {ID: 2, Type: AccountTypeOAuth, Priority: 0}, {ID: 3, Type: AccountTypeAPIKey, Priority: 1}}
-		sortByRecentQuality(ctx, accounts)
+		sortByRecentQuality(stats, accounts)
 		require.EqualValues(t, 1, accounts[0].ID, "a lower-priority API key must not change the OAuth-only tier")
 		require.EqualValues(t, 2, accounts[1].ID)
 	}

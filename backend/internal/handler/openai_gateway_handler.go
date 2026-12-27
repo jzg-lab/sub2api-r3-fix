@@ -1038,7 +1038,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", videoSlotErr.Error(), streamStarted)
 			return
 		}
-		h.gatewayService.ObserveAccountAttempt(c, account, result, err)
+		h.gatewayService.ObserveAccountAttempt(c, account, result, err, routingFollowup(apiKey, clientRequestedModel(c, reqModel), scheduleDecision.IsFollowup(sameAccountRetryCount[account.ID])))
 		if h.handleForwardRequestBodyMemoryOverload(c, err, streamStarted) {
 			return
 		}
@@ -1775,7 +1775,6 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		account := selection.Account
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai_messages.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
-		_ = scheduleDecision
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
 		// composite 账号池 per-attempt 平台策略：对实际选中平台补做 user×platform
@@ -1847,7 +1846,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			}
 			return h.gatewayService.ForwardAsAnthropic(forwardCtx, c, account, forwardBody, promptCacheKey, defaultMappedModel)
 		}()
-		h.gatewayService.ObserveAccountAttempt(c, account, result, err)
+		h.gatewayService.ObserveAccountAttempt(c, account, result, err, routingFollowup(apiKey, clientRequestedModel(c, reqModel), scheduleDecision.IsFollowup(sameAccountRetryCount[account.ID])))
 		var cyberBlockBodyMsg []byte
 		if service.GetOpsCyberPolicy(c) != nil {
 			cyberBlockBodyMsg = body
@@ -3678,6 +3677,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 			closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "billing check failed")
 			return
 		}
+		firstTurnFollowup := scheduleDecision.IsFollowup(sameAccountRetryCount[account.ID])
 		hooks := &service.OpenAIWSIngressHooks{
 			ClientLifecycleContext:      clientLifecycleCtx,
 			InitialRequestModel:         reqModel,
@@ -3862,7 +3862,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
 				turnSubscription := turnBilling.subscriptionForTurn(turn)
 				turnBillingKey := turnBilling.forTurn(turn, apiKey)
-				h.gatewayService.ObserveAccountAttempt(c, account, result, turnErr)
+				turnRequestedModel := reqModel
+				if result != nil && turn > 1 {
+					if model := strings.TrimSpace(result.Model); model != "" {
+						turnRequestedModel = model
+					}
+				}
+				h.gatewayService.ObserveAccountAttempt(c, account, result, turnErr, routingFollowup(turnBillingKey, turnRequestedModel, turn > 1 || firstTurnFollowup))
 				if turnErr != nil || (result != nil && !result.SucceededForScheduling()) {
 					wsFailureObserved.Store(true)
 				}
@@ -3884,13 +3890,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 					clearCyberPolicyAttemptState(c, !cyberBlockPendingAfterFailover)
 				}()
 				releaseTurnSlots()
-				turnRequestedModel := reqModel
 				turnUpstreamModel := ""
-				if result != nil && turn > 1 {
-					if model := strings.TrimSpace(result.Model); model != "" {
-						turnRequestedModel = model
-					}
-				}
 				if result != nil {
 					turnUpstreamModel = strings.TrimSpace(result.UpstreamModel)
 				}
@@ -4028,7 +4028,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocketWithSubscriptions(c *gin.Contex
 				if dialFailure := service.SmartRouteWebSocketDialFailure(err); dialFailure != nil {
 					observedErr = dialFailure
 				}
-				h.gatewayService.ObserveAccountAttempt(c, account, nil, observedErr)
+				h.gatewayService.ObserveAccountAttempt(c, account, nil, observedErr, nil)
 			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
