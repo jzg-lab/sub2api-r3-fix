@@ -1,22 +1,20 @@
 {
   "status": "approved",
-  "channel": "special",
-  "source": "c8c43e05c870e9e8503d87bb71f9ec2299eda43e",
-  "previous_source": "1bbd729838838b338dca57fcd28ac5a21db7aa96",
+  "channel": "ordinary",
+  "source": "4c243b19ccd97b43f71702e1a4c603d140f23086",
+  "previous_source": "d354af6d1182d9fd4120d31161cea0559fe2d8c7",
   "official_version": "0.2.30",
   "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
   "integration_source": "407a6e011592367c4f120483c0652f1619308cbf",
-  "official_evidence": "沿用官方 v0.2.30 已整合范围，见 docs/upstream-sync-state.md。本次仅合入本项目已确认的活动福利改动。",
-  "reviewed_by": "Codex 按用户授权从实际接流 r17.50 核对至福利订阅合并提交。",
-  "summary": "创建密钥可在余额、普通订阅与多期活动福利中选择，福利限定分组。两端展示 Token 包与扣量明细。新元旦模板缓存读取五折，原活动保持原量。包含智能路由失效分组提示。",
-  "evidence": "线上两域名和蓝槽均为 r17.50。相对其完整差异只新增迁移 311，按请求与 Key 记录用量和实扣，不重算旧赠额，未变更运行层、依赖、配置或插件。复用原计费事务，倍率按期锁定，不回退到其他资金。隔离库演练保留 16 笔奖励与 4 把 Key。模拟上游原量 92000、读取 80000，原期扣 92000，新期扣 52000，钱包不变。前端 3914 项、构建、内嵌、Go 单测通过。仓储全量复跑 878 项通过、29 项跳过，既有索引计划断言在基线也偶发失败。合并树与验收树一致，复核活动等 42 项隔离集成、增量 Go lint、控制器 185 项及候选 24 项通过。真实插件及现场切换仍需专项验收。",
+  "official_evidence": "沿用 docs/upstream-sync-state.md 所记录的官方 v0.2.30 整合范围。本次为本项目路由、个人钱包动效及会员昼夜皮肤更新。",
+  "reviewed_by": "Codex 按用户授权核对生产绿槽 r17.51 到主线合并提交的完整差异。",
+  "summary": "账号路由按手动优先级和倍率集中试运行，冷却后可恢复试流，支持复访缓存判定和试流预览。包含会员昼夜皮肤、银河裂隙和个人钱包动效。",
+  "evidence": "从实际接流 r17.51 核对全部变动。无迁移、业务账务调整、运行配置、插件、构建依赖或执行器变更。原规则保留，现有 settings 可选字段缺省为复访 10 次、冷却 10 分钟，旧版忽略新增字段。复用 Redis 统计，分钟记录 660 秒过期。回到 r17.51 保留迁移 311 及原活动计费，恢复旧试流语义。新统计初期可能处于预热。主线断连追踪已恢复，邮件队列并发首轮失败后独立 50 轮及后端全量复跑通过。路由竞态、真实 PostgreSQL 与 Valkey 过滤集成、Go 增量 lint、前端 3946 项、类型、构建、内嵌测试、Linux amd64 编译、控制器 185 项及候选 24 项通过。上线前另验生产快照、隔离分组规则、新旧版往返和已启用插件。",
   "compatibility": {
-    "data": "reviewed_change",
+    "data": "unchanged",
     "config": "unchanged",
     "plugins": "unchanged",
     "runtime": "unchanged",
-    "rollback": "conditional"
-  },
-  "special_plan": "仅审查新增 311_activity_token_charges.sql，原始 SHA-256 db26e6ef27b0b71c57392233d0bbb28dee2e6a69ad5f408cfd15ce9ad9c139e3。专项准备须核对候选、账本和插件，在隔离库验证新旧版本，先备份再加表。限制本次回退，直至全部旧实例和任务退出、保护生效前禁止配置或发布倍率活动。由管理员手动确认切换。",
-  "rollback_plan": "仅识别原量的版本会忽略倍率，活动暂停或隐藏仍允许已发额度消费。禁止直接回退。异常先停止活动 Key 接入和活动设置写入，排空待结算任务，核对倍率、核账表、已发赠额和用户账单。确认无不兼容活动和未决费用才可人工恢复，保留新增结构和流水，否则向前修复。"
+    "rollback": "compatible"
+  }
 }
