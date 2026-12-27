@@ -19,19 +19,10 @@
         <p class="mt-1 break-words text-base font-semibold tabular-nums sm:text-xl" :title="value.toLocaleString(locale)">{{ tokens(value, locale) }}</p>
       </div>
     </div>
-    <div v-if="totals.usable > 0 || keyCount" class="space-y-3 rounded-xl border border-emerald-200 p-4 dark:border-emerald-900">
+    <div v-if="totals.usable > 0 || progress.key_count" class="space-y-3 rounded-xl border border-emerald-200 p-4 dark:border-emerald-900">
       <p class="text-sm leading-relaxed">{{ t('activities.keyHint', { group: item.group_name }) }}</p>
-      <p v-if="keyCount" role="status" class="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-        {{ addedKeys ? t('activities.keyReady') : t('activities.keysCreated', { n: keyCount }) }}
-      </p>
-      <div class="flex flex-wrap items-center gap-3">
-        <RouterLink v-if="keyCount" to="/keys" class="btn btn-primary">{{ t('activities.viewKeys') }}</RouterLink>
-        <button v-if="totals.usable > 0 && !addedKeys" type="button" class="btn" :class="keyCount ? 'btn-secondary' : 'btn-primary'"
-          data-testid="create-activity-key" :disabled="creating" @click="createKey">
-          <Icon name="key" size="sm" />{{ t(creating ? 'activities.loading' : keyCount ? 'activities.anotherKey' : 'activities.createKey') }}
-        </button>
-      </div>
-      <p v-if="keyError" role="alert" class="text-red-600 dark:text-red-300">{{ keyError }}</p>
+      <p class="text-xs text-emerald-700 dark:text-emerald-300">{{ meteringText(item.metering, t) }}</p>
+      <BenefitKeyActions :id="item.id" :count="progress.key_count || 0" :can-create="totals.usable > 0" />
     </div>
     <div v-if="progress.can_unlock" class="space-y-3">
       <p class="leading-relaxed">{{ t(canShare ? 'activities.pendingHint' : 'activities.pendingReward') }}</p>
@@ -55,15 +46,7 @@
     </div>
     <p v-else-if="progress.state === 'review'" class="rounded-xl bg-amber-50 p-4 leading-relaxed text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">{{ t(canShare ? 'activities.reviewHint' : 'activities.pendingReview') }}</p>
     <div v-if="progress.grants.length">
-      <p class="mb-1 text-xs text-gray-500 dark:text-dark-300">{{ t('activities.timeZone') }}</p>
-      <div v-for="lot in progress.grants" :key="lot.id" class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 py-3 dark:border-dark-700">
-        <div>
-          <strong class="mr-2 font-semibold">{{ t('activities.kinds.' + lot.kind) }} · {{ tokens(lot.tokens, locale) }} Token</strong>
-          <span class="badge" :class="lot.state === 'active' ? 'badge-success' : 'badge-gray'">{{ t('activities.grant.' + lot.state) }}</span>
-          <p v-if="lot.expires_at" class="mt-1 text-xs text-gray-500 dark:text-dark-300">{{ t('activities.expires', { time: displayTime(lot.expires_at) }) }}</p>
-        </div>
-        <span v-if="lot.state === 'active' || lot.state === 'frozen'" class="font-medium tabular-nums">{{ t('activities.remaining', { amount: (lot.tokens - lot.used - lot.held).toLocaleString(locale) }) }}</span>
-      </div>
+      <BenefitLots :lots="progress.grants" />
     </div>
     <p v-else-if="progress.state !== 'review'" class="text-gray-500 dark:text-dark-300">{{ t(canShare ? 'activities.noGrants' : 'activities.noPayout') }}</p>
     <p class="text-xs leading-relaxed text-gray-500 dark:text-dark-300">{{ t('activities.consent') }}</p>
@@ -78,8 +61,10 @@ import CaptchaChallenge from '@/components/CaptchaChallenge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { activityAPI, type Activity, type ActivityProgress, type ActivityRewardEntry } from '@/api/activities'
 import type { ActionCaptchaRequestProof, PublicSettings } from '@/types'
+import BenefitLots from './BenefitLots.vue'
+import BenefitKeyActions from './BenefitKeyActions.vue'
 import InviteProgress from './InviteProgress.vue'
-import { displayTime, tokens, verificationLabel } from './format'
+import { displayTime, meteringText, tokens, verificationLabel } from './format'
 
 const props = defineProps<{ item: Activity | ActivityRewardEntry; progress: ActivityProgress }>()
 const emit = defineEmits<{ updated: [data: ActivityProgress] }>()
@@ -89,31 +74,6 @@ const settings = ref<PublicSettings | null>(null)
 const captcha = ref<InstanceType<typeof CaptchaChallenge>>()
 const token = ref('')
 const busy = ref(false)
-const creating = ref(false)
-const addedKeys = ref(0)
-const keyCount = computed(() => (props.progress.key_count ?? 0) + addedKeys.value)
-const keyError = ref('')
-let operation = ''
-watch(() => props.progress, () => {
-  if (!addedKeys.value) return
-  // The refreshed server count now replaces the local creation confirmation.
-  addedKeys.value = 0
-  operation = ''
-})
-async function createKey() {
-  if (creating.value || addedKeys.value || totals.value.usable <= 0) return
-  creating.value = true
-  keyError.value = ''
-  operation ||= `activity-key-${props.item.id}-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`
-  try {
-    await activityAPI.createKey(props.item.id, operation)
-    addedKeys.value++
-  } catch (e) {
-    keyError.value = (e as { message?: string }).message || t('activities.keyError')
-  } finally {
-    creating.value = false
-  }
-}
 const problem = ref('')
 const frozen = computed(() => props.progress.grants.reduce((sum, lot) =>
   sum + (lot.state === 'frozen' ? lot.tokens - lot.used - lot.held : 0), 0))

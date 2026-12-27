@@ -1,4 +1,26 @@
 export default {
+  meter: {
+    title: 'Token accounting', raw: 'Actual tokens', weighted: 'Weighted tokens', half: '50% off cache reads',
+    cache: 'Cache reads charged at {percent}%', rule: 'Input ×{input} · Output ×{output} · Cache writes ×{write} · Reads ×{read}',
+    input: 'Input', output: 'Output', cache_write: 'Cache write', cache_read: 'Cache read',
+    preview: '10,000 input, 2,000 output and 80,000 cache reads use 92,000 tokens. The pack is charged {n} tokens.',
+    pool: 'The first referral reserves {n} tokens for both participants. Discounts leave the pool grant unchanged. Rates lock at publication.',
+    headline: 'Earn up to {amount} tokens free', offer: '{discount} · Up to {limit} tokens if all are cache reads',
+    terms: 'The reward cap is the amount granted. Actual usage depends on cache hits, expiry and request limits. Each request is rounded up once.',
+    stop: 'Stops at expiry or exhaustion without charging other sources.', saved: 'Saved', due: 'Due', debited: 'Debited', shortfall: 'Shortfall',
+    actual: 'Actual usage', settled_tokens: 'Settled usage', saved_tokens: 'Saved', due_tokens: 'Due',
+    debited_tokens: 'Debited', shortfall_tokens: 'Shortfall', history: 'Only requests with a settlement record are included. Earlier grants remain unchanged.',
+    missing: 'Usage missing, no debit', inconsistent: 'Usage mismatch, no debit', review: 'Review {n} requests with inconsistent usage.',
+    noRecord: 'No settlement details'
+  },
+  benefit: {
+    package: 'Campaign · Token pack', next: 'Next {n} tokens expire on {time} (UTC+8)',
+    usable: 'Available', used: 'Debited', frozen: 'Frozen', held: 'Held', expired: 'Expired or revoked',
+    details: 'Grants and linked keys', state: { active: 'Available', frozen: 'Frozen', held: 'Held', spent: 'Used up', expired: 'Expired', unavailable: 'Unavailable' },
+    ordinary: 'Regular subscriptions', activity: 'Campaign token packs', user: 'User ID', group: 'Group ID', campaign: 'Campaign ID',
+    allStates: 'All statuses', find: 'Search', linked: 'Linked benefits', holders: 'Active holders', logged_tokens: 'Actual usage',
+    issued: 'Granted', noResults: 'No matching token packs.', name: 'Campaign and fixed group'
+  },
   captchaStatus: {
     checking: 'Checking CAPTCHA settings…', enabled: 'CAPTCHA enabled · {provider}', disabled: 'CAPTCHA is off',
     unknown: 'Unable to verify CAPTCHA settings. Check them before opening the campaign.', tencent: 'Tencent Cloud', aliyun: 'Alibaba Cloud',
@@ -35,7 +57,7 @@ export default {
   logTokens: 'Logged tokens · {n} requests', costEstimate: 'Estimated upstream cost (USD)',
   costHint: 'Based on retained usage logs and account rates. Standard prices were used for {fallback} requests. Logs can lag behind reward deductions.',
   unmetered: '{n} requests recorded no tokens. Check the models and upstream usage reporting.',
-  logExcess: 'Logged usage exceeds reward deductions by {n} tokens. Filter usage by campaign rewards to review.',
+  logExcess: '{n} logged tokens are unaccounted for. Filter usage by campaign rewards to review.',
   keySource: 'Campaign rewards', createKey: 'Create group key', anotherKey: 'Create another key', viewKeys: 'Go to API keys',
   keyHint: 'Only for {group}. All keys for this campaign share your tokens. The earliest expiry is used first. Usage stops when tokens expire or run out. Your balance and subscriptions are never charged.',
   keyLocked: 'The group and funding source are fixed. Check your campaign rewards for available tokens and expiration dates.',

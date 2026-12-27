@@ -112,6 +112,13 @@ type ActivityMetrics struct {
 	Held                int64            `json:"held"`
 	Requests            int64            `json:"requests"`
 	LoggedTokens        int64            `json:"logged_tokens"`
+	LogExcess           int64            `json:"log_excess"`
+	SettledTokens       int64            `json:"settled_tokens"`
+	SavedTokens         int64            `json:"saved_tokens"`
+	DueTokens           int64            `json:"due_tokens"`
+	DebitedTokens       int64            `json:"debited_tokens"`
+	ShortfallTokens     int64            `json:"shortfall_tokens"`
+	InconsistentUsage   int64            `json:"inconsistent_usage"`
 	ZeroTokenRequests   int64            `json:"zero_token_requests"`
 	EstimatedCost       *float64         `json:"estimated_cost_usd"`
 	PriceFallbacks      int64            `json:"price_fallbacks"`
@@ -167,6 +174,15 @@ func activityMetrics(ctx context.Context, tx *sql.Tx, id int64) (ActivityMetrics
 	out.Hidden = a.Hidden
 	out.DailyBudget, out.DailyCommitted = a.DailyBudget, a.DailyCommitted
 	out.Available = a.Budget - a.Issued - a.Reserved
+	var accountedRaw int64
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(raw) FILTER (WHERE issue=''),0),
+ COALESCE(sum(GREATEST(raw-due,0)) FILTER (WHERE issue=''),0),
+ COALESCE(sum(due),0),COALESCE(sum(debited),0),COALESCE(sum(due-debited),0),
+ count(*) FILTER (WHERE issue='inconsistent'),COALESCE(sum(raw),0) FROM activity_token_charges WHERE campaign_id=$1`, id).Scan(
+		&out.SettledTokens, &out.SavedTokens, &out.DueTokens, &out.DebitedTokens, &out.ShortfallTokens, &out.InconsistentUsage, &accountedRaw)
+	if err != nil {
+		return out, err
+	}
 	err = tx.QueryRowContext(ctx, `SELECT count(*),count(inviter_id),count(ordinal),count(*) FILTER(WHERE state='review'),
  min(applied_at) FILTER(WHERE state='review'),count(*) FILTER(WHERE state='rejected')
  FROM activity_members WHERE campaign_id=$1`, id).Scan(&out.Members, &out.Registrations, &out.Converted, &out.InReview, &out.OldestReview, &out.Rejected)
@@ -189,6 +205,11 @@ func activityMetrics(ctx context.Context, tx *sql.Tx, id int64) (ActivityMetrics
 		&out.Requests, &out.LoggedTokens, &out.ZeroTokenRequests, &out.EstimatedCost, &out.PriceFallbacks)
 	if err != nil {
 		return out, err
+	}
+	// Compare raw usage with raw usage. For legacy calls only the original debit survives.
+	legacyDebits := out.Used - out.DebitedTokens
+	if excess := out.LoggedTokens - accountedRaw - legacyDebits; excess > 0 {
+		out.LogExcess = excess
 	}
 	var risks, events []byte
 	err = tx.QueryRowContext(ctx, `SELECT

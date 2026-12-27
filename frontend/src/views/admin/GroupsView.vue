@@ -133,10 +133,15 @@
           default-sort-order="asc"
           @sort="handleSort"
         >
-          <template #cell-name="{ value }">
+          <template #cell-name="{ value, row }">
             <span class="font-medium text-gray-900 dark:text-white">{{
               value
             }}</span>
+            <button v-if="linkedGroupIds.has(row.id)" type="button"
+              class="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+              @click.stop="benefitGroup = row">
+              <Icon name="gift" size="xs" />{{ t('activities.benefit.linked') }} · Token
+            </button>
           </template>
 
           <template #cell-id="{ value }">
@@ -457,6 +462,7 @@
         />
       </template>
     </TablePageLayout>
+    <BenefitGroupDialog v-if="benefitGroup" :group="benefitGroup" @close="benefitGroup = null" />
 
     <PlanEditDialog v-if="showNewSubscription" :show="true" :plan="null" :groups="availableAllowances"
       :payment-config="subscriptionPaymentConfig" :can-sell="!!subscriptionPaymentConfig?.enabled" :start-for-sale="false"
@@ -4181,6 +4187,8 @@ import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
+import { activityAPI } from "@/api/activities";
+import BenefitGroupDialog from "@/features/activities/BenefitGroupDialog.vue";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { adminAPI } from "@/api/admin";
 import type {
@@ -4697,6 +4705,8 @@ const copyAccountsGroupOptionsForEdit = computed(() => {
 });
 
 const groups = ref<AdminGroup[]>([]);
+const benefitGroup = ref<AdminGroup | null>(null);
+const linkedGroupIds = ref(new Set<number>());
 const loading = ref(false);
 type GroupUsageSummary = {
   today_cost: number;
@@ -5569,6 +5579,13 @@ const loadGroups = async () => {
     );
     if (signal.aborted) return;
     groups.value = response.items;
+    if (authStore.isAdmin && !authStore.isSimpleMode) {
+      activityAPI.benefitGroupIDs().then((linked) => {
+        if (!signal.aborted) linkedGroupIds.value = new Set(linked);
+      }).catch(() => {
+        if (!signal.aborted) appStore.showError(t("keys.benefitLoadError"));
+      });
+    }
     pagination.total = response.total;
     pagination.pages = response.pages;
     if (hasVisibleUsageSummaryConsumer.value) {

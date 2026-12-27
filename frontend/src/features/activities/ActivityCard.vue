@@ -7,10 +7,12 @@
             <span class="status">{{ t('activities.phase.' + item.phase) }}</span>
             <h2>{{ item.title }}</h2>
           </div>
-          <p v-if="full || item.phase === 'active' || item.phase === 'upcoming'" class="headline">{{ t('activities.upTo', { amount: tokens(total(item.rules.inviter), locale) }) }}</p>
+          <p v-if="full || item.phase === 'active' || item.phase === 'upcoming'" class="headline">{{ t(offer ? 'activities.meter.headline' : 'activities.upTo', { amount: tokens(total(item.rules.inviter), locale) }) }}</p>
+          <p v-if="offer && full" class="reward">{{ offer }}</p>
           <p v-if="full" class="brief">{{ item.description }}</p>
           <p v-if="full" class="reward">{{ t('activities.newcomerLine', { amount: tokens(item.rules.newcomer.tokens, locale), hours: item.rules.newcomer.hours }) }}</p>
           <p v-if="!full && item.phase !== 'upcoming'" class="group-name">{{ item.group_name }}</p>
+          <p v-if="offer && mode === 'member'" class="reward text-sm">{{ meteringText(item.metering, t) }}</p>
           <p v-if="!full" class="timing"><Icon name="clock" size="sm" />{{ timeLabel }}</p>
           <slot v-if="mode !== 'row'" />
         </div>
@@ -30,10 +32,11 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { Activity } from '@/api/activities'
-import { available, displayTime, tokens, total } from './format'
+import { available, benefitOffer, displayTime, meteringText, tokens, total } from './format'
 
 const props = defineProps<{ item: Activity; mode?: 'discover' | 'member' | 'row' }>()
 const { t, locale } = useI18n()
+const offer = computed(() => benefitOffer(props.item, locale.value, t))
 const full = computed(() => !props.mode || props.mode === 'discover')
 const timeLabel = computed(() => {
   const { phase, starts_at, ends_at } = props.item

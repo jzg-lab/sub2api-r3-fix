@@ -419,6 +419,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { displayTime, meteringText } from '@/features/activities/format'
 import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
@@ -704,11 +705,20 @@ const detailRows = computed<DetailRow[]>(() => {
   const ICON_CHECK = '<polyline points="20 6 9 17 4 12"/>'
 
   if (data.mode === 'activity') {
-    return [{
+    rows.push({
       iconBg: 'bg-emerald-500/10', iconColor: 'text-emerald-500', iconSvg: ICON_SHIELD,
       label: t('keyUsage.remainingQuota'), value: `${fmtNum(data.remaining)} Token`,
       valueClass: data.remaining > 0 ? 'text-emerald-500' : 'text-rose-500',
-    }]
+    })
+    rows.push({
+      iconBg: 'bg-emerald-500/10', iconColor: 'text-emerald-500', iconSvg: ICON_CHECK,
+      label: t('activities.meter.title'), value: meteringText(data.metering, t), valueClass: ''
+    })
+    if (data.next_expiry) rows.push({
+      iconBg: 'bg-amber-500/10', iconColor: 'text-amber-500', iconSvg: ICON_CALENDAR,
+      label: t('activities.timeZone'), value: t('activities.nearestExpiry', { time: displayTime(data.next_expiry) }), valueClass: ''
+    })
+    return rows
   }
 
   if (data.mode === 'quota_limited') {

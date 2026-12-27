@@ -350,6 +350,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	// on "> 0" still correctly skip free subscriptions (RateMultiplier == 0).
 	if p.APIKey.IsActivity() {
 		cmd.Activity = p.APIKey.Activity
+		cmd.ActivityUsageInconsistent = usageLog.ActivityUsageInconsistent
 	} else if p.APIKey.IsTeam() {
 		cmd.TeamCost = p.Cost.ActualCost
 		cmd.SubscriptionID = nil
@@ -850,6 +851,11 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	ApplyForwardImageBillingResolution(result)
 	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, ApplyForwardServiceTierBillingResolution(result))
 
+	// Price overrides must not change the provider counters on a benefit retry.
+	if apiKey.IsActivity() {
+		priced := *result
+		result = &priced
+	}
 	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
 	// 用于粘性会话切换时的特殊计费处理
 	if input.ForceCacheBilling && result.Usage.InputTokens > 0 {
@@ -913,6 +919,15 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	accountRateMultiplier := account.BillingRateMultiplier()
 	usageLog := s.buildRecordUsageLog(ctx, input, result, apiKey, user, account, subscription,
 		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost)
+	if apiKey.IsActivity() {
+		reportedUsage := input.Result.Usage
+		reported := reportedUsage.billingUsageTokens()
+		usageLog.InputTokens = reported.InputTokens
+		usageLog.CacheReadTokens = reported.CacheReadTokens
+		usageLog.CacheCreationTokens = reported.CacheCreationTokens
+		usageLog.ActivityUsageInconsistent = reportedUsage.promptTotalPresent &&
+			(reportedUsage.promptTotalTokens-reported.InputTokens-reported.CacheReadTokens != reported.CacheCreationTokens)
+	}
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）。纯存储费不是一次模型请求，
 	// 账号统计成本回落 total_cost（官方存储价）。

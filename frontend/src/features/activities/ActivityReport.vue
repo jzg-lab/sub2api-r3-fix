@@ -37,8 +37,16 @@
         <div class="col-span-full space-y-1 text-xs leading-relaxed text-gray-500 dark:text-dark-300">
           <p>{{ t('activities.costHint', { fallback: report.metrics.price_fallbacks ?? 0 }) }}</p>
           <p v-if="report.metrics.zero_token_requests" class="text-amber-700 dark:text-amber-300">{{ t('activities.unmetered', { n: report.metrics.zero_token_requests }) }}</p>
-          <p v-if="report.metrics.logged_tokens > report.metrics.used" class="text-amber-700 dark:text-amber-300">{{ t('activities.logExcess', { n: (report.metrics.logged_tokens - report.metrics.used).toLocaleString(locale) }) }}</p>
+          <p v-if="report.metrics.inconsistent_usage" class="text-amber-700 dark:text-amber-300">{{ t('activities.meter.review', { n: report.metrics.inconsistent_usage }) }}</p>
+          <p v-if="excess > 0" class="text-amber-700 dark:text-amber-300">{{ t('activities.logExcess', { n: excess.toLocaleString(locale) }) }}</p>
         </div>
+        <template v-if="report.metrics.settled_tokens != null">
+          <p class="col-span-full text-xs text-gray-500 dark:text-dark-300">{{ t('activities.meter.history') }}</p>
+          <div v-for="key in settlement" :key="key">
+            <p class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.meter.' + key) }} · Token</p>
+            <p class="mt-1 break-words font-semibold tabular-nums">{{ (report.metrics[key] || 0).toLocaleString(locale) }}</p>
+          </div>
+        </template>
       </section>
       <div v-if="report.metrics.risks.length" class="flex flex-wrap gap-2 text-xs">
         <div v-for="r of report.metrics.risks" :key="r.risk" class="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
@@ -132,7 +140,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { activityAPI, type Activity, type ActivityReport, type Decision, type Review } from '@/api/activities'
 import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
@@ -145,6 +153,11 @@ const props = defineProps<{ item: Activity; initialUser?: number }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, locale } = useI18n()
 const metrics = ['registrations', 'converted', 'in_review', 'frozen', 'issued', 'reserved', 'available', 'used'] as const
+const settlement = ['settled_tokens', 'saved_tokens', 'due_tokens', 'debited_tokens', 'shortfall_tokens'] as const
+const excess = computed(() => {
+  const m = report.value?.metrics
+  return m ? m.log_excess ?? m.logged_tokens - m.used : 0
+})
 const stepUp = useStepUp()
 const report = ref<ActivityReport>()
 const review = ref<Review>()

@@ -764,10 +764,16 @@ export interface CompositeRouteDecision {
   reason?: string
 }
 
+export interface ActivityTokenRates {
+  input: number
+  output: number
+  cache_write: number
+  cache_read: number
+}
 export type ApiKeyBillingSource = 'balance' | 'subscription' | 'activity'
 
 export interface ApiKey {
-  activity?: { campaign_id: number; remaining: number; next_expiry: string | null }
+  activity?: { campaign_id: number; remaining: number; next_expiry: string | null; metering?: ActivityTokenRates }
   id: number
   user_id: number
   key: string
@@ -1866,6 +1872,13 @@ export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
 export interface UsageLog {
+  activity_charge?: {
+    rates: ActivityTokenRates
+    raw: number
+    due: number
+    debited: number
+    issue?: 'missing' | 'inconsistent'
+  }
   id: number
   user_id: number
   api_key_id: number

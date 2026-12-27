@@ -895,7 +895,8 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	if apiKey.IsTeam() || apiKey.UserID != userID {
 		return nil, ErrInsufficientPerms
 	}
-	if apiKey.IsActivity() && (req.BillingSource != nil || req.BillingSubscriptionID != nil || req.GroupID != nil || req.GroupIDs != nil) {
+	if apiKey.IsActivity() && (req.BillingSource != nil || req.BillingSubscriptionID != nil || req.GroupID != nil || req.GroupIDs != nil ||
+		req.Quota != nil || req.ResetQuota != nil || req.RateLimit5h != nil || req.RateLimit1d != nil || req.RateLimit7d != nil || req.ResetRateLimitUsage != nil) {
 		return nil, ErrActivityForbidden
 	}
 

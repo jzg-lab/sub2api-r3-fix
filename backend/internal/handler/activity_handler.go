@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,6 +51,59 @@ func (h *ActivityHandler) List(admin bool) gin.HandlerFunc {
 			return
 		}
 		result, err := h.activities.List(c.Request.Context(), uid, admin)
+		if !response.ErrorFrom(c, err) {
+			response.Success(c, result)
+		}
+	}
+}
+
+func (h *ActivityHandler) GroupBenefits(c *gin.Context) {
+	if _, ok := h.actor(c, true); !ok {
+		return
+	}
+	if c.Param("id") == "" {
+		ids, err := h.activities.BenefitGroupIDs(c.Request.Context())
+		if !response.ErrorFrom(c, err) {
+			response.Success(c, ids)
+		}
+		return
+	}
+	id := activityID(c)
+	if id == 0 {
+		return
+	}
+	result, err := h.activities.GroupBenefits(c.Request.Context(), id)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, result)
+	}
+}
+
+func (h *ActivityHandler) Benefits(admin bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		uid, ok := h.actor(c, admin)
+		if !ok {
+			return
+		}
+		var f service.ActivityBenefitFilter
+		if admin {
+			var err error
+			f.Page, err = strconv.Atoi(c.DefaultQuery("page", "1"))
+			if err != nil {
+				response.ErrorFrom(c, service.ErrActivityInvalid)
+				return
+			}
+			for key, dest := range map[string]*int64{"user_id": &f.UserID, "campaign_id": &f.CampaignID, "group_id": &f.GroupID} {
+				*dest, err = strconv.ParseInt(c.DefaultQuery(key, "0"), 10, 64)
+				if err != nil {
+					response.ErrorFrom(c, service.ErrActivityInvalid)
+					return
+				}
+			}
+			f.State = c.Query("state")
+		} else if c.Query("state") == "active" {
+			f.State = "active"
+		}
+		result, err := h.activities.Benefits(c.Request.Context(), uid, admin, f)
 		if !response.ErrorFrom(c, err) {
 			response.Success(c, result)
 		}
@@ -170,10 +225,21 @@ func (h *ActivityHandler) CreateKey(c *gin.Context) {
 	if id == 0 {
 		return
 	}
-	// No client-selected group, funding source or key material. The secret
-	// stays on the existing authenticated API key management page.
-	executeUserIdempotentJSON(c, "user.activities.keys.create", gin.H{"campaign_id": id}, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
-		keyID, err := h.keys.CreateActivityKey(ctx, uid, id)
+	options := new(service.ActivityKeyOptions)
+	if c.Request.ContentLength != 0 {
+		dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&options) != nil || options == nil || dec.Decode(new(any)) != io.EOF {
+			response.ErrorFrom(c, service.ErrActivityInvalid)
+			return
+		}
+	}
+	request := gin.H{"campaign_id": id}
+	if options.VisibleOnly || !options.QuickCreate() {
+		request["options"] = options
+	}
+	executeUserIdempotentJSON(c, "user.activities.keys.create", request, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
+		keyID, err := h.keys.CreateActivityKey(ctx, uid, id, *options)
 		if err != nil {
 			return nil, err
 		}

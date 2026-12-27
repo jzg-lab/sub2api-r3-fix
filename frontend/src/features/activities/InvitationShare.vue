@@ -31,7 +31,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
 import Icon from '@/components/icons/Icon.vue'
 import type { Activity } from '@/api/activities'
-import { displayTime, inviteURL, tokens, total } from './format'
+import { benefitOffer, displayTime, inviteURL, meteringText, tokens, total } from './format'
 import { renderPoster } from './poster'
 
 const props = defineProps<{ item: Activity; code: string }>()
@@ -46,7 +46,10 @@ const terms = computed(() => ({
   total: tokens(total(props.item.rules.inviter), locale.value),
   end: displayTime(props.item.ends_at)
 }))
-const message = computed(() => t('activities.shareText', terms.value))
+const offer = computed(() => benefitOffer(props.item, locale.value, t))
+const rateLine = computed(() => offer.value || (props.item.metering ? meteringText(props.item.metering, t) : ''))
+const message = computed(() => [t('activities.shareText', terms.value), rateLine.value,
+  offer.value && t('activities.meter.terms')].filter(Boolean).join('\n'))
 const supportsImage = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write
 const image = ref('')
 const failed = ref(false)
@@ -61,7 +64,7 @@ function clear() {
   image.value = ''
   picture = undefined
 }
-watch([terms, link, () => app.siteName], async () => {
+watch([terms, link, rateLine, () => app.siteName], async () => {
   clear()
   failed.value = false
   const current = sequence
@@ -71,7 +74,7 @@ watch([terms, link, () => app.siteName], async () => {
       welcome: t('activities.posterNew', terms.value), tier: t('activities.posterTier', terms.value),
       ends: t('activities.ends', { time: terms.value.end }), scan: t('activities.scan'),
       code: t('activities.code', { code: props.code }), terms: t('activities.posterTerms'),
-      theme: props.item.theme, url: link.value
+      theme: props.item.theme, url: link.value, offer: rateLine.value
     })
     if (sequence !== current) return
     picture = blob

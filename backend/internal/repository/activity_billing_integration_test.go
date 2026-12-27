@@ -3,6 +3,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"fmt"
 	"sync"
 	"testing"
@@ -53,7 +54,7 @@ func (f *activityKeyFixture) earn(n int) int64 {
 func (f *activityKeyFixture) create(uid int64) *service.APIKey {
 	t, ctx := f.t, f.t.Context()
 	t.Helper()
-	id, err := f.keys.CreateActivityKey(ctx, uid, f.id)
+	id, err := f.keys.CreateActivityKey(ctx, uid, f.id, service.ActivityKeyOptions{})
 	require.NoError(t, err)
 	k, err := f.keys.GetByID(ctx, id)
 	require.NoError(t, err)
@@ -74,7 +75,7 @@ func activityCmd(k *service.APIKey, n int) *service.UsageBillingCommand {
 func TestActivityKeyEligibilityAndIsolation(t *testing.T) {
 	f := newActivityKeyFixture(t)
 	ctx := t.Context()
-	_, err := f.keys.CreateActivityKey(ctx, f.inviter, f.id)
+	_, err := f.keys.CreateActivityKey(ctx, f.inviter, f.id, service.ActivityKeyOptions{})
 	require.ErrorIs(t, err, service.ErrActivityAllowance)
 	uid := f.earn(2)
 	k := f.create(uid)
@@ -91,7 +92,8 @@ func TestActivityKeyEligibilityAndIsolation(t *testing.T) {
 	_, err = f.keys.Create(ctx, uid, service.CreateAPIKeyRequest{Name: "private", GroupID: &f.group})
 	require.ErrorIs(t, err, service.ErrGroupNotAllowed)
 	ordinary := "balance"
-	for _, change := range []service.UpdateAPIKeyRequest{{BillingSource: &ordinary}, {GroupID: &f.group}, {GroupIDs: []int64{f.group}}} {
+	amount := 10.0
+	for _, change := range []service.UpdateAPIKeyRequest{{BillingSource: &ordinary}, {GroupID: &f.group}, {GroupIDs: []int64{f.group}}, {Quota: &amount}, {RateLimit5h: &amount}} {
 		_, err = f.keys.Update(ctx, k.ID, uid, change)
 		require.ErrorIs(t, err, service.ErrActivityForbidden)
 	}
@@ -111,7 +113,7 @@ func TestActivityKeyEligibilityAndIsolation(t *testing.T) {
 		reread, err := f.keys.GetByKey(ctx, k.Key)
 		require.NoError(t, err)
 		require.Zero(t, reread.Activity.Remaining)
-		_, err = f.keys.CreateActivityKey(ctx, uid, f.id)
+		_, err = f.keys.CreateActivityKey(ctx, uid, f.id, service.ActivityKeyOptions{})
 		require.ErrorIs(t, err, service.ErrActivityAllowance)
 	}
 }
@@ -199,10 +201,10 @@ func TestActivityKeyBillingOrderAndDedup(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Applied)
 	require.Nil(t, result.NewBalance)
-	require.Equal(t, int64(15_001_110), result.ActivityTokensDebited)
+	require.Equal(t, int64(15_001_060), result.ActivityTokensDebited)
 	fresh, err := f.keys.GetByKey(ctx, k.Key)
 	require.NoError(t, err)
-	require.Equal(t, int64(9_998_890), fresh.Activity.Remaining)
+	require.Equal(t, int64(9_998_940), fresh.Activity.Remaining)
 	items, _, err := f.keys.List(ctx, f.inviter, pagination.PaginationParams{Page: 1, PageSize: 20}, service.APIKeyListFilters{})
 	require.NoError(t, err)
 	require.Len(t, items, 1)
@@ -230,7 +232,7 @@ func TestActivityKeyBillingOrderAndDedup(t *testing.T) {
 	after := f.progress(f.inviter).Grants
 	require.Equal(t, lots[1].ID, after[0].ID)
 	require.Equal(t, after[0].Tokens, after[0].Used)
-	require.Equal(t, int64(1110), after[1].Used)
+	require.Equal(t, int64(1060), after[1].Used)
 	require.Zero(t, f.progress(child).Grants[0].Used)
 	for _, change := range []func(*service.UsageBillingCommand){
 		func(c *service.UsageBillingCommand) { c.BalanceCost = 1 },
@@ -310,6 +312,12 @@ func TestActivityConcurrentKeysCapAndExpiry(t *testing.T) {
 	}
 	require.Equal(t, int64(10_000_000), total)
 	require.Equal(t, total, f.progress(uid).Grants[0].Used)
+	metrics, err := f.Monitor(ctx, f.id)
+	require.NoError(t, err)
+	require.Equal(t, int64(workers*1_600_000), metrics.DueTokens)
+	require.Equal(t, total, metrics.DebitedTokens)
+	require.Equal(t, metrics.DueTokens-total, metrics.ShortfallTokens)
+	require.Zero(t, metrics.SavedTokens)
 	var balance float64
 	require.NoError(t, integrationDB.QueryRow("SELECT balance FROM users WHERE id=$1", uid).Scan(&balance))
 	require.Equal(t, 123.0, balance)
@@ -366,10 +374,136 @@ func TestActivityReportedUsageAndAccountCosts(t *testing.T) {
 	m, err := f.Monitor(ctx, f.id)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), m.Requests)
-	require.Equal(t, int64(144), m.Used)
-	require.Equal(t, m.Used, m.LoggedTokens)
+	require.Equal(t, int64(128), m.Used)
+	require.Equal(t, int64(144), m.LoggedTokens)
+	require.Zero(t, m.LogExcess)
+	require.Equal(t, int64(16), m.SavedTokens)
+	require.Equal(t, m.Used, m.DebitedTokens)
+	require.Equal(t, m.DebitedTokens, m.DueTokens)
+	require.Zero(t, m.ShortfallTokens)
+	read, err := repo.GetByID(ctx, log.ID)
+	require.NoError(t, err)
+	require.NotNil(t, read.ActivityCharge)
+	require.Equal(t, int64(144), read.ActivityCharge.Raw)
+	require.Equal(t, int64(128), read.ActivityCharge.Debited)
+	require.Equal(t, int64(5000), read.ActivityCharge.Rates.CacheRead)
 	require.Equal(t, int64(1), m.ZeroTokenRequests)
 	require.Equal(t, int64(1), m.PriceFallbacks)
 	require.NotNil(t, m.EstimatedCost)
 	require.InDelta(t, 0.09, *m.EstimatedCost, 1e-8)
+}
+
+func TestActivityBenefitKeyForm(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	uid := f.earn(2)
+	f.earn(3)
+	expiry := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
+	opts := service.ActivityKeyOptions{Name: "  Demo & test ", IPWhitelist: []string{"192.0.2.0/24"}, IPBlacklist: []string{"192.0.2.42"}, ExpiresAt: &expiry}
+	pick := func(user int64) []service.ActivityBenefit {
+		got, err := f.Benefits(ctx, user, false, service.ActivityBenefitFilter{State: "active", UserID: f.inviter})
+		require.NoError(t, err)
+		return got.Items
+	}
+	require.Empty(t, pick(f.actor))
+	rows := pick(uid)
+	require.Len(t, rows, 1)
+	require.Equal(t, int64(10_000_000), rows[0].Usable)
+	require.Equal(t, rows[0].Usable, rows[0].Expiring)
+	require.Empty(t, rows[0].Keys)
+	other := pick(f.inviter)
+	require.Len(t, other, 1)
+	require.Equal(t, int64(25_000_000), other[0].Granted)
+	id, err := f.keys.CreateActivityKey(ctx, uid, f.id, opts)
+	require.NoError(t, err)
+	key, err := f.keys.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "Demo &amp; test", key.Name)
+	require.Equal(t, opts.IPWhitelist, key.IPWhitelist)
+	require.Equal(t, opts.IPBlacklist, key.IPBlacklist)
+	require.True(t, key.ExpiresAt.Equal(expiry))
+	require.Equal(t, f.group, *key.GroupID)
+	f.create(uid)
+	all, err := f.Benefits(ctx, uid, false, service.ActivityBenefitFilter{})
+	require.NoError(t, err)
+	require.Len(t, all.Items, 1)
+	require.Equal(t, rows[0].Usable, all.Items[0].Usable)
+	require.Contains(t, string(all.Items[0].Keys), "Demo &amp; test")
+	require.NotContains(t, string(all.Items[0].Keys), key.Key)
+	past := time.Now().Add(-time.Minute)
+	for _, bad := range []service.ActivityKeyOptions{{Name: " "}, {Name: "foo", IPWhitelist: []string{"oops"}}, {Name: "foo", ExpiresAt: &past}} {
+		_, err = f.keys.CreateActivityKey(ctx, uid, f.id, bad)
+		require.Error(t, err)
+	}
+	_, err = integrationDB.Exec("UPDATE groups SET status='inactive' WHERE id=$1", f.group)
+	require.NoError(t, err)
+	require.Empty(t, pick(uid))
+	_, err = f.keys.CreateActivityKey(ctx, uid, f.id, opts)
+	require.ErrorIs(t, err, service.ErrActivityAllowance)
+	_, err = integrationDB.Exec("UPDATE groups SET status='active' WHERE id=$1", f.group)
+	require.NoError(t, err)
+	_, err = f.Change(ctx, f.actor, f.id, service.ActivityChange{Revision: 2, Action: "hide"})
+	require.NoError(t, err)
+	require.Empty(t, pick(uid))
+	_, err = f.keys.CreateActivityKey(ctx, uid, f.id, opts)
+	require.ErrorIs(t, err, service.ErrActivityAllowance)
+	f.create(uid)
+	_, err = f.keys.CreateActivityKey(ctx, uid, f.id, service.ActivityKeyOptions{VisibleOnly: true})
+	require.ErrorIs(t, err, service.ErrActivityAllowance)
+	admin, err := f.Benefits(ctx, f.actor, true, service.ActivityBenefitFilter{Page: 1, CampaignID: f.id, UserID: uid})
+	require.NoError(t, err)
+	require.Equal(t, 1, admin.Total)
+	require.Empty(t, admin.Items[0].Keys)
+	ids, err := f.BenefitGroupIDs(ctx)
+	require.NoError(t, err)
+	var groupIDs []int64
+	require.NoError(t, json.Unmarshal(ids, &groupIDs))
+	require.Contains(t, groupIDs, f.group)
+	linked, err := f.GroupBenefits(ctx, f.group)
+	require.NoError(t, err)
+	require.Len(t, linked, 1)
+	require.Equal(t, int64(3), linked[0].Holders)
+	require.Equal(t, f.id, linked[0].CampaignID)
+	require.Equal(t, int64(45_000_000), linked[0].Issued)
+}
+
+func TestActivityLegacyAndInconsistentUsage(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	// Model a campaign published before configurable metering existed.
+	_, err := integrationDB.Exec("UPDATE activity_campaigns SET settings=settings-'metering' WHERE id=$1", f.id)
+	require.NoError(t, err)
+	uid := f.earn(2)
+	key := f.create(uid)
+	require.Nil(t, key.Activity.Metering)
+	opt, err := f.Benefits(ctx, uid, false, service.ActivityBenefitFilter{State: "active"})
+	require.NoError(t, err)
+	require.Len(t, opt.Items, 1)
+	require.Nil(t, opt.Items[0].Metering)
+	cmd := activityCmd(key, 10000)
+	cmd.CacheReadTokens = 80000
+	cmd.OutputTokens = 2000
+	got, err := f.usage.Apply(ctx, cmd)
+	require.NoError(t, err)
+	require.Equal(t, int64(92000), got.ActivityTokensDebited)
+	for _, issue := range []string{"missing", "inconsistent"} {
+		next := activityCmd(key, 0)
+		if issue == "inconsistent" {
+			next.CacheReadTokens = 10
+			next.ActivityUsageInconsistent = true
+		}
+		result, err := f.usage.Apply(ctx, next)
+		require.NoError(t, err)
+		require.Zero(t, result.ActivityTokensDebited)
+		var saved string
+		require.NoError(t, integrationDB.QueryRow("select issue from activity_token_charges where request_id=$1 and api_key_id=$2", next.RequestID, key.ID).Scan(&saved))
+		require.Equal(t, issue, saved)
+	}
+	require.Equal(t, int64(92000), f.summary(uid).Used)
+	m, err := f.Monitor(ctx, f.id)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), m.InconsistentUsage)
+	require.Equal(t, int64(92000), m.SettledTokens)
+	require.Zero(t, m.SavedTokens)
+	require.Zero(t, m.ShortfallTokens)
 }

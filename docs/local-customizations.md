@@ -1186,7 +1186,7 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 
 ## 活动中心与邀请奖励
 
-首次引入 305 的专项任务禁用一键回退，接流后故障转人工核账。生产迁移及临时禁止创建活动 Key 的步骤见[部署指南](merge-deploy-guide.md#活动计费切换)。
+首次引入 305 的专项任务禁用一键回退，接流后故障转人工核账。新增 311 的加权扣量仅在本地实现，既有 305 保护不能保证识别加权规则。生产迁移与交接注意事项见[部署指南](merge-deploy-guide.md#活动计费切换)。
 
 `backend/internal/service/activity_invitation.go` 提供元旦模板、阶梯校验、按此前已通过的邀请数计算本次双方奖励、奖池余额检查和逐笔有效期计算。调用方需要提供可信的邀请数与可用奖池，计算不占用预算、不写入账本。
 
@@ -1217,12 +1217,17 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 - 设备使用第一方签名随机 Cookie，站内核验取受信代理解析的 IP，IPv6 按 /64 汇总。库内按活动分别保存关联摘要。设备信息缺失、设备变化、与邀请人或其他新人同网络或同设备，或全站未启用人机服务，均转人工。提供方已启用却验证失败时拒绝本次申请。活动结束 30 天后清除非待审记录的关联摘要，待审记录结案后清除。清除 Cookie 不能可靠证明换了物理设备。
 - `activity_grants.go` 在同一事务内预留双方预算，按实际通过顺序定档。新人先到账，邀请人的待解锁份额不启动计时。`activity_lifecycle.go` 通过原时间轮每分钟处理超时释放，48 小时截止由申请接口同步判断。人工复核可写明理由破例，管理员不能审核自己或自己邀请的新人。冻结、解冻及撤销均保留操作日志，撤销已发福利不回补发放预算。
 - 迁移 `305_activity_api_key_funding.sql` 增加个人 Key 的 `activity` 来源。`POST /api/v1/activities/:id/keys` 使用当前账号和已发布活动的固定分组创建密钥，返回 ID。复用原创建限额、随机密钥及请求幂等。普通用户通过原「API 密钥」页复制、改名、启停、设置 IP 范围和删除。活动 Key 显示本期共享余量、最近到期时间并可跳回「我的奖励」。原有 Key 的分组与扣费来源不受影响。活动资格不会加入用户的永久分组授权。
+- `service/activity_benefit.go` 按本人和期次聚合已到账批次，不在 `user_subscriptions` 复制额度。`GET /api/v1/activities/benefits` 用于「我的订阅」，带本人关联 Key 的编号和名称。传 `state=active` 时仅列可创建的权益，按最近到期排序，不带密钥列表。两个入口都不展示隐藏期次，原「我的奖励」仍能查看和使用。分组或账号停用、无可用批次、资格未通过时不能新建。
+- `KeyFundingPicker.vue` 在原「创建密钥」弹窗名称下、厂商上分段选择来源。同名活动附期号，超过四份可搜索。选福利后分组只读，不提交自定义 Key、分组、路由或美元限额。提交时重查期次和余量，选中项失效时须重选。余额和普通订阅沿用原有分组权限与路由。活动创建接口接受名称、IP 名单、到期时间。空参数保留「我的奖励」一键创建，订阅页一键创建传 `visible_only` 并刷新关联 Key。活动 Key 本身的到期与下一笔福利到期分别显示。
+- 管理端「分组与额度」用 `GET /api/v1/admin/activities/benefit-groups` 获取已关联分组编号，打开「关联福利」才用 `/benefit-groups/:id` 逐期核对实际用量、发放、实扣、持有人数与留存日志估算成本。「用户订阅 → 活动福利 · Token 包」用 `GET /api/v1/admin/activities/benefits` 按用户、期次、分组、状态分页查询，处置跳回「发放与风控」。两个入口仅限交互式管理员，福利包不进普通订阅重置、撤销、延长操作。
 - `activity_key.go` 在鉴权缓存命中时仍向数据库核对本期、用户、密钥和分组，排队后复查可用额度。现有上游、模型、分组 RPM、用户并发及账号配额保持原路径。活动 Key 不能切换组、智能路由、回退其他组或借用订阅。只支持按 Token 计量的调用，按张、按次、按时长、批量金额预扣及尚未提供正常扣量的 Live 不使用活动额度。`GET /v1/usage` 返回 `mode=activity`、`unit=Token` 和本人本期剩余量。
-- `gateway_usage_billing.go` 与 `repository/activity_billing.go` 复用原请求幂等事务，以站内用量日志的输入、输出、缓存写入与读取之和扣量。仅能使用入场时已到账、当时未到期且结算时可用的本期福利。按到期时间、记录 ID 依次抵扣。密钥后续软删除或福利到期不影响已入场请求的归属。余额、订阅、团队扣款和个人余额提醒不参与。`billing_type=2`、`actual_cost=0`，保留正常上游成本统计。冻结、到期或用尽后，新的消费请求停止。原站后扣模式下，同一时刻已入场的请求可能产生超过可用余量的上游用量，实际抵扣至零，超出部分不向用户追扣。
+- `gateway_usage_billing.go` 与 `repository/activity_billing.go` 复用原请求幂等事务，用上游实际输入、输出、缓存写入与读取四项分别折算，合计按请求向上取整一次。仅能使用入场时已到账、当时未到期且结算时可用的本期福利。按到期时间、记录 ID 依次抵扣。密钥后续软删除或福利到期不影响已入场请求的归属。余额、订阅、团队扣款和个人余额提醒不参与。`billing_type=2`、`actual_cost=0`，保留正常上游成本统计。冻结、到期或用尽后，新的消费请求停止。原站后扣模式下，同一时刻已入场的请求可能产生超过可用余量的上游用量，实际抵扣至零，超出部分不向用户追扣。
+- `activity_metering.go` 在活动设置中保存各项整数基点（10,000 为 1 倍）。新元旦模板读取为 5,000，其他三项为 10,000。发布后锁定。原活动无设置时各项一倍。复制成新一期后可在草稿修改和预览。活动卡、规则、海报和邀请文案根据邀请阶梯与已发布倍率生成。读取优惠只用于实际命中，线路切换的价格调整不增记命中数。分组限流、风控和成本不按优惠后数量缩减。
+- 迁移 `311_activity_token_charges.sql` 仅新增按请求和 Key 唯一的核账表。在原请求去重和扣量事务内记录四项用量、生效倍率、应扣、实扣及异常，独立于异步用量日志留存。缺失或分项与已报总输入矛盾时记录异常，扣量为零。无历史明细时不补算。使用记录按页批量关联 `activity_charge`。报表和监控分别列 `settled_tokens`、`saved_tokens`、`due_tokens`、`debited_tokens`、`shortfall_tokens` 和 `inconsistent_usage`，未核对量 `log_excess` 按原量比较，排除已解释的折扣、尾差和分项异常。日志留存和写入延迟仍会影响对比。
 - 管理端「发放与风控」支持按状态、用户 ID 检索、关联数量、审核和最近 50 条操作。`GET /api/v1/admin/activities/:id/monitor` 对授予 `activities.monitor.read` 的受限管理密钥开放，提供脱敏汇总与最近操作类型。完整成员报告、操作理由和写入只对交互式管理员开放。未创建实际监控密钥或开启巡检。`used` 是福利实际抵扣，`logged_tokens` 来自留存的用量日志，`zero_token_requests` 记录未回传 Token 的请求数。`estimated_cost_usd` 按站内账号统计倍率估算，未留存日志时为空，采用标准费用回退的笔数见 `price_fallbacks`。日志异步写入、清理和并发尾差都可能导致二者不同。
 
 - 待审账号被停用或注销后，管理员仍能写明理由拒绝该申请并释放预留。该账号不能自行解锁，管理员也不能通过其申请。
 - 「我的奖励」弹窗打开时，切回标签页会同步审核结果、活动 Key 数量和福利包余量。进行中的验证会保留，提交成功后的状态不被更早发起的进度查询覆盖。
 - 个人和管理端的使用记录均可按「活动福利」筛选。独立的 `/key-usage` 查询页将本期共享余量显示为 Token，额度为零时显示暂无可用奖励。
 
-回归入口为 `TestActivity*`、`TestCallRisk*`、`TestCallSource*`、`TestPrepareUsageLog*`（service、handler、server/middleware、server/routes 单测及 repository 隔离数据库集成）、`views/admin/__tests__/CallRiskView.spec.ts`、`features/activities/__tests__/{Activities,ActivityFreezePopup}.spec.ts`、`KeysView.spec.ts`、`KeyUsageView.spec.ts`、`views/user/__tests__/UsageView.spec.ts`、`AdminAccessKeysSettings.i18n.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。
+回归入口为 `TestActivity*`、`TestCallRisk*`、`TestCallSource*`、`TestPrepareUsageLog*`（service、handler、server/middleware、server/routes 单测及 repository 隔离数据库集成）、`views/admin/__tests__/CallRiskView.spec.ts`、`features/activities/__tests__/{Activities,ActivityFreezePopup}.spec.ts`、`KeysView.spec.ts`、`KeyUsageView.spec.ts`、`views/user/__tests__/UsageView.spec.ts`、`AdminAccessKeysSettings.i18n.spec.ts`、`UsageTable.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。

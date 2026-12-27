@@ -1,9 +1,10 @@
 import { apiClient } from './client'
-import type { ActionCaptchaRequestProof } from '@/types'
+import type { ActionCaptchaRequestProof, ActivityTokenRates } from '@/types'
 
 export type Phase = 'draft' | 'upcoming' | 'active' | 'paused' | 'ended' | 'exhausted'
 export interface Step { tokens: number; hours: number }
 export interface ActivityConfig {
+  metering?: ActivityTokenRates
   title: string
   description: string
   theme: 'midnight' | 'ruby' | 'jade'
@@ -26,10 +27,46 @@ export interface Activity extends ActivityConfig {
   group_name: string
 }
 export type Action = 'save' | 'publish' | 'publish_hidden' | 'hide' | 'show' | 'pause' | 'resume' | 'shorten' | 'end_now'
-export type ActivityRewardEntry = Pick<Activity, 'id' | 'title' | 'group_name' | 'ends_at' | 'phase'> & {
+export type ActivityRewardEntry = Pick<Activity, 'id' | 'title' | 'group_name' | 'ends_at' | 'phase' | 'metering'> & {
   summary?: ActivityRewardSummary
 }
 export interface ActivityList { items: Activity[]; rewards?: ActivityRewardEntry[]; now: string; template?: ActivityConfig }
+export interface ActivityBenefit {
+  metering?: ActivityTokenRates
+  campaign_id: number
+  user_id: number
+  title: string
+  group_id: number
+  group_name: string
+  granted: number
+  used: number
+  held: number
+  frozen: number
+  usable: number
+  expiring: number
+  next_expiry: string | null
+  state: 'active' | 'frozen' | 'held' | 'expired' | 'spent' | 'unavailable'
+  keys?: { id: number; name: string }[]
+}
+export interface ActivityKeyOptions {
+  name: string
+  ip_whitelist: string[]
+  ip_blacklist: string[]
+  expires_at?: string
+}
+export interface ActivityGroupBenefit extends Pick<ActivityBenefit, 'campaign_id' | 'group_id' | 'title' | 'used' | 'metering'> {
+  issued: number
+  holders: number
+  logged_tokens: number
+  estimated_cost_usd: number | null
+}
+export interface BenefitFilters {
+  page: number
+  user_id?: number
+  group_id?: number
+  campaign_id?: number
+  state?: ActivityBenefit['state']
+}
 export interface ActivityInvite { activity_id: number; activity_code: string }
 export interface ActivityLot extends Step {
   id: number
@@ -93,7 +130,9 @@ export interface ActivityReport {
     available: number; budget: number; reserved: number; issued: number
     daily_budget?: number; daily_committed?: number
     used: number; held: number; frozen: number; rejected: number
-    requests: number; logged_tokens: number; zero_token_requests: number
+    requests: number; logged_tokens: number; zero_token_requests: number; log_excess?: number
+    settled_tokens?: number; saved_tokens?: number; due_tokens?: number; debited_tokens?: number
+    shortfall_tokens?: number; inconsistent_usage?: number
     estimated_cost_usd: number | null; price_fallbacks: number
     oldest_review: string | null
     risks: { risk: string; total: number; pending: number; approved: number }[]
@@ -109,8 +148,15 @@ export interface ActivityReport {
 export const activityAPI = {
   freezeWarnings: async () => (await apiClient.get<ActivityFreezeWarning[]>('/activities/freeze-warnings')).data,
   readFreezeWarning: (id: number, warning: number) => apiClient.post(`/activities/${id}/freeze-warnings/${warning}/read`),
-  createKey: async (id: number, operation: string) =>
-    (await apiClient.post<{ id: number }>(`/activities/${id}/keys`, {}, { headers: { 'Idempotency-Key': operation } })).data,
+  benefits: async (state?: 'active') =>
+    (await apiClient.get<{ items: ActivityBenefit[] }>('/activities/benefits', { params: { state } })).data.items,
+  adminBenefits: async (params: BenefitFilters) =>
+    (await apiClient.get<{ items: ActivityBenefit[]; total: number }>('/admin/activities/benefits', { params })).data,
+  benefitGroupIDs: async () => (await apiClient.get<number[]>('/admin/activities/benefit-groups')).data,
+  benefitGroups: async (id: number) =>
+    (await apiClient.get<ActivityGroupBenefit[]>('/admin/activities/benefit-groups/' + id)).data,
+  createKey: async (id: number, operation: string, options?: ActivityKeyOptions | { visible_only: true }) =>
+    (await apiClient.post<{ id: number }>(`/activities/${id}/keys`, options ?? {}, { headers: { 'Idempotency-Key': operation } })).data,
   landing: async (id: number, code: string) => (await apiClient.get<{ item: Activity; valid: boolean }>('/auth/activities/' + id, { params: { code } })).data,
   progress: async (id: number) => (await apiClient.get<ActivityProgress>(`/activities/${id}/progress`)).data,
   share: async (id: number) => (await apiClient.post<ActivityProgress>(`/activities/${id}/share`)).data,
