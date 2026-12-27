@@ -72,7 +72,20 @@ func TestRollingCacheFilterPostgres(t *testing.T) {
 	}
 	// A different model on the same account can't dilute the result.
 	add(0, 100, "other", at.Add(time.Minute))
-	require.EqualValues(t, 200000, evaluate(now)[aid].InputTokens)
+	cache := &gatewayCache{rdb: integrationRedis}
+	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, gid, 10, nil, time.Minute))
+	for _, model := range []string{"one", "other"} {
+		o := service.AccountAttemptObservation{Success: true, Followup: &service.AccountFollowup{GroupID: gid, UserID: users[0], Model: model}, InputTokens: 10000, CacheReadTokens: 1000}
+		require.NoError(t, cache.RecordAccountAttempt(ctx, aid, o, at))
+	}
+	snapshot := evaluate(now)
+	require.EqualValues(t, 200000, snapshot[aid].InputTokens)
+	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, gid, 10, snapshot, time.Minute))
+	adjustments, err := cache.GetAccountCacheFilterAdjustments(ctx, gid, 10, []int64{aid})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, adjustments[aid].FollowupSamples)
+	require.EqualValues(t, 1000, adjustments[aid].FollowupReadTokens)
+	require.EqualValues(t, 10000, adjustments[aid].FollowupInputTokens)
 	list, err := r.ListAccountCacheFilters(ctx, gid, now)
 	require.NoError(t, err)
 	require.Len(t, list, 1)

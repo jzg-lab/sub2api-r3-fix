@@ -52,14 +52,14 @@ func TestObserveRecentAccountAttemptsExcludeClientErrorsAndUseNormalizedTokens(t
 	c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
 	account := &Account{ID: 1}
 	for _, err := range []error{context.Canceled, errors.New("invalid request"), &UpstreamFailoverError{StatusCode: 400}, &UpstreamFailoverError{StatusCode: 503, RequestScopedTransient: true}} {
-		s.ObserveAccountAttempt(c, account, nil, err)
+		s.ObserveAccountAttempt(c, account, nil, err, nil)
 	}
-	s.ObserveAccountAttempt(c, account, &OpenAIForwardResult{ClientDisconnect: true}, nil)
+	s.ObserveAccountAttempt(c, account, &OpenAIForwardResult{ClientDisconnect: true}, nil, nil)
 	require.Empty(t, cache.observations)
-	s.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 502})
-	s.ObserveAccountAttempt(c, account, nil, io.ErrUnexpectedEOF)
+	s.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 502}, nil)
+	s.ObserveAccountAttempt(c, account, nil, io.ErrUnexpectedEOF, nil)
 	ttft := 1000
-	s.ObserveAccountAttempt(c, account, &OpenAIForwardResult{Usage: OpenAIUsage{InputTokens: 100, CacheReadInputTokens: 60, CacheCreationInputTokens: 10}, FirstTokenMs: &ttft}, nil)
+	s.ObserveAccountAttempt(c, account, &OpenAIForwardResult{Usage: OpenAIUsage{InputTokens: 100, CacheReadInputTokens: 60, CacheCreationInputTokens: 10}, FirstTokenMs: &ttft}, nil, nil)
 	require.Len(t, cache.observations, 3)
 	require.False(t, cache.observations[0].Success)
 	require.False(t, cache.observations[1].Success)
@@ -67,19 +67,19 @@ func TestObserveRecentAccountAttemptsExcludeClientErrorsAndUseNormalizedTokens(t
 	require.EqualValues(t, 100, cache.observations[2].InputTokens)
 	require.EqualValues(t, 60, cache.observations[2].CacheReadTokens)
 	c.Request = c.Request.WithContext(func() context.Context { ctx, cancel := context.WithCancel(context.Background()); cancel(); return ctx }())
-	s.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 502})
+	s.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 502}, nil)
 	require.Len(t, cache.observations, 3)
 }
 
 func TestRecentAccountOrderingPreservesConfiguredPriority(t *testing.T) {
 	now := time.Now()
-	ctx := context.WithValue(context.Background(), recentAccountStatsKey{}, map[int64]AccountRecentStats{
+	stats := map[int64]AccountRecentStats{
 		1: {Successes: 100, Failures: 5, ConsecutiveFailures: 3, LastObservedAt: now.Unix()},
 		2: {Successes: 50},
-	})
+	}
 	accounts := []*Account{{ID: 1, Priority: 2}, {ID: 2, Priority: 2}, {ID: 3, Priority: 0}}
 	sortAccountsByPriorityAndLastUsed(accounts, false)
-	sortByRecentQuality(ctx, accounts)
+	sortByRecentQuality(stats, accounts)
 	require.EqualValues(t, 3, accounts[0].ID)
 	require.ElementsMatch(t, []int64{1, 2}, []int64{accounts[1].ID, accounts[2].ID})
 }
@@ -90,11 +90,18 @@ func TestRecentAccountCacheIgnoresBillingSubstitution(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
 	result := &ForwardResult{Usage: ClaudeUsage{InputTokens: 10, CacheReadInputTokens: 90}}
-	svc.ObserveAccountAttempt(c, &Account{ID: 1}, result, nil, false)
-	svc.ObserveAccountAttempt(c, &Account{ID: 1}, result, nil, true)
-	require.Len(t, cache.observations, 2)
+	selection := &AccountSelectionResult{Account: &Account{ID: 1, Type: AccountTypeAPIKey}, stickySessionHit: true}
+	svc.ObserveAccountAttempt(c, selection.Account, result, nil, false, &AccountFollowup{})
+	svc.ObserveAccountAttempt(c, selection.Account, result, nil, true, &AccountFollowup{})
+	require.True(t, selection.IsFollowup(0))
+	require.False(t, selection.IsFollowup(1))
+	svc.ObserveAccountAttempt(c, selection.Account, result, nil, false, nil)
+	require.Len(t, cache.observations, 3)
+	require.Nil(t, cache.observations[2].Followup)
 	require.EqualValues(t, 100, cache.observations[0].InputTokens)
 	require.EqualValues(t, 90, cache.observations[0].CacheReadTokens)
+	require.NotNil(t, cache.observations[0].Followup)
+	require.Nil(t, cache.observations[1].Followup)
 	require.True(t, cache.observations[1].Success)
 	require.Zero(t, cache.observations[1].InputTokens)
 	require.Zero(t, cache.observations[1].CacheReadTokens)
@@ -111,7 +118,7 @@ func TestRecentWSStatsDoNotReusePriorTurnFailure(t *testing.T) {
 			SetOpenAIClientTransport(c, OpenAIClientTransportWS)
 			BeginOpsStreamTurn(c, 1)
 			MarkOpsStreamFailure(c, "api_error", "upstream_error", "first turn failed", status)
-			svc.ObserveAccountAttempt(c, &Account{ID: 1}, &OpenAIForwardResult{UpstreamTerminalEvent: "response.failed"}, nil)
+			svc.ObserveAccountAttempt(c, &Account{ID: 1}, &OpenAIForwardResult{UpstreamTerminalEvent: "response.failed"}, nil, nil)
 			if status == 400 {
 				require.Empty(t, cache.observations)
 			} else {
@@ -121,8 +128,9 @@ func TestRecentWSStatsDoNotReusePriorTurnFailure(t *testing.T) {
 			cache.observations = nil
 			BeginOpsStreamTurn(c, 2)
 			ttft := 1200
-			svc.ObserveAccountAttempt(c, &Account{ID: 1}, &OpenAIForwardResult{UpstreamTerminalEvent: "response.completed", Usage: OpenAIUsage{InputTokens: 100, CacheReadInputTokens: 60}, FirstTokenMs: &ttft}, nil)
+			svc.ObserveAccountAttempt(c, &Account{ID: 1, Type: AccountTypeAPIKey}, &OpenAIForwardResult{UpstreamTerminalEvent: "response.completed", Usage: OpenAIUsage{InputTokens: 100, CacheReadInputTokens: 60}, FirstTokenMs: &ttft}, nil, &AccountFollowup{})
 			require.Len(t, cache.observations, 1)
+			require.NotNil(t, cache.observations[0].Followup)
 			require.True(t, cache.observations[0].Success, "successful turn 2 must not inherit turn 1 failure")
 			require.EqualValues(t, 100, cache.observations[0].InputTokens)
 			require.EqualValues(t, 60, cache.observations[0].CacheReadTokens)
@@ -139,9 +147,9 @@ func TestRecentStatsExcludeSharedPluginFailureWithSSESnapshot(t *testing.T) {
 	svc := &OpenAIGatewayService{cache: cache}
 	c.Set(OpsUpstreamErrorsKey, []*OpsUpstreamErrorEvent{{Kind: OpsUpstreamErrorKindPluginUnavailable}})
 	MarkOpsStreamFailure(c, "upstream_error", "", "plugin unavailable", 502)
-	svc.ObserveAccountAttempt(c, &Account{ID: 1}, nil, fmt.Errorf("forward: %w", errPluginRuntimeUnavailable))
+	svc.ObserveAccountAttempt(c, &Account{ID: 1}, nil, fmt.Errorf("forward: %w", errPluginRuntimeUnavailable), nil)
 	require.Empty(t, cache.observations)
-	svc.ObserveAccountAttempt(c, &Account{ID: 1}, &OpenAIForwardResult{UpstreamTerminalEvent: "response.failed"}, nil)
+	svc.ObserveAccountAttempt(c, &Account{ID: 1}, &OpenAIForwardResult{UpstreamTerminalEvent: "response.failed"}, nil, nil)
 	require.Empty(t, cache.observations)
 }
 
@@ -196,7 +204,7 @@ func TestRecentStatsOpenAIStreamOutcomes(t *testing.T) {
 					}
 				}
 				require.Error(t, err)
-				svc.ObserveAccountAttempt(c, account, result, err)
+				svc.ObserveAccountAttempt(c, account, result, err, nil)
 				if tc.ignore {
 					require.Empty(t, cache.observations)
 					return
@@ -214,10 +222,10 @@ func TestRecentStatsCountEachAccountAttemptOnce(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
 	a, b, backup := &Account{ID: 1}, &Account{ID: 2}, &Account{ID: 3}
-	svc.ObserveAccountAttempt(c, a, nil, &UpstreamFailoverError{StatusCode: 502})
+	svc.ObserveAccountAttempt(c, a, nil, &UpstreamFailoverError{StatusCode: 502}, nil)
 	c.Set(OpsStreamErrorKey, OpsStreamError{AccountID: b.ID, IntendedStatus: 502})
-	svc.ObserveAccountAttempt(c, b, &OpenAIForwardResult{}, fmt.Errorf("partial: %w", errMissingStreamTerminal))
-	svc.ObserveAccountAttempt(c, backup, &OpenAIForwardResult{}, nil)
+	svc.ObserveAccountAttempt(c, b, &OpenAIForwardResult{}, fmt.Errorf("partial: %w", errMissingStreamTerminal), nil)
+	svc.ObserveAccountAttempt(c, backup, &OpenAIForwardResult{}, nil, nil)
 	require.Equal(t, []int64{1, 2, 3}, cache.ids)
 	require.Equal(t, []AccountAttemptObservation{{}, {FailureKind: AccountStreamFailure}, {Success: true}}, cache.observations)
 }
@@ -231,26 +239,26 @@ func TestRecentStatsHTTPAndRequestScopedErrors(t *testing.T) {
 	for _, status := range []int{401, 429, 500, 502, 503, 504} {
 		err := openAIHTTPAttemptError(status, nil, "Upstream unavailable", "")
 		require.NotErrorAs(t, err, new(*UpstreamFailoverError))
-		svc.ObserveAccountAttempt(c, account, nil, err)
+		svc.ObserveAccountAttempt(c, account, nil, err, nil)
 	}
-	svc.ObserveAccountAttempt(c, account, nil, errUpstreamStreamIdle)
-	svc.ObserveAccountAttempt(c, account, nil, errAnthropicNativeStreamIdle)
-	svc.ObserveAccountAttempt(c, account, nil, errMissingStreamResponse)
-	svc.ObserveAccountAttempt(c, account, nil, fmt.Errorf("read: %w", ErrOpenAIUpstreamStreamTruncated))
+	svc.ObserveAccountAttempt(c, account, nil, errUpstreamStreamIdle, nil)
+	svc.ObserveAccountAttempt(c, account, nil, errAnthropicNativeStreamIdle, nil)
+	svc.ObserveAccountAttempt(c, account, nil, errMissingStreamResponse, nil)
+	svc.ObserveAccountAttempt(c, account, nil, fmt.Errorf("read: %w", ErrOpenAIUpstreamStreamTruncated), nil)
 	require.Len(t, cache.observations, 10)
 	for _, o := range cache.observations {
 		require.False(t, o.Success)
 	}
 	cache.observations = nil
 	policy := []byte(`{"error":{"type":"invalid_request_error","message":"Content policy violation"}}`)
-	svc.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 502, ResponseBody: policy})
-	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(502, policy, "Content policy violation", ""))
-	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(400, nil, "Invalid request", ""))
-	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(503, nil, "Server is overloaded", ""))
-	svc.ObserveAccountAttempt(c, account, &OpenAIForwardResult{ClientDisconnect: true}, errMissingStreamTerminal)
+	svc.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 502, ResponseBody: policy}, nil)
+	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(502, policy, "Content policy violation", ""), nil)
+	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(400, nil, "Invalid request", ""), nil)
+	svc.ObserveAccountAttempt(c, account, nil, openAIHTTPAttemptError(503, nil, "Server is overloaded", ""), nil)
+	svc.ObserveAccountAttempt(c, account, &OpenAIForwardResult{ClientDisconnect: true}, errMissingStreamTerminal, nil)
 	MarkOpsStreamFailure(c, "upstream_error", "", "unavailable", 502)
-	svc.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 503, RequestScopedTransient: true})
-	svc.ObserveAccountAttempt(c, account, nil, context.Canceled)
+	svc.ObserveAccountAttempt(c, account, nil, &UpstreamFailoverError{StatusCode: 503, RequestScopedTransient: true}, nil)
+	svc.ObserveAccountAttempt(c, account, nil, context.Canceled, nil)
 	require.Empty(t, cache.observations)
 }
 
@@ -270,15 +278,15 @@ func TestRecentStatsStreamFailureSurvivesClientCancellation(t *testing.T) {
 	require.ErrorAs(t, err, &failed)
 	require.NotNil(t, failed.StreamFailedFrame)
 	cancel()
-	svc.ObserveAccountAttempt(c, account, nil, err)
+	svc.ObserveAccountAttempt(c, account, nil, err, nil)
 	require.Equal(t, []AccountAttemptObservation{{FailureKind: AccountTimeout}}, cache.observations)
 	// The old provider failure remains in Ops, but must not be charged to a subsequent attempt.
-	svc.ObserveAccountAttempt(c, account, nil, context.Canceled)
-	svc.ObserveAccountAttempt(c, account, nil, io.ErrUnexpectedEOF)
+	svc.ObserveAccountAttempt(c, account, nil, context.Canceled, nil)
+	svc.ObserveAccountAttempt(c, account, nil, io.ErrUnexpectedEOF, nil)
 	failed.RequestScopedTransient = true
-	svc.ObserveAccountAttempt(c, account, nil, failed)
+	svc.ObserveAccountAttempt(c, account, nil, failed, nil)
 	require.Len(t, cache.observations, 1)
-	svc.ObserveAccountAttempt(c, account, &OpenAIForwardResult{ClientDisconnect: true}, openAIObservedError(errors.New(msg), 0, payload, msg))
+	svc.ObserveAccountAttempt(c, account, &OpenAIForwardResult{ClientDisconnect: true}, openAIObservedError(errors.New(msg), 0, payload, msg), nil)
 	require.Len(t, cache.observations, 2)
 	require.Equal(t, AccountTimeout, cache.observations[1].FailureKind)
 }
@@ -302,7 +310,7 @@ func TestRecentStatsFailureKinds(t *testing.T) {
 		{errMissingStreamTerminal, AccountStreamFailure},
 	} {
 		cache.observations = nil
-		svc.ObserveAccountAttempt(c, &Account{ID: 1}, nil, tc.err)
+		svc.ObserveAccountAttempt(c, &Account{ID: 1}, nil, tc.err, nil)
 		require.Equal(t, []AccountAttemptObservation{{FailureKind: tc.want}}, cache.observations)
 	}
 }

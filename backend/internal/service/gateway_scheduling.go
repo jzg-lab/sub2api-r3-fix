@@ -113,7 +113,7 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 // SelectAccountWithLoadAwareness selects account with load-awareness and wait plan.
 // metadataUserID: 用于客户端亲和调度，从中提取客户端 ID
 // sub2apiUserID: 系统用户 ID，用于二维亲和调度
-func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (*AccountSelectionResult, error) {
+func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (selection *AccountSelectionResult, err error) {
 	// 调试日志：记录调度入口参数
 	excludedIDsList := make([]int64, 0, len(excludedIDs))
 	for id := range excludedIDs {
@@ -168,6 +168,15 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			stickyAccountID = accountID
 			stickySource = "cache"
 		}
+	}
+
+	// Capture the binding from before selection. A new binding or spillover is cold.
+	if stickyAccountID > 0 {
+		defer func() {
+			if selection != nil && selection.Account != nil {
+				selection.stickySessionHit = selection.Account.ID == stickyAccountID
+			}
+		}()
 	}
 
 	// [DEBUG-STICKY] 调度器入口日志
@@ -535,7 +544,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 					}
 				})
 				shuffleWithinSortGroups(routingAvailable)
-				applyAccountRouting(routingAvailable, route.load(ctx, s.cache, routingCandidates, nil), routingLoadedAccount)
+				applyAccountRouting(routingAvailable, route.load(ctx, s.cache, routingCandidates), routingLoadedAccount)
 
 				// 4. 尝试获取槽位
 				for _, item := range routingAvailable {
@@ -764,7 +773,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		return nil, ErrNoAvailableAccounts
 	}
 
-	routeOrder := route.load(ctx, s.cache, candidates, nil)
+	routeOrder := route.load(ctx, s.cache, candidates)
 	accountLoads := make([]AccountWithConcurrency, 0, len(candidates))
 	for _, acc := range candidates {
 		accountLoads = append(accountLoads, AccountWithConcurrency{

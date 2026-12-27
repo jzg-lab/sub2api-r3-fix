@@ -16,7 +16,7 @@ vi.mock('@/api/admin', async () => {
 })
 const rule: AccountRoutingRule = {
   enabled: true, window_minutes: 10, max_ttft_seconds: 5, min_success_pct: 90, min_cache_pct: 80,
-  min_attempts: 10, trial_enabled: false, trial_pct: 2,
+  min_attempts: 10, trial_enabled: false, trial_pct: 2, min_followup_samples: 10, trial_cooldown_minutes: 10,
   cache_filter: { enabled: false, window_mode: 'minutes', window_size: 30 }
 }
 const groups = [{ id: 2, name: 'Group 2' }, { id: 4, name: 'Group 4' }] as AdminGroup[]
@@ -42,7 +42,7 @@ describe('Account routing', () => {
     expect(list).toHaveBeenCalledWith('/admin/accounts/routing-rules/4/cache-filters')
     expect(wrapper.text()).not.toContain('当前过滤名单')
     expect(wrapper.text()).toContain('2 个标准差')
-    await wrapper.get('button[aria-label="低倍率线路试运行"]').trigger('click')
+    await wrapper.get('button[aria-label="优先线路试运行"]').trigger('click')
     await wrapper.get('input[aria-label="试运行比例"]').setValue('100')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -70,7 +70,7 @@ describe('Account routing', () => {
   it('saves an explicit trial share, disables it independently and when samples are off', async () => {
     const wrapper = open()
     await flushPromises()
-    const trial = wrapper.get('button[aria-label="低倍率线路试运行"]')
+    const trial = wrapper.get('button[aria-label="优先线路试运行"]')
     expect(trial.attributes('aria-checked')).toBe('false')
     await trial.trigger('click')
     await wrapper.get('input[aria-label="试运行比例"]').setValue('3.5')
@@ -86,7 +86,7 @@ describe('Account routing', () => {
     await trial.trigger('click')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(save).toHaveBeenLastCalledWith(4, { ...rule, trial_enabled: false, trial_pct: 2 })
+    expect(save).toHaveBeenLastCalledWith(4, { ...rule, trial_enabled: false, trial_pct: 5 })
     await trial.trigger('click')
     await wrapper.get('input[aria-label="启用最低样本数条件"]').setValue(false)
     expect(trial.attributes('disabled')).toBeDefined()
@@ -145,6 +145,39 @@ describe('Account routing', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(save).toHaveBeenCalledWith(4, rule)
+    wrapper.unmount()
+  })
+  it('keeps trial thresholds and explains the active cache gate', async () => {
+    get.mockResolvedValueOnce({ rule: { ...rule, trial_enabled: true } })
+    const wrapper = open()
+    await flushPromises()
+    await wrapper.get('input[aria-label="最低复访样本数"]').setValue('4')
+    await wrapper.get('input[aria-label="试运行冷却（分钟）"]').setValue('3')
+    expect(wrapper.text()).toContain('复访缓存命中率 ≥ 80 %')
+    expect(wrapper.text()).toContain('复访样本 ≥ 4 次')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith(4, { ...rule, trial_enabled: true, min_followup_samples: 4, trial_cooldown_minutes: 3 })
+    await wrapper.get('input[aria-label="启用复访缓存命中率条件"]').setValue(false)
+    expect(wrapper.text()).not.toContain('复访样本 ≥')
+    expect(wrapper.find('input[aria-label="最低复访样本数"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+  it('shows trial progress, cooldown and why a route is skipped', async () => {
+    const status = { state: 'warming', trial_rank: 1, stats: { followup_samples: 2, followup_cache_hit_rate: 0.9, cache_hit_rate: 0.45 } } as AccountRoutingStatus
+    const wrapper = mount(AccountRoutingStatusCell, { props: { status, rule: { ...rule, trial_enabled: true }, priority: 2 }, global: { plugins: [i18n] } })
+    expect(wrapper.text()).toContain('试运行首选')
+    expect(wrapper.text()).toContain('复访 2 / 10 次')
+    expect(wrapper.attributes('title')).toContain('复访缓存命中率 90.00%')
+    expect(wrapper.attributes('title')).toContain('综合缓存命中率 45.00%')
+    await wrapper.setProps({ status: { ...status, trial_rank: undefined } })
+    expect(wrapper.text()).toContain('缓存观察中')
+    await wrapper.setProps({ status: { ...status, trial_rank: 2 } })
+    expect(wrapper.text()).toContain('等待试运行 · 顺位 2')
+    await wrapper.setProps({ status: { ...status, trial_rank: undefined, trial_cooldown_seconds: 61 } })
+    expect(wrapper.text()).toContain('试运行冷却 · 约 2 分钟')
+    await wrapper.setProps({ status: { ...status, trial_rank: undefined, trial_skip_reason: 'priority' } })
+    expect(wrapper.text()).toContain('备用 · 优先级较低')
     wrapper.unmount()
   })
   it('loads the selected group, copies on explicit selection and reports partial failure', async () => {

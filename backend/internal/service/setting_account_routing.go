@@ -12,15 +12,17 @@ import (
 // Zero disables an individual quality gate. Trial traffic has a separate switch
 // and only applies while this group's custom routing is enabled.
 type AccountRoutingRule struct {
-	Enabled        bool                   `json:"enabled"`
-	WindowMinutes  int                    `json:"window_minutes"`
-	MaxTTFTSeconds float64                `json:"max_ttft_seconds"`
-	MinSuccessPct  float64                `json:"min_success_pct"`
-	MinCachePct    float64                `json:"min_cache_pct"`
-	MinAttempts    int                    `json:"min_attempts"`
-	TrialEnabled   bool                   `json:"trial_enabled"`
-	TrialPct       float64                `json:"trial_pct"`
-	CacheFilter    AccountCacheFilterRule `json:"cache_filter"`
+	Enabled              bool                   `json:"enabled"`
+	WindowMinutes        int                    `json:"window_minutes"`
+	MaxTTFTSeconds       float64                `json:"max_ttft_seconds"`
+	MinSuccessPct        float64                `json:"min_success_pct"`
+	MinCachePct          float64                `json:"min_cache_pct"`
+	MinAttempts          int                    `json:"min_attempts"`
+	TrialEnabled         bool                   `json:"trial_enabled"`
+	TrialPct             float64                `json:"trial_pct"`
+	MinFollowupSamples   int                    `json:"min_followup_samples"`
+	TrialCooldownMinutes int                    `json:"trial_cooldown_minutes"`
+	CacheFilter          AccountCacheFilterRule `json:"cache_filter"`
 }
 
 // AccountCacheFilterRule controls automatic exclusion of users whose cache
@@ -57,8 +59,16 @@ func (r AccountCacheFilterRule) valid() bool {
 	return false
 }
 
+// Initialize only the fields omitted by older clients. A missing window is still invalid.
+func AccountRoutingRuleForDecode() AccountRoutingRule {
+	return AccountRoutingRule{MinFollowupSamples: 10, TrialCooldownMinutes: 10}
+}
+
 func DefaultAccountRoutingRule() AccountRoutingRule {
-	return AccountRoutingRule{WindowMinutes: 10, MaxTTFTSeconds: 5, MinSuccessPct: 90, MinCachePct: 80, MinAttempts: 10, TrialEnabled: true, TrialPct: 2}.Normalize()
+	r := AccountRoutingRuleForDecode()
+	r.WindowMinutes, r.MaxTTFTSeconds, r.MinSuccessPct, r.MinCachePct = 10, 5, 90, 80
+	r.MinAttempts, r.TrialPct = 10, 5
+	return r.Normalize()
 }
 
 func (r AccountRoutingRule) Valid() bool {
@@ -66,6 +76,8 @@ func (r AccountRoutingRule) Valid() bool {
 		r.MaxTTFTSeconds >= 0 && r.MaxTTFTSeconds <= 600 &&
 		r.MinSuccessPct >= 0 && r.MinSuccessPct <= 100 && r.MinCachePct >= 0 && r.MinCachePct <= 100 &&
 		r.MinAttempts >= 0 && r.MinAttempts <= 1000000 && r.TrialPct >= 0 && r.TrialPct <= 100 &&
+		r.MinFollowupSamples >= 1 && r.MinFollowupSamples <= 1000000 &&
+		r.TrialCooldownMinutes >= 1 && r.TrialCooldownMinutes <= 10 &&
 		(!r.TrialEnabled || (r.MinAttempts > 0 && r.TrialPct > 0))
 }
 
@@ -103,7 +115,9 @@ func (s *SettingService) GetAccountRoutingRule(ctx context.Context, id int64) (A
 	if err != nil {
 		return AccountRoutingRule{}, err
 	}
+	// Older persisted rules inherited the former on/2% defaults for omitted fields.
 	rule := DefaultAccountRoutingRule()
+	rule.TrialEnabled, rule.TrialPct = true, 2
 	if json.Unmarshal([]byte(raw), &rule) != nil || !rule.Valid() {
 		return AccountRoutingRule{}, errors.New("invalid account routing rule")
 	}

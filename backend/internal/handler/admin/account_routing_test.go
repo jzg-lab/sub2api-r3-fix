@@ -48,12 +48,23 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	require.Equal(t, "[]", request(http.MethodGet, "20/cache-filters", nil, 200).Get("items").Raw)
 	require.False(t, request(http.MethodGet, "20?preview=1", nil, 200).Get("rule.enabled").Bool())
 	require.Zero(t, stub.schedulerScoreFilterCalls)
+	request(http.MethodPut, "20", nil, 400)
+	request(http.MethodPut, "20", map[string]any{"enabled": true}, 400)
+	legacy := request(http.MethodPut, "20", map[string]any{"enabled": true, "window_minutes": 5, "min_attempts": 8, "trial_enabled": true, "trial_pct": 1.5}, 200)
+	require.Equal(t, 1.5, legacy.Get("trial_pct").Float())
+	require.Zero(t, legacy.Get("min_cache_pct").Float())
+	require.EqualValues(t, 10, legacy.Get("min_followup_samples").Int())
 	rule := service.DefaultAccountRoutingRule()
 	rule.Enabled = true
 	rule.TrialEnabled = true
 	rule.TrialPct = 101
 	request(http.MethodPut, "20", rule, 400)
 	rule.TrialPct = 2
+	rule.MinFollowupSamples = 0
+	request(http.MethodPut, "20", rule, 400)
+	rule.MinFollowupSamples, rule.TrialCooldownMinutes = 6, 11
+	request(http.MethodPut, "20", rule, 400)
+	rule.TrialCooldownMinutes = 3
 	rule.CacheFilter.Enabled = true
 	request(http.MethodPut, "20", rule, 200)
 	data := request(http.MethodGet, "20?preview=1", nil, 200)
@@ -63,6 +74,8 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	require.Equal(t, "backup", data.Get("statuses.7.state").String())
 	require.JSONEq(t, `["success"]`, data.Get("statuses.7.reasons").Raw)
 	require.Equal(t, "null", data.Get("statuses.7.stats.ttft_avg_ms").Raw)
+	require.EqualValues(t, 6, data.Get("rule.min_followup_samples").Int())
+	require.EqualValues(t, 3, data.Get("rule.trial_cooldown_minutes").Int())
 	require.Equal(t, 1, stub.schedulerScoreFilterCalls)
 	rule.CacheFilter.WindowMode = "requests"
 	rule.CacheFilter.WindowSize = 79

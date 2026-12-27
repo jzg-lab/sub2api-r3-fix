@@ -539,7 +539,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			} else {
 				result, err = h.geminiCompatService.Forward(requestCtx, c, account, body)
 			}
-			h.gatewayService.ObserveAccountAttempt(c, account, result, err, fs.ForceCacheBillingFor(account.ID))
+			h.gatewayService.ObserveAccountAttempt(c, account, result, err, fs.ForceCacheBillingFor(account.ID), routingFollowup(apiKey, clientRequestedModel(c, reqModel), selection.IsFollowup(fs.SameAccountRetryCount[account.ID])))
 			if accountReleaseFunc != nil {
 				accountReleaseFunc()
 			}
@@ -1129,7 +1129,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			} else {
 				result, err = h.gatewayService.Forward(requestCtx, c, account, attemptParsedReq)
 			}
-			h.gatewayService.ObserveAccountAttempt(c, account, result, err, fs.ForceCacheBillingFor(account.ID))
+			h.gatewayService.ObserveAccountAttempt(c, account, result, err, fs.ForceCacheBillingFor(account.ID), routingFollowup(currentAPIKey, clientRequestedModel(c, reqModel), selection.IsFollowup(fs.SameAccountRetryCount[account.ID])))
 			nonStreamDrain.noteForward(account, result, err)
 
 			// 兜底释放串行锁（正常情况已通过回调提前释放）
@@ -2972,4 +2972,15 @@ func (h *GatewayHandler) getUserMsgQueueMode(account *service.Account, parsed *s
 		mode = h.cfg.Gateway.UserMessageQueue.GetEffectiveMode()
 	}
 	return mode
+}
+
+func routingFollowup(key *service.APIKey, model string, matched bool) *service.AccountFollowup {
+	if !matched || key == nil {
+		return nil
+	}
+	f := &service.AccountFollowup{UserID: key.UserID, Model: model}
+	if key.GroupID != nil {
+		f.GroupID = *key.GroupID
+	}
+	return f
 }
