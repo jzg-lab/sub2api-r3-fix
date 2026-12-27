@@ -40,6 +40,7 @@
 
 - 用户确认合入主线、推送、登记和检查候选，切换由用户本人执行。本项目 `main` 合入前为 `16ce8e5bffec5ac89426eb382e653e1c19e118a6`，来源 `codex/activity-subscriptions` 的 `c8cf1a1934cb736391fbea530a84a8588c229034`，双亲合并结果 `c8c43e05c870e9e8503d87bb71f9ec2299eda43e`。合并树与已验收分支一致。推送前 GitHub 主线为 `b029282c2f6b3fd9f2a2ebf803f01b016227c377`。本地主线已包含待推送的智能路由提示和线上代理修复文档。
 - 现场蓝槽及两个域名为 r17.50，生产基线 `1bbd729838838b338dca57fcd28ac5a21db7aa96`。相对该提交受保护变化仅 311，原文 SHA-256 `db26e6ef27b0b71c57392233d0bbb28dee2e6a69ad5f408cfd15ce9ad9c139e3`。未改旧迁移、基础依赖、运行配置或插件。集成与计费验收见下节。另复测活动和风控等 42 项隔离仓储集成、相关 Go 单测、CI 基线增量 Go 检查、185 项部署测试和 24 项候选测试，均通过。登记不触发生产安装或切流，专项准备需单独核验回退保护。
+- 主线审核 `947f1991a217c5b905b42fc31ccf145e59773e18` 已推送。[主线 CI #200](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/52045792781) 检查通过，按设计跳过专项登记。[专项 CI #201](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/52045923866) 八项通过。固定标签 `deployment-candidate/r17.51` 指向 `d354af6d1182d9fd4120d31161cea0559fe2d8c7`，相对合并结果只改 VERSION。自动登记提交 `27dfe91271aa7bc62e43a6c7a83e7fc0ac8ae11d` 只追加候选清单，管理员接口核实为专项。用户另行确认完成专项准备，停在可手动确认上线，详见[部署状态](deployment-state.md)。
 
 ## 活动 Token 包与多期福利 Key（北京时间 2026-12-27，本地分支）
 
