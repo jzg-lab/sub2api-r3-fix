@@ -8,7 +8,7 @@
         <div class="showcase" :style="showSky ? { '--tone': memberTone(passSkin) } : undefined">
           <section ref="pass" class="pass" :data-finish="memberFinish(passSkin, passRank)">
             <MemberSky v-if="showSky && store.artReady" :level="passSkin" :index="passRank"
-              :levels="state.config.levels" :animated="store.effects === 'dynamic'" :close-up="store.closeUp"
+              :levels="state.config.levels" :animated="store.effects === 'dynamic'" :quality="store.quality" @slow="store.reduceQuality" :close-up="store.closeUp"
               @select="select" @camera="store.setCloseUp" />
             <div class="identity" aria-live="polite">
               <div class="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -88,10 +88,13 @@
                 <p class="text-sm text-gray-500 dark:text-gray-400">{{ t(showSky ? 'membership.try' : 'membership.compareHint') }}</p>
               </div>
               <div class="appearance" role="group" :aria-label="t('membership.effects')">
-                <button v-for="mode in effectModes" :key="mode" type="button" :aria-pressed="store.effects === mode"
+                <button v-for="mode in effectModes" :key="mode" type="button" :aria-pressed="store.preference === mode"
                   @click="store.setEffects(mode)">{{ t('membership.' + mode) }}</button>
               </div>
             </div>
+            <p v-if="store.effects === 'static' && store.preference !== 'static'" class="mb-3 text-sm text-gray-500 dark:text-gray-400" role="status">
+              {{ t('membership.staticSky') }}
+            </p>
             <div ref="gallery" class="gallery" :style="{ '--count': Math.min(state.config.levels.length,6) }">
               <button v-for="(l,i) in state.config.levels" :key="l.id" class="choice" :data-finish="memberFinish(l, i)"
                 :style="showSky ? { '--choice': memberTone(selected === i ? shown : l) } : undefined" :aria-pressed="selected === i" :aria-current="index === i ? 'true' : undefined"
@@ -467,8 +470,12 @@ th,td { padding:10px 6px; border-bottom:1px solid #8994a733; overflow-wrap:anywh
 .vip:not(.has-sky) { max-width: 1260px; margin-inline: auto; --gutter: 0px; --tone: #7891ac; --own: var(--tone); }
 .vip:not(.has-sky) .name { font-size: 36px; }
 .vip:not(.has-sky) .wallet { padding-left: 22px; }
-.appearance { @apply flex items-center rounded-xl border border-gray-200 bg-white/80 p-1 text-xs font-medium text-gray-600 dark:border-dark-700 dark:bg-dark-800 dark:text-gray-300; }
-.appearance button { min-height: 34px; padding: 7px 12px; border-radius: 8px; }
+.appearance { @apply flex flex-wrap items-center rounded-xl border border-gray-200 bg-white/80 p-1 text-xs font-medium text-gray-600 dark:border-dark-700 dark:bg-dark-800 dark:text-gray-300; }
+.appearance button { min-height: 36px; padding: 7px clamp(6px,1vw,12px); border-radius: 8px; }
+@media (max-width: 555px) {
+  .appearance { width: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch; }
+  .appearance button { padding-inline: 2px; min-height: 44px; text-wrap: balance; }
+}
 .appearance button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .appearance button:hover { background: #8a98b523; }
 .appearance button[aria-pressed=true] { color: white; background: var(--vip-ink,#344363); }

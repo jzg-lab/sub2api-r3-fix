@@ -12,7 +12,7 @@ export default {
   compare: '对比全部等级权益', try: '选择天体，跨页预览会员皮肤', rulesTitle: '累计与领取规则',
   exitPreview: 'VIP {rank} 外观预览 · 退出',
   badgePreview: '预览',
-  effects: '页面外观', dynamic: '动态星空', static: '静态星空', off: '默认皮肤',
+  effects: '页面外观', dynamic: '自动适配', ultra: '极致画质', eco: '节能模式', static: '静态星空', off: '默认皮肤',
   defaultHint: '隐藏星空和页面装饰，保留会员等级与权益。', compareHint: '点击等级查看权益',
   title: '会员中心', admin: '会员管理', work: '工作台', tools: '应用与工具', billing: '充值与账单', benefits: '会员与福利',
   manualHint: '指定等级期间，加赠按指定等级计算，充值进度用于领取升级奖励。',

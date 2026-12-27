@@ -3,7 +3,9 @@ flat out float kind;
 out float flare;
 out vec2 glowAxis;
 void main(){
- float i=float(gl_VertexID);
+ // Skip the fly-through foreground in the narrow rail.
+ const float foreground=7351.;
+ float i=float(gl_VertexID)+(panel==2?foreground:0.);
  float a=rand(i+8.),b=rand(i*1.7+113.),c=rand(i+113.37),d=rand(i*17.53+2.7),v=rand(i*3.1+9.1);
  float pixel=size.y/sceneHeight();
  vec2 p=vec2(0.);
@@ -16,7 +18,7 @@ void main(){
    a=rand2(key+31.1); b=rand2(key.yx+73.36); c=rand2(key+41.25);
    d=rand2(key.yx+23.28); v=rand2(key+99.7);
    float ring=.022+.979*sqrt(a);
-   float theta=PI*mod(i,2.)+2.69*log(1.+7.7*ring)+(b+c-1.)*.66;
+   float theta=PI*mod(i,2.)+winding(ring)+(b+c-1.)*.66;
    if(i<34300.)theta=TAU*c;
    if(i<20400.)ring*=.69*a;
    vec2 gal=ring*vec2(cos(theta),sin(theta));
@@ -25,7 +27,7 @@ void main(){
    vec2 point=turn(-phaseG())*gal;
    float s=pitchG(),ct=sqrt(1.-s*s);
    vec3 star=vec3(point.x,point.y*s+h0*ct,cameraG()-point.y*ct+h0*s);
-   float halo=step(i,7350.);
+   float halo=1.-step(foreground,i);
    float gain=1.;
    if(halo>.5){
      float z=.124+1.43*c*c;
@@ -53,12 +55,13 @@ void main(){
    float mag=pow(v,13.);
    float powerStar=(.132+.314*rand(i*1.91)+1.13*mag)*(1.+.72*pulse);
    float extinction=exp(-1.03*max(0.,depth-.244)*bell(h0/.104));
-   float pixelScale=clamp(size.y/840.,.76,1.75);
+   float pixelScale=panel>0?clamp(size.y/(panel==2?1570.:690.),.48,1.82):clamp(size.y/866.,.76,2.55);
    float pin=(1.66+mag*2.2+.32*pulse)*sqrt(dist);
    shade=tint*powerStar*extinction;
    radius=max(2.25,pin*pixelScale);
    shade*=min(1.,sq(pin*pixelScale/radius));
-   if(v>.9968||halo>.5&&v>.978){
+   if(panel>0&&halo<.5)shade*=panel==2?mix(.34,1.17,smoothstep(.0,.18,ring)):1.42;
+   if(v>(panel>0?.9937:.9968)||halo>.5&&v>.978){
      kind=4.;
      flare=.22+.58*pulse;
      float giant=step(.81,flareSeed);
@@ -66,6 +69,11 @@ void main(){
      tint=mix(vec3(.35,.537,1.12),tint,smoothstep(.254,.495,d));
      shade=tint*(.51+.28*mag+.37*pulse)*mix(.84,1.05,halo);
      if(giant>0.&&d<.71)shade=vec3(.431,.645,1.31)*(.91+.53*pulse);
+   }
+   if(panel>0&&kind>3.5){
+     radius*=1.11;
+     flare*=1.23;
+     shade*=daylight?.74:1.09;
    }
    if(halo<.5)shade*=.69+.41*smoothstep(-.034,.027,-h0);
    shade*=gain*smoothstep(.036,.066,depth);

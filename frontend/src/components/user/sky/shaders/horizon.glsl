@@ -74,6 +74,15 @@ vec3 corona(vec2 p,float radius,float pulse) {
  c+=ivory*.253*bell((d-.11)/.122)*smoothstep(0.,.058,d);
  vec2 lens=dir*(.82+impact-1.)*radius;
  c+=smoothstep(.012,.075,d)*(pinpoints(lens*13.)*.76+pinpoints(lens*24.)*.84);
+ if(panel>0){
+  vec2 rays=lens*166.+vec2(2.52*time,0.);
+  vec2 material=vec2(sector*2.+.014*time,d*1.763);
+  float grit=noise1(material)+.34*noise1(material*5.);
+  float veil=pow(sat(grit),4.)*(.71+.59*toward);
+  c*=.095+.79*exp(-5.28*d);
+  c+=ivory*.83*veil*exp(-2.8*d)+.39*pinpoints(lens*57.);
+  c+=caustics(rays,26.)*1.48+caustics(rays+13.,42.)*2.17;
+ }
  return c;
 }
 
@@ -123,7 +132,8 @@ vec3 accretion(vec3 background, vec2 ray, float clock, vec2 sun, float emission,
    float blur=circleOfConfusion(z);
    float scale=texels*z*streamPitch(id)/ring;
    // Integrate the footprint of an 11 ms exposure into the focus blur.
-   float shutter=.011*apparentRate(streamRadius(layer))*ring*focal()/z;
+   float shutter=(panel>0?.004:.011)*apparentRate(streamRadius(layer))*ring*focal()/z;
+   if(panel>0)blur*=.44;
    float lod=clamp(.5*log2(sq(scale)*(sq(.94/size.y)+sq(blur)+sq(.34*shutter))),0.,5.);
    vec2 uv=vec2(coord.x,clamp(coord.y,.025,.807));
    vec4 knot=textureLod(streams,uv,lod);
@@ -144,6 +154,7 @@ vec3 accretion(vec3 background, vec2 ray, float clock, vec2 sun, float emission,
    float distanceLight=.348+.376*depthLight+.112*fromLeft+.75*glancing;
    float light=(1.22*keyLight+fill)*distanceLight*fleck;
    vec3 tint=mix(vec3(1.,.847,.749),ivory,depthLight);
+   if(panel>0)light*=.58+1.38*fleck*fleck;
    vec3 scatter=tint*light*(1.+.86*pulse)+vec3(.961,.902,.86)*base;
    // Occlusion is accumulated before lens glare, including at both feet
    // of the luminous arc. The same near-side material receives its light.
@@ -176,10 +187,11 @@ void main(){
  float visibility=1.;
  vec2 ray=diskRay(screen);
  col=accretion(col,ray,time,sun,emission,visibility);
- vec3 probe=surveyor(col,screen/vec2(aspect,1.),size,pivot,time,vec2(.404,.537),.546,.72,vec3(1.,.826,.66));
+ vec3 probe=panel>0?col:surveyor(col,screen/vec2(aspect,1.),size,pivot,time,vec2(.404,.537),.546,.72,vec3(1.,.826,.66));
  // Let the material occlude the probe and particles before lens glare.
  float scatter;
  float through=nearTransmission(ray,scatter);
+ if(panel>0)through=mix(.64,1.,through);
  float grazing=exp(-length(sun)*2.38);
  float veilLight=(.451*grazing+scatter*(.688+1.18*grazing))*(1.-.42*lowWindow());
  vec3 foreground=vec3(.064,.061,.059)+vec3(1.,.907,.836)*veilLight*(1.+.42*pulse);
@@ -190,5 +202,5 @@ void main(){
  col+=vec3(1.,.861,.76)*(glow+streak)*emission*(1.+pulse)*(.73+.27*through*visibility);
  col*=1.-.20*smoothstep(.35,.82,length(uv-.5));
  col/=1.+lowWindow()*(.10+.21*pulse)*smoothstep(.29,.95,col.r);
- rendered=vec4(soften(col),1.);
+ rendered=vec4(eclipse(col,length(screen-center)/radius,through*visibility),1.);
 }

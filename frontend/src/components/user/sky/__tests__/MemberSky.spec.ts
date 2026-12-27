@@ -89,7 +89,7 @@ it('only animates in view and reuses one context across tiers, pausing and relea
   expect(gpu.prepare).toHaveBeenCalledWith(5, expect.any(AbortSignal), expect.objectContaining({ maps: expect.any(Object) }))
   expect(gpu.paint).toHaveBeenCalled()
   const canvas = view.get('canvas').element
-  expect(canvas.width * canvas.height).toBeLessThan(1392000)
+  expect(canvas.width * canvas.height).toBeGreaterThanOrEqual(1600 * 780)
   expect(raf).toHaveBeenCalled()
   intersect(false)
   await nextTick()
@@ -111,6 +111,51 @@ it('only animates in view and reuses one context across tiers, pausing and relea
   expect(disconnect).toHaveBeenCalledOnce()
   expect(gpu.dispose).toHaveBeenCalledOnce()
   expect(motion.removeEventListener).toHaveBeenCalledWith('change', expect.any(Function))
+})
+
+it.each([2, 4])('renders view %i without layering an unrelated poster and raises detail in full screen', async index => {
+  vi.stubGlobal('devicePixelRatio', 2)
+  vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(1920)
+  vi.spyOn(HTMLCanvasElement.prototype, 'clientHeight', 'get').mockReturnValue(1080)
+  const view = render()
+  try {
+    view.get('dialog').element.showModal = vi.fn()
+    await view.setProps({ level: levels[index], index })
+    expect(view.find('picture').exists()).toBe(false)
+    await enter()
+    const canvas = view.get('canvas').element
+    expect([canvas.width, canvas.height]).toEqual([2560, 1440])
+    await view.get('.sky-open').trigger('click')
+    expect([canvas.width, canvas.height]).toEqual([3200, 1800])
+    expect(gpu.prepare).toHaveBeenCalledOnce()
+  } finally { view.unmount() }
+})
+
+it('selects only the applicable earth maps and keeps launch time across quality changes', async () => {
+  const view = render()
+  try {
+    await view.setProps({ index: 2, level: levels[2], quality: 'lite' })
+    await enter()
+    const maps = () => gpu.prepare.mock.calls.at(-1)?.[2].maps
+    const low = maps()
+    tick(100)
+    tick(180)
+    const time = gpu.paint.mock.calls.at(-1)?.[0].time
+    await view.setProps({ quality: 'high' })
+    await vi.dynamicImportSettled()
+    expect(gpu.prepare).toHaveBeenCalledTimes(2)
+    for (const key of ['oceanMap', 'weather', 'cities']) {
+      expect(maps()[key]).not.toEqual(low[key])
+    }
+    expect(maps().noiseMap).toEqual(low.noiseMap)
+    expect(gpu.paint).toHaveBeenLastCalledWith(expect.objectContaining({ time }))
+    await view.setProps({ quality: 'ultra' })
+    expect(gpu.prepare).toHaveBeenCalledTimes(2)
+    await view.setProps({ quality: 'lite' })
+    await vi.dynamicImportSettled()
+    expect(maps()).toEqual(low)
+    expect(gpu.create).toHaveBeenCalledOnce()
+  } finally { view.unmount() }
 })
 
 it('changes the singularity camera on a single paused canvas and hides the switch for other tiers', async () => {
@@ -230,4 +275,48 @@ it('cancels a pending texture load so stale results cannot restart a detached ca
   await flushPromises()
   expect(gpu.paint).not.toHaveBeenCalled()
   expect(raf).not.toHaveBeenCalled()
+})
+
+it('limits the mobile scene, adapts in place and releases the renderer in static mode', async () => {
+  const view = render()
+  await view.setProps({ quality: 'lite' })
+  await enter()
+  const canvas = view.get('canvas').element
+  expect(canvas.width * canvas.height).toBeLessThan(612000)
+  gpu.paint.mockClear()
+  tick(100)
+  tick(121)
+  tick(142)
+  expect(gpu.paint).toHaveBeenCalledTimes(2)
+  await view.setProps({ quality: 'high' })
+  expect(canvas.width * canvas.height).toBeGreaterThan(1000000)
+  expect(gpu.create).toHaveBeenCalledOnce()
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  for (let i = 1; i < 110; i++) tick(i * 80 + 200)
+  expect(view.emitted('slow')).toBeUndefined()
+  expect(canvas.width * canvas.height).toBeGreaterThan(1000000)
+  focus.mockReturnValue(true)
+  const full = canvas.width
+  let time = 109 * 80 + 200
+  for (let i = 0; i < 135; i++) tick(time += 97)
+  expect(canvas.width).toBe(full)
+  expect(view.emitted('slow')).toBeUndefined()
+  tick(time += 17)
+  // The browser recovers on idle frames only when rendering is the bottleneck.
+  for (const count of [19, 19, 19, 43]) {
+    for (let i = 0; i < count; i++) tick(time += 80)
+    tick(time += 17)
+    tick(time += 17)
+  }
+  expect(canvas.width).toBeLessThan(full)
+  expect(view.emitted('slow')).toHaveLength(1)
+  await view.setProps({ animated: false, quality: 'static' })
+  expect(view.find('canvas').exists()).toBe(false)
+  expect(gpu.dispose).toHaveBeenCalledOnce()
+  await view.setProps({ animated: true, quality: 'lite', level: levels[4], index: 4 })
+  await enter()
+  const galaxy = view.get('canvas').element
+  expect(galaxy.width * galaxy.height).toBeLessThan(862000)
+  expect(gpu.create).toHaveBeenCalledTimes(2)
+  view.unmount()
 })

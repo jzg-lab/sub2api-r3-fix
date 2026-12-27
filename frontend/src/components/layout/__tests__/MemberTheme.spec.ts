@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, reactive } from 'vue'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AppLayout from '../AppLayout.vue'
 import MemberSurface from '../MemberSurface.vue'
 import { useMembershipStore } from '@/stores/membership'
@@ -30,12 +30,17 @@ const summary = {
 }
 const render = () => mount(AppLayout, { global: { stubs: { RouterLink: true } } })
 
+afterEach(() => vi.unstubAllGlobals())
+
 beforeEach(() => {
+  // The shared table mock matches every media query, including reduced motion.
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
   setActivePinia(createPinia())
   localStorage.removeItem('member-effects:7')
   localStorage.removeItem('member-effects:7:palette')
   localStorage.removeItem('member-effects:7:singularity')
   localStorage.removeItem('member-effects:8:singularity')
+  localStorage.removeItem('member-effects:8')
   localStorage.removeItem('member-effects:7:skin')
   route.meta.requiresAdmin = false
   route.path = '/vip'
@@ -59,16 +64,14 @@ it('previews the selected ornamentation across console routes without changing m
     expect(view.attributes('style')).not.toContain('undefined')
     expect(view.find('.member-sky canvas').exists()).toBe(false)
     expect(view.find('.sky-edge').exists()).toBe(rank >= 2)
-    expect(view.find('.sky-field .member-flow').exists()).toBe(rank === 3 || rank === 4)
-    if (rank === 4) {
-      const { style } = view.element as HTMLElement
-      for (const mode of ['day', 'night']) {
-        expect(style.getPropertyValue(`--vip-${mode}-side`)).toBe(style.getPropertyValue(`--vip-${mode}`))
-      }
+    const { style } = view.element as HTMLElement
+    for (const mode of ['day', 'night']) {
+      const name = rank >= 5 ? 'horizon' : skins[rank]
+      expect(style.getPropertyValue(`--vip-${mode}-side`)).toContain(`${name}-side.webp`)
+      expect(style.getPropertyValue(`--vip-${mode}`)).toContain(`${name}.webp`)
     }
-    expect(view.find('.sky-flame').exists()).toBe(rank === 3)
-    expect(view.find('.sky-lens').exists()).toBe(rank >= 5)
-    expect(view.findAll('.sky-sparks i').length).toBeGreaterThanOrEqual(rank + 1)
+    expect(view.attributes('data-view')).toBe(rank >= 5 ? 'near' : undefined)
+    expect(view.attributes('style')).toContain(rank >= 5 ? 'horizon.webp' : skins[rank] + '.webp')
   }
   expect(memberFinish(levels[6], 6)).toBe(5)
   expect(useMembershipStore().levelIndex).toBe(2)
@@ -200,7 +203,7 @@ it('starts legacy palettes in the wide view and respects a later choice on every
   view.unmount()
 })
 
-it('only animates visible console headers and disconnects on static or membership pages', async () => {
+it('observes the visible header only when it has space for a panorama', async () => {
   const observe = vi.fn()
   const disconnect = vi.fn()
   let notify!: (entries: { isIntersecting: boolean }[]) => void
@@ -222,20 +225,23 @@ it('only animates visible console headers and disconnects on static or membershi
     route.path = '/activities/checkin'
     await nextTick()
     expect(view.find('.sky-horizon').exists()).toBe(false)
-    expect(view.get('.member-sky').classes()).toContain('in-view')
+    expect(sky.classes()).not.toContain('in-view')
+    expect(disconnect).toHaveBeenCalledTimes(1)
+    route.path = '/keys'
+    await nextTick()
     notify([{ isIntersecting: false }])
     await nextTick()
     expect(sky.classes()).not.toContain('in-view')
     const store = useMembershipStore()
     store.setEffects('static')
     await nextTick()
-    expect(disconnect).toHaveBeenCalledTimes(1)
+    expect(disconnect).toHaveBeenCalledTimes(2)
     store.setEffects('dynamic')
     await nextTick()
-    expect(observe).toHaveBeenCalledTimes(2)
+    expect(observe).toHaveBeenCalledTimes(3)
     route.path = '/vip'
     await nextTick()
-    expect(disconnect).toHaveBeenCalledTimes(2)
+    expect(disconnect).toHaveBeenCalledTimes(3)
   } finally {
     view.unmount()
     vi.unstubAllGlobals()
@@ -279,6 +285,30 @@ it('respects the hidden membership entry, backend mode and admin-only routes', a
   route.meta.requiresAdmin = true
   await nextTick()
   expect(view.attributes('data-vip')).toBeUndefined()
+  view.unmount()
+})
+
+it.each([
+  ['/profile', 'profile-overview'], ['/activities/checkin', 'checkin-letter'], ['/model-plaza', 'plaza-nav']
+])('keeps the panorama inside the existing title on %s', async (path, title) => {
+  route.path = path
+  const store = useMembershipStore()
+  store.previewId = 'platinum'
+  const view = mount(MemberSurface, {
+    props: { consoleLayout: path !== '/model-plaza' },
+    slots: { default: `<header class="${title}">Title</header>` }
+  })
+  await vi.dynamicImportSettled()
+  expect(view.find('.sky-horizon').exists()).toBe(false)
+  expect(view.get(`.${title} .sky-inset`).attributes('aria-hidden')).toBe('true')
+  store.setEffects('static')
+  await nextTick()
+  expect(view.find('.sky-inset .sky-field').exists()).toBe(true)
+  expect(view.find('.sky-light').exists()).toBe(false)
+  store.setEffects('off')
+  await nextTick()
+  expect(view.find('.sky-inset').exists()).toBe(false)
+  expect(view.get('header').text()).toBe('Title')
   view.unmount()
 })
 
@@ -370,4 +400,115 @@ it('leaves the dashboard usable until load and idle, cancelling a pending skin w
     state.mockRestore()
     vi.unstubAllGlobals()
   }
+})
+
+it('adapts to narrow screens and reduced motion without rewriting the saved choice', () => {
+  const media = new Map<string, EventTarget & { matches: boolean }>()
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const result = Object.assign(new EventTarget(), { matches: query.includes('coarse') })
+    media.set(query, result)
+    return result
+  })
+  vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(8)
+  setActivePinia(createPinia())
+  localStorage.setItem('member-effects:7', 'dynamic')
+  const store = useMembershipStore()
+  try {
+    expect(store.preference).toBe('dynamic')
+    expect(store.quality).toBe('lite')
+    const [compact, reduced] = media.values()
+    compact.matches = false
+    compact.dispatchEvent(new Event('change'))
+    expect(store.quality).toBe('high')
+    store.setEffects('ultra')
+    expect(store.quality).toBe('ultra')
+    for (const quality of ['high', 'lite', 'static']) {
+      store.reduceQuality()
+      expect(store.quality).toBe(quality)
+    }
+    expect(store.effects).toBe('static')
+    expect(localStorage.getItem('member-effects:7')).toBe('ultra')
+    auth.user.id = 8
+    expect(store.quality).toBe('high')
+    store.setEffects('eco')
+    expect(store.quality).toBe('lite')
+    auth.user.id = 7
+    expect(store.quality).toBe('ultra')
+    reduced.matches = true
+    reduced.dispatchEvent(new Event('change'))
+    expect(store.effects).toBe('static')
+    expect(store.preference).toBe('ultra')
+    store.setEffects('off')
+    expect(store.effects).toBe('off')
+    reduced.matches = false
+    reduced.dispatchEvent(new Event('change'))
+    expect(store.effects).toBe('off')
+    auth.user.id = 8
+    expect(store.preference).toBe('eco')
+  } finally {
+    store.$dispose()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('disconnects the ambient drawing layer on page hide, static mode and exit', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const observe = vi.fn()
+  const disconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    observe = observe
+    disconnect = disconnect
+  })
+  route.path = '/dashboard'
+  const view = render()
+  try {
+    await vi.dynamicImportSettled()
+    expect(observe).toHaveBeenCalledWith(view.get('.sky-light').element)
+    hidden.mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await nextTick()
+    expect(disconnect).toHaveBeenCalledOnce()
+    expect(view.attributes('data-resting')).toBe('true')
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await nextTick()
+    await vi.dynamicImportSettled()
+    expect(observe).toHaveBeenCalledTimes(2)
+    const store = useMembershipStore()
+    store.setEffects('static')
+    await nextTick()
+    expect(disconnect).toHaveBeenCalledTimes(2)
+    expect(view.find('.sky-light').exists()).toBe(false)
+    store.setEffects('ultra')
+    await nextTick()
+    await vi.dynamicImportSettled()
+    expect(view.attributes('data-quality')).toBe('ultra')
+    expect(observe).toHaveBeenCalledTimes(3)
+  } finally {
+    view.unmount()
+    hidden.mockRestore()
+  }
+  expect(disconnect).toHaveBeenCalledTimes(3)
+})
+
+it('keeps the sidebar live beside the member sky without creating a console banner', async () => {
+  const observe = vi.fn()
+  const disconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    observe = observe
+    disconnect = disconnect
+  })
+  vi.stubGlobal('IntersectionObserver', class { observe = vi.fn(); disconnect = vi.fn() })
+  const view = mount(MemberSurface, {
+    props: { consoleLayout: true }, slots: { default: '<span class="member-rail"></span>' }
+  })
+  try {
+    await vi.dynamicImportSettled()
+    expect(view.find('.sky-horizon').exists()).toBe(false)
+    expect(observe).toHaveBeenCalledExactlyOnceWith(view.get('.member-rail').element)
+    useMembershipStore().setEffects('static')
+    await nextTick()
+    expect(disconnect).toHaveBeenCalledOnce()
+  } finally { view.unmount() }
 })

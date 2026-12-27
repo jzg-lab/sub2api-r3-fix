@@ -26,11 +26,11 @@ vec3 prominences(vec2 p){
  vec3 col=vec3(0.);
  float fire=.29+.68*t0.x+.86*t1.r+.43*t2.g;
  float burst=0.,roots=0.;
- if(wave>=0.&&wave<4.83&&abs(a)<.92&&d>-82.&&d<34.){
+ if(wave>=0.&&(panel>0||wave<4.83)&&abs(a)<.92&&d>-82.&&d<34.){
   vec3 surface=vec3(q,sqrt(max(0.,sr*sr-dot(q,q))));
   for(int i=0;i<7;i++){
    vec4 site=activeRegion(i);
-   float t=wave-site.y;
+   float t=loopAge(site.y);
    float strength=burstAt(t);
    if(strength<.001)continue;
    mat3 axes=loopFrame(i,site.x);
@@ -75,6 +75,7 @@ vec3 prominences(vec2 p){
   surf+=vec3(1.,.66,.23)*(.51+spikes*.24)*exp(-abs(d)*.147);
   col=mix(surf,col,smoothstep(-1.35,.9,limb));
  }
+ if(panel>0)col*=mix(.85,.62,smoothstep(-1.,14.,d));
  col+=vec3(1.,.82,.41)*exp(-abs(limb)*.78)*(.74+spikes*.48);
  if(roots+burst>.001){
   vec3 amber=vec3(1.,.337,.058);
@@ -95,6 +96,17 @@ void main(){
   c=vec3(.019,.015,.027);
   if(length(h-starPos)>=sr)c+=space(h+vec2(time,0.))*vec3(.81,.54,.41)*.7;
   if(abs(h.x)<425.)c+=prominences(h);
+  if(panel>0){
+    vec2 q=h-starPos;
+    float d=length(q)-sr;
+    if(d>1.){
+      // Fine, short-lived hot particles drift radially through the corona.
+      vec2 wind=vec2(sr*atan(q.x,-q.y),d-time*1.38);
+      float flicker=sin01(time*2.1+floor(wind.x/6.)+floor(wind.y/6.)*1.71);
+      vec3 sparks=stars(wind*2.,12.,2.6)+stars(wind*4.6,10.,2.);
+      c+=sparks*vec3(1.,.607,.27)*flicker*smoothstep(1.,8.,d)*(1.-smoothstep(14.,51.,d));
+    }
+  }
  float v=length(uv-.5);
  c*=1.-.20*smoothstep(.38,.76,v);
  rendered=vec4(soften(c),1.);

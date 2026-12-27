@@ -3,7 +3,7 @@
     <div class="signal-lead-grid" :class="{ 'signal-lead-grid--simple': isSimple }">
       <div v-if="!isSimple" class="signal-metric signal-metric--balance">
         <p class="signal-label">{{ t('dashboard.balance') }} <span>USD</span></p>
-        <p class="signal-value">${{ formatBalance(balance) }}</p>
+        <p class="signal-value" :style="{ '--balance-length': balanceText.length }">{{ balanceText }}</p>
         <div class="signal-metric-foot">
           <span>{{ t('common.total') }} / {{ t('dashboard.actual') }}</span>
           <strong>${{ formatCost(stats?.total_actual_cost || 0) }}</strong>
@@ -321,6 +321,7 @@ const formatBalance = (b: number) =>
     maximumFractionDigits: 2
   }).format(b)
 
+const balanceText = computed(() => '$' + formatBalance(props.balance))
 const formatNumber = (n: number) => n.toLocaleString()
 const formatCost = (c: number) => c.toFixed(4)
 const formatTokens = (t: number) => {

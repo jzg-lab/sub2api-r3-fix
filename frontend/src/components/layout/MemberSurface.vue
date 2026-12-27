@@ -10,11 +10,12 @@
       }
     ]"
     :data-vip="theme?.rank" :data-resting="hidden || undefined" :data-effects="enabled ? membership.effects : undefined"
-    :data-view="theme?.view" :data-sky="theme?.sky" :data-page="theme ? route.path : undefined" :style="theme?.variables">
-    <MemberBackdrop v-if="theme" :key="theme.art" :rank="theme.rank" :finish="theme.finish"
+    :data-view="theme?.view" :data-sky="theme?.sky" :data-page="theme ? route.path : undefined" :data-quality="theme ? membership.quality : undefined" :style="theme?.variables">
+    <MemberBackdrop v-if="theme" :key="theme.art" :finish="theme.finish"
       :collapsed="!!collapsed" :standalone="!consoleLayout"
       :banner="!!consoleLayout && !['/vip', '/profile', '/activities/checkin', '/model-plaza'].includes(route.path)"
-      :loop="route.path !== '/vip' && membership.effects === 'dynamic'" />
+      :near="theme.view === 'near'" :quality="membership.quality" :hidden="hidden" @slow="membership.reduceQuality"
+      :loop="membership.effects === 'dynamic'" />
     <div v-else-if="consoleLayout" class="pointer-events-none fixed inset-0 console-grid"></div>
     <button v-if="preview >= 0" class="member-preview" @click="membership.previewId = ''">
       {{ t('membership.exitPreview', { rank: preview }) }}
@@ -84,8 +85,6 @@ const theme = computed(() => {
   const sky = skyName(finish)
   const near = finish === 5 && membership.closeUp
   const art = memberArt(finish, near)
-  // The same rotating disc is projected into both the banner and the sidebar.
-  const side = sky === 'galaxy' ? '' : '-side'
   const image = (mode: string, part = '') => 'url("' + artwork['../../assets/member/' + mode + '/' + art + part + '.webp'] + '")'
   return {
     rank, finish, art, sky, view: finish === 5 ? (near ? 'near' : 'wide') : undefined,
@@ -93,8 +92,8 @@ const theme = computed(() => {
       '--vip-tone': memberTone(level),
       '--vip-day': image('day'),
       '--vip-night': image('night'),
-      '--vip-day-side': image('day', side),
-      '--vip-night-side': image('night', side)
+      '--vip-day-side': image('day', '-side'),
+      '--vip-night-side': image('night', '-side')
     }
   }
 })

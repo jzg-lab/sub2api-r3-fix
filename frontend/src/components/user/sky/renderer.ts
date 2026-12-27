@@ -22,6 +22,7 @@ export interface Frame {
   focus: number
   height: number
   travel: number
+  daylight?: boolean
 }
 
 function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
@@ -47,7 +48,7 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
 }
 
 // Only the two angles of the singularity can overlap, on the same context.
-export function createRenderer(canvas: HTMLCanvasElement) {
+export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'rail') {
   const context = canvas.getContext('webgl2', {
     alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power'
   })
@@ -101,6 +102,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       programs.push(pg)
       gl.useProgram(pg)
       const uniform = (name: string) => gl.getUniformLocation(pg, name)
+      if (panel) gl.uniform1i(uniform('panel'), panel === 'banner' ? 1 : 2)
       names.forEach((name, slot) => gl.uniform1i(uniform(name), unit + slot))
       const size = uniform(inner ? 'res' : 'size')
       const time = uniform(inner ? 't' : 'time')
@@ -111,6 +113,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       const pivot = uniform('pivot')
       const sweep = uniform('sweep')
       const travel = uniform('travel')
+      const daylight = panel && uniform('daylight')
       return (frame: Frame, angle: number) => {
         gl.useProgram(pg)
         gl.uniform2f(size, canvas.width, canvas.height)
@@ -119,6 +122,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         gl.uniform1f(focus, frame.focus)
         gl.uniform1f(viewY, frame.height)
         gl.uniform1f(wave, frame.wave)
+        if (daylight) gl.uniform1i(daylight, frame.daylight ? 1 : 0)
         if (travel) gl.uniform1f(travel, frame.travel)
         if (sweep) gl.uniform1f(sweep, angle)
         if (pivot) gl.uniform2f(pivot, pivotX, pivotY)
@@ -167,7 +171,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       }
       sky(frame, angle)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
-      if (!light || !points || (tier === 3 && (frame.wave < 0 || frame.wave >= 4.96))) return
+      if (!light || !points || (tier === 3 && !panel && (frame.wave < 0 || frame.wave >= 4.96))) return
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, tier === 3 ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE)
       light(frame, angle)
