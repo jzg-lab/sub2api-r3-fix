@@ -17,12 +17,19 @@
 .wallet-spending::before { opacity: 1; }
 .wallet-glow { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .wallet-ring::before { transition: opacity .55s ease-out; }
-  .wallet-spending:not(:has(.wallet-glow))::before { animation: wallet-breathe 3s ease-in-out infinite; }
-  .wallet-ring:has(.wallet-glow)::before { opacity: 0; transition: none; }
+  /* Pause the breathing curve at its current brightness while opacity fades independently. */
+  .wallet-ring::before {
+    transition: opacity 1.2s ease-in-out;
+    animation: wallet-breathe 3s ease-in-out infinite paused;
+  }
+  .wallet-spending::before {
+    animation-play-state: running;
+    transition-duration: .35s;
+  }
   .wallet-ring:has(.wallet-glow) .wallet-amount { animation: wallet-number var(--wallet-flash) ease-out; }
   .wallet-glow {
     display: block;
+    opacity: 0;
     animation: wallet-flash calc(var(--wallet-flash) / 2) ease-in-out 2;
   }
 }
@@ -38,8 +45,8 @@
   40% { opacity: 1; }
 }
 @keyframes wallet-breathe {
-  0%, 100% { opacity: .28; }
-  50% { opacity: .95; }
+  0%, 100% { filter: opacity(.32); }
+  50% { filter: opacity(.85); }
 }
 @keyframes wallet-number {
   25% { color: color-mix(in srgb, var(--wallet-glow) 72%, currentColor); }
