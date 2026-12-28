@@ -33,7 +33,7 @@
       </div>
       <div class="signal-metric signal-metric--cost">
         <p class="signal-label">{{ t('dashboard.todayCost') }}</p>
-        <p class="signal-value" :title="t('dashboard.actual')">${{ formatCost(stats?.today_actual_cost || 0) }}</p>
+        <p class="signal-value" :title="t('dashboard.actual')" :style="{ '--cost-length': todayCostText.length }">{{ todayCostText }}</p>
         <div class="signal-metric-foot"><span>{{ t('dashboard.standard') }}</span><strong>${{ formatCost(stats?.today_cost || 0) }}</strong><span v-if="isSimple">{{ t('common.total') }}: ${{ formatCost(stats?.total_actual_cost || 0) }} / ${{ formatCost(stats?.total_cost || 0) }}</span></div>
       </div>
       <div class="signal-metric">
@@ -324,6 +324,7 @@ const formatBalance = (b: number) =>
 const balanceText = computed(() => '$' + formatBalance(props.balance))
 const formatNumber = (n: number) => n.toLocaleString()
 const formatCost = (c: number) => c.toFixed(4)
+const todayCostText = computed(() => '$' + formatCost(props.stats?.today_actual_cost || 0))
 const formatTokens = (t: number) => {
   if (t >= 1_000_000_000) return `${(t / 1_000_000_000).toFixed(2)}B`
   if (t >= 1_000_000) return `${(t / 1_000_000).toFixed(1)}M`
