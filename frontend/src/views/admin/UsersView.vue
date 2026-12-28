@@ -336,14 +336,16 @@
             </div>
           </template>
 
-          <template #cell-role="{ value }">
-            <span :class="['badge', value === 'admin' ? 'badge-purple' : 'badge-gray']">
+          <template #cell-role="{ value, row }">
+            <span v-if="row.enterprise" class="badge badge-purple">{{ t('enterprise.badge') }}</span>
+            <span v-else :class="['badge', value === 'admin' ? 'badge-purple' : 'badge-gray']">
               {{ t('admin.users.roles.' + value) }}
             </span>
           </template>
 
           <template #cell-groups="{ row }">
-            <div v-if="allGroups.length > 0" class="flex flex-col gap-1">
+            <RouterLink v-if="row.enterprise" to="/admin/enterprises" class="text-primary-600 dark:text-primary-400">{{ t('enterprise.title') }}</RouterLink>
+            <div v-else-if="allGroups.length > 0" class="flex flex-col gap-1">
               <!-- 专属分组行 -->
               <span
                 v-if="getUserGroups(row).exclusive.length > 0"
@@ -694,6 +696,7 @@
 
               <!-- Allowed Groups -->
               <button
+                v-if="!user.enterprise"
                 @click="handleAllowedGroups(user); closeActionMenu()"
                 class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
               >

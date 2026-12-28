@@ -34,7 +34,7 @@ watch(
     })
     links.value = undefined
     failed.value = false
-    if (auth.isSimpleMode || (admin.value && !uid)) return
+    if (auth.user?.enterprise || auth.isSimpleMode || (admin.value && !uid)) return
     try {
       const result = await api.value.shortcuts(uid)
       if (!cancelled) links.value = result

@@ -115,7 +115,7 @@ func (s *RedeemService) ClaimMembership(ctx context.Context, uid, revision int64
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.User.Query().Where(user.IDEQ(uid)).ForUpdate().OnlyID(ctx); err != nil {
+	if _, err = tx.User.Query().Where(user.IDEQ(uid), user.Enterprise(false)).ForUpdate().OnlyID(ctx); err != nil {
 		return nil, err
 	}
 	// Serialize with rule changes. A stale screen cannot claim a different rule set.
@@ -173,7 +173,7 @@ func (s *RedeemService) UpdateMembership(ctx context.Context, in MembershipSetti
 		out, err := membershipJSON(ctx, s.entClient, `
     SELECT jsonb_build_object('affected',(
       SELECT count(*) FROM users u LEFT JOIN membership_accounts a ON a.user_id=u.id
-      WHERE u.deleted_at IS NULL AND (
+      WHERE u.deleted_at IS NULL AND NOT u.enterprise AND (
        membership_level(config,coalesce(a.total,0),manual_level) IS DISTINCT FROM
        membership_level($1::jsonb,coalesce(a.total,0),manual_level)
        OR EXISTS (
@@ -221,7 +221,7 @@ func (s *RedeemService) MembershipAdmin(ctx context.Context, q string, page int)
   SELECT u.id,u.email,coalesce(a.total,0) AS total,a.manual_level,
    membership_level(s.config,coalesce(a.total,0),a.manual_level)->>'id' AS level
   FROM users u CROSS JOIN membership_settings s LEFT JOIN membership_accounts a ON a.user_id=u.id
-  WHERE u.deleted_at IS NULL
+  WHERE u.deleted_at IS NULL AND NOT u.enterprise
  ), filtered AS (
   SELECT * FROM members WHERE $1='' OR id::text=$1 OR strpos(lower(email),lower($1))>0
  )
@@ -238,7 +238,7 @@ func (s *RedeemService) AssignMembership(ctx context.Context, uid int64, level s
  WITH rules AS (SELECT config FROM membership_settings WHERE revision=$3 FOR SHARE)
  INSERT INTO membership_accounts(user_id,manual_level)
  SELECT u.id,nullif($2,'') FROM users u CROSS JOIN rules
- WHERE u.id=$1 AND u.deleted_at IS NULL AND ($2='' OR EXISTS(
+ WHERE u.id=$1 AND u.deleted_at IS NULL AND NOT u.enterprise AND ($2='' OR EXISTS(
    SELECT 1 FROM jsonb_array_elements(config->'levels') l WHERE l->>'id'=$2))
  ON CONFLICT(user_id) DO UPDATE SET manual_level=EXCLUDED.manual_level
  RETURNING jsonb_build_object('user_id',user_id,'manual_level',manual_level)`, uid, level, revision)

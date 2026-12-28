@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -174,8 +175,18 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		if !deferRoute && abortIfAPIKeyGroupUnavailable(c, apiKey) {
 			return
 		}
-		if !deferRoute && abortIfAPIKeyGroupNotAllowed(c, apiKey) {
+		if (!deferRoute || apiKey.User.Enterprise) && abortIfAPIKeyGroupNotAllowed(c, apiKey) {
 			return
+		}
+		if apiKey.User.Enterprise {
+			if cfg.RunMode == config.RunModeSimple || apiKey.EffectiveBillingSource() != service.APIKeyBillingBalance {
+				AbortWithError(c, 403, "ENTERPRISE_BALANCE_ONLY", "Enterprise accounts require balance billing")
+				return
+			}
+			apiKey = enterpriseRequestKey(c, apiKey)
+			if apiKey == nil {
+				return
+			}
 		}
 		setGatewayAccessContext(c, apiKey)
 		billingInfoRequest := c.Request.URL.Path == "/v1/sub2api/billing"
@@ -460,7 +471,40 @@ func abortIfAPIKeyGroupNotAllowed(c *gin.Context, apiKey *service.APIKey) bool {
 	return true
 }
 
+var enterpriseRefPattern = regexp.MustCompile(`^[a-zA-Z0-9._:-]{1,128}$`)
+
+// Correlation is private to the enterprise receipt, never the upstream or cached key.
+func enterpriseRequestKey(c *gin.Context, key *service.APIKey) *service.APIKey {
+	var refs service.EnterpriseRefs
+	for _, field := range []struct {
+		name  string
+		value *string
+	}{
+		{"X-External-User-ID", &refs.User}, {"X-External-Project-ID", &refs.Project}, {"X-External-Order-ID", &refs.Order},
+	} {
+		values := c.Request.Header.Values(field.name)
+		if len(values) == 0 {
+			continue
+		}
+		c.Request.Header.Del(field.name)
+		if len(values) != 1 || !enterpriseRefPattern.MatchString(values[0]) {
+			AbortWithError(c, 400, "INVALID_EXTERNAL_ID", "Invalid "+field.name)
+			return nil
+		}
+		*field.value = values[0]
+	}
+	if refs == (service.EnterpriseRefs{}) {
+		return key
+	}
+	copy := *key
+	copy.EnterpriseRefs = &refs
+	return &copy
+}
+
 func validateAPIKeyGroupAllowed(apiKey *service.APIKey) bool {
+	if apiKey != nil && apiKey.User != nil && apiKey.User.Enterprise {
+		return apiKey.GroupID != nil && apiKey.Group != nil && *apiKey.GroupID == apiKey.Group.ID && apiKey.User.EnterpriseGroupAllowed(apiKey.Group) && apiKey.EffectiveBillingSource() == service.APIKeyBillingBalance
+	}
 	if apiKey.IsActivity() {
 		return apiKey.ActivityGroupAllowed()
 	}

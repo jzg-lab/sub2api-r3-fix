@@ -102,14 +102,16 @@ var (
 // BatchImageBillingSnapshot pins the allowance and its windows at submission.
 // Refunds only adjust matching windows, so old jobs never credit a new allowance.
 type BatchImageBillingSnapshot struct {
-	Team                 bool       `json:"team,omitempty"`
-	SubscriptionID       int64      `json:"subscription_id,omitempty"`
-	QuotaGroupID         int64      `json:"quota_group_id"`
-	OriginalQuotaGroupID int64      `json:"original_quota_group_id,omitempty"`
-	GroupID              int64      `json:"group_id"`
-	DailyStart           *time.Time `json:"daily_start"`
-	WeeklyStart          *time.Time `json:"weekly_start"`
-	MonthlyStart         *time.Time `json:"monthly_start"`
+	Enterprise           bool            `json:"enterprise,omitempty"`
+	Refs                 *EnterpriseRefs `json:"refs,omitempty"`
+	Team                 bool            `json:"team,omitempty"`
+	SubscriptionID       int64           `json:"subscription_id,omitempty"`
+	QuotaGroupID         int64           `json:"quota_group_id"`
+	OriginalQuotaGroupID int64           `json:"original_quota_group_id,omitempty"`
+	GroupID              int64           `json:"group_id"`
+	DailyStart           *time.Time      `json:"daily_start"`
+	WeeklyStart          *time.Time      `json:"weekly_start"`
+	MonthlyStart         *time.Time      `json:"monthly_start"`
 }
 
 type BatchImageJob struct {

@@ -128,7 +128,8 @@ func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, invite
 		} else {
 			updateSQL = "UPDATE user_affiliates SET aff_quota = aff_quota + $1, aff_history_quota = aff_history_quota + $1, updated_at = NOW() WHERE user_id = $2"
 		}
-		res, err := txClient.ExecContext(txCtx, updateSQL, amount, inviterID)
+		updateSQL += " AND NOT EXISTS (SELECT FROM users WHERE id IN ($2,$3) AND enterprise)"
+		res, err := txClient.ExecContext(txCtx, updateSQL, amount, inviterID, inviteeUserID)
 		if err != nil {
 			return err
 		}

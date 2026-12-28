@@ -23,7 +23,7 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		_, err := db.ExecContext(ctx, query, args...)
 		require.NoError(t, err)
 	}
-	exec(`ALTER TABLE users ADD COLUMN balance numeric DEFAULT 0, ADD COLUMN total_recharged numeric DEFAULT 0,
+	exec(`ALTER TABLE users ADD COLUMN enterprise boolean NOT NULL DEFAULT false, ADD COLUMN balance numeric DEFAULT 0, ADD COLUMN total_recharged numeric DEFAULT 0,
 	    ADD COLUMN updated_at timestamptz, ADD COLUMN deleted_at timestamptz;
 		INSERT INTO users(id) VALUES(1),(2),(3),(4),(5);
 		CREATE TABLE usage_logs(user_id bigint,created_at timestamptz,input_tokens int,output_tokens int,cache_creation_tokens int,cache_read_tokens int);

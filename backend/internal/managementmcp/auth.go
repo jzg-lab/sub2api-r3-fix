@@ -88,7 +88,7 @@ func DispatchAuth(admin bool) gin.HandlerFunc {
 }
 
 func setSubject(c *gin.Context, principal *service.MCPPrincipal) {
-	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: principal.UserID, Concurrency: principal.Concurrency})
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{Enterprise: principal.Enterprise, UserID: principal.UserID, Concurrency: principal.Concurrency})
 	c.Set(string(middleware.ContextKeyUserRole), principal.Role)
 	c.Set(middleware.ContextKeyAuthEmail, principal.Email)
 	c.Set("auth_method", AuthMethod)

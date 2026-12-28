@@ -368,6 +368,20 @@ func (_c *UserCreate) SetNillableRpmLimit(v *int) *UserCreate {
 	return _c
 }
 
+// SetEnterprise sets the "enterprise" field.
+func (_c *UserCreate) SetEnterprise(v bool) *UserCreate {
+	_c.mutation.SetEnterprise(v)
+	return _c
+}
+
+// SetNillableEnterprise sets the "enterprise" field if the given value is not nil.
+func (_c *UserCreate) SetNillableEnterprise(v *bool) *UserCreate {
+	if v != nil {
+		_c.SetEnterprise(*v)
+	}
+	return _c
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_c *UserCreate) AddAPIKeyIDs(ids ...int64) *UserCreate {
 	_c.mutation.AddAPIKeyIDs(ids...)
@@ -674,6 +688,10 @@ func (_c *UserCreate) defaults() error {
 		v := user.DefaultRpmLimit
 		_c.mutation.SetRpmLimit(v)
 	}
+	if _, ok := _c.mutation.Enterprise(); !ok {
+		v := user.DefaultEnterprise
+		_c.mutation.SetEnterprise(v)
+	}
 	return nil
 }
 
@@ -765,6 +783,9 @@ func (_c *UserCreate) check() error {
 	}
 	if _, ok := _c.mutation.RpmLimit(); !ok {
 		return &ValidationError{Name: "rpm_limit", err: errors.New(`ent: missing required field "User.rpm_limit"`)}
+	}
+	if _, ok := _c.mutation.Enterprise(); !ok {
+		return &ValidationError{Name: "enterprise", err: errors.New(`ent: missing required field "User.enterprise"`)}
 	}
 	return nil
 }
@@ -892,6 +913,10 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.RpmLimit(); ok {
 		_spec.SetField(user.FieldRpmLimit, field.TypeInt, value)
 		_node.RpmLimit = value
+	}
+	if value, ok := _c.mutation.Enterprise(); ok {
+		_spec.SetField(user.FieldEnterprise, field.TypeBool, value)
+		_node.Enterprise = value
 	}
 	if nodes := _c.mutation.APIKeysIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -1531,6 +1556,9 @@ func (u *UserUpsertOne) UpdateNewValues() *UserUpsertOne {
 		if _, exists := u.create.mutation.CreatedAt(); exists {
 			s.SetIgnore(user.FieldCreatedAt)
 		}
+		if _, exists := u.create.mutation.Enterprise(); exists {
+			s.SetIgnore(user.FieldEnterprise)
+		}
 	}))
 	return u
 }
@@ -2160,6 +2188,9 @@ func (u *UserUpsertBulk) UpdateNewValues() *UserUpsertBulk {
 		for _, b := range u.create.builders {
 			if _, exists := b.mutation.CreatedAt(); exists {
 				s.SetIgnore(user.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.Enterprise(); exists {
+				s.SetIgnore(user.FieldEnterprise)
 			}
 		}
 	}))

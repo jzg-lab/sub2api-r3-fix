@@ -21,7 +21,7 @@ export const useMembershipStore = defineStore('membership', () => {
   const auth = useAuthStore()
   const value = ref<MembershipSummary>()
   const owner = ref<number>()
-  const summary = computed(() => owner.value === auth.user?.id ? value.value : undefined)
+  const summary = computed(() => !auth.user?.enterprise && owner.value === auth.user?.id ? value.value : undefined)
   const indexOf = (id?: string) => id ? summary.value?.config.levels.findIndex(l => l.id === id) ?? -1 : -1
   const levelIndex = computed(() => indexOf(summary.value?.level))
   const visible = (path: string) => !summary.value?.config.menu?.find(m => m.path === path)?.hidden
@@ -114,7 +114,7 @@ export const useMembershipStore = defineStore('membership', () => {
   }
   async function refresh() {
     const uid = auth.user?.id
-    if (!uid) return
+    if (!uid || auth.user?.enterprise) return
     const sequence = ++request
     try {
       const data = await membershipAPI.summary()

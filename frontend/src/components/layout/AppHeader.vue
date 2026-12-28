@@ -58,9 +58,12 @@
         <LocaleSwitcher />
 
         <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
-        <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" class="header-subscriptions" />
+        <router-link v-if="user?.enterprise" to="/enterprise" :aria-label="t('enterprise.badge')" class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-600/30 px-2 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
+          <Icon name="shield" size="sm" /><span class="hidden min-[370px]:inline">{{ t('enterprise.badge') }}</span>
+        </router-link>
+        <SubscriptionProgressMini v-else-if="user && subscriptionFeatureEnabled" class="header-subscriptions" />
 
-        <router-link v-if="user && memberLevel && membership.visible('/vip') && !appStore.backendModeEnabled"
+        <router-link v-if="user && !user.enterprise && memberLevel && membership.visible('/vip') && !appStore.backendModeEnabled"
           to="/vip" :title="memberName(memberLevel, t)" :style="{ '--badge-tone': memberTone(memberLevel) }"
           class="member-link flex shrink-0 items-center gap-1 rounded-lg py-1 pl-1 pr-2 text-xs font-bold text-gray-900 dark:text-gray-100">
           <MemberCrest v-if="membership.effects !== 'off'" :key="memberLevel.id" :level="memberLevel" :index="badgeIndex" class="hidden w-[18px] sm:block" />
@@ -93,7 +96,7 @@
                 {{ displayName }}
               </div>
               <div class="text-xs text-gray-500 dark:text-dark-400">
-                {{ t('admin.users.roles.' + user.role) }}
+                {{ t(user.enterprise ? 'enterprise.badge' : 'admin.users.roles.' + user.role) }}
               </div>
             </div>
             <Icon name="chevronDown" size="sm" class="hidden text-gray-400 xl:block" />

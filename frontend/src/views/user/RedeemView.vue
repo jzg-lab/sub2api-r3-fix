@@ -127,7 +127,7 @@
             </div>
           </transition>
 
-          <DailyGiftBoxes v-if="redeemResult?.type === 'balance' && redeemResult.value > 0" />
+          <DailyGiftBoxes v-if="!authStore.user?.enterprise && redeemResult?.type === 'balance' && redeemResult.value > 0" />
 
           <!-- Error Message -->
           <transition name="fade">

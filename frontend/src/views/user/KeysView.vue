@@ -1938,8 +1938,8 @@ async function loadBillingOptions() {
   benefitFailed.value = false
   const creating = showCreateModal.value
   const [plans, rewards] = await Promise.allSettled([
-    getMySubscriptions(),
-    creating && !authStore.isSimpleMode ? activityAPI.benefits('active') : []
+    authStore.user?.enterprise ? [] : getMySubscriptions(),
+    creating && !authStore.user?.enterprise && !authStore.isSimpleMode ? activityAPI.benefits('active') : []
   ])
   if (request !== billingRequest) return
   billingFailed.value = plans.status === 'rejected'

@@ -109,6 +109,14 @@ func NewModelPlazaService(
 //
 // 可见性过滤（专属分组）不在此层做，由 handler 按登录态裁剪。
 func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error) {
+	return s.ListGroupsFor(ctx, nil)
+}
+
+// ListGroupsFor skips model enumeration and pricing for groups outside a non-nil grant set.
+func (s *ModelPlazaService) ListGroupsFor(ctx context.Context, allowed map[int64]struct{}) ([]PlazaGroup, error) {
+	if allowed != nil && len(allowed) == 0 {
+		return []PlazaGroup{}, nil
+	}
 	channels, err := s.channelRepo.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
@@ -124,6 +132,11 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	for i := range groups {
 		g := &groups[i]
 		platforms[g.ID] = g.Platform
+		if allowed != nil {
+			if _, granted := allowed[g.ID]; !granted {
+				continue
+			}
+		}
 		byGroup[g.ID] = &PlazaGroup{
 			ID:                        g.ID,
 			Name:                      g.Name,
@@ -301,7 +314,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	for i := range groups {
 		g := &groups[i]
 		pg := byGroup[g.ID]
-		if len(pg.Models) == 0 {
+		if pg == nil || len(pg.Models) == 0 {
 			continue
 		}
 		sort.SliceStable(pg.Models, func(i, j int) bool {
@@ -312,7 +325,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		})
 		for j := range pg.Models {
 			displayService.fillDisplayPricing(ctx, &pg.Models[j], g)
-			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
+			if allowed == nil {
+				pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
+			}
 		}
 		out = append(out, *pg)
 	}

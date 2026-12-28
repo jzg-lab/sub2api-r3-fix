@@ -180,6 +180,11 @@ func RpmLimit(v int) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldRpmLimit, v))
 }
 
+// Enterprise applies equality check predicate on the "enterprise" field. It's identical to EnterpriseEQ.
+func Enterprise(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldEnterprise, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldCreatedAt, v))
@@ -1398,6 +1403,16 @@ func RpmLimitLT(v int) predicate.User {
 // RpmLimitLTE applies the LTE predicate on the "rpm_limit" field.
 func RpmLimitLTE(v int) predicate.User {
 	return predicate.User(sql.FieldLTE(FieldRpmLimit, v))
+}
+
+// EnterpriseEQ applies the EQ predicate on the "enterprise" field.
+func EnterpriseEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldEnterprise, v))
+}
+
+// EnterpriseNEQ applies the NEQ predicate on the "enterprise" field.
+func EnterpriseNEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldEnterprise, v))
 }
 
 // HasAPIKeys applies the HasEdge predicate on the "api_keys" edge.

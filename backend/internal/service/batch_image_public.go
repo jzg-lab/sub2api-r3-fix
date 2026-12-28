@@ -290,7 +290,13 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 			DailyStart: sub.DailyWindowStart, WeeklyStart: sub.WeeklyWindowStart, MonthlyStart: sub.MonthlyWindowStart,
 		}
 	}
-	if billingSnapshot != nil {
+	if owner.APIKey != nil && owner.APIKey.User != nil && owner.APIKey.User.Enterprise {
+		if billingSnapshot != nil || owner.GroupID == nil {
+			return nil, ErrBatchImageBillingHoldFailed
+		}
+		billingSnapshot = &BatchImageBillingSnapshot{Enterprise: true, GroupID: *owner.GroupID, Refs: owner.APIKey.EnterpriseRefs}
+	}
+	if billingSnapshot != nil && !billingSnapshot.Enterprise {
 		// Only the active worker may service pinned holds.
 		done, admitted := beginDeploymentBackground()
 		if !admitted {

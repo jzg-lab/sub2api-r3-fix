@@ -61,7 +61,7 @@ const platformQuotas = ref<PlatformQuotaItem[] | null>(null)
 const benefits = ref<ActivityBenefit[]>([])
 const showSubscriptions = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
 async function loadBenefits() {
-  if (authStore.isSimpleMode) return
+  if (authStore.isSimpleMode || user.value?.enterprise) return
   try {
     benefits.value = await activityAPI.benefits('active')
   } catch {

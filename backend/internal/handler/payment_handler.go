@@ -38,6 +38,13 @@ func (h *PaymentHandler) GetPaymentConfig(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	if subject, _ := middleware2.GetAuthSubjectFromContext(c); subject.Enterprise {
+		cfg, err = h.configService.EnterpriseCheckout(c.Request.Context(), subject.UserID, cfg)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
 	response.Success(c, cfg)
 }
 
@@ -119,7 +126,16 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 	}
 
 	// Fetch plans with group info
-	plans, _ := h.configService.ListPlansForSale(ctx)
+	var plans []*dbent.SubscriptionPlan
+	if subject, _ := middleware2.GetAuthSubjectFromContext(c); subject.Enterprise {
+		cfg, err = h.configService.EnterpriseCheckout(c.Request.Context(), subject.UserID, cfg)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	} else {
+		plans, _ = h.configService.ListPlansForSale(ctx)
+	}
 	groupInfo := h.configService.GetGroupInfoMap(ctx, plans)
 	planList := make([]checkoutPlan, 0, len(plans))
 	for _, p := range plans {

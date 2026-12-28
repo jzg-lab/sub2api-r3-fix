@@ -2311,6 +2311,10 @@ func init() {
 	userDescRpmLimit := userFields[21].Descriptor()
 	// user.DefaultRpmLimit holds the default value on creation for the rpm_limit field.
 	user.DefaultRpmLimit = userDescRpmLimit.Default.(int)
+	// userDescEnterprise is the schema descriptor for enterprise field.
+	userDescEnterprise := userFields[22].Descriptor()
+	// user.DefaultEnterprise holds the default value on creation for the enterprise field.
+	user.DefaultEnterprise = userDescEnterprise.Default.(bool)
 	userallowedgroupFields := schema.UserAllowedGroup{}.Fields()
 	_ = userallowedgroupFields
 	// userallowedgroupDescCreatedAt is the schema descriptor for created_at field.

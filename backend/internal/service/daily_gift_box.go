@@ -80,7 +80,7 @@ func (s *RedeemService) OpenDailyGiftBox(ctx context.Context, uid int64, day str
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.User.Query().Where(user.IDEQ(uid)).ForUpdate().OnlyID(ctx); err != nil {
+	if _, err = tx.User.Query().Where(user.IDEQ(uid), user.Enterprise(false)).ForUpdate().OnlyID(ctx); err != nil {
 		return nil, err
 	}
 	state, err := readDailyGiftBoxes(ctx, tx.Client(), uid, time.Now())

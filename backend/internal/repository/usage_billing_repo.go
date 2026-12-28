@@ -54,6 +54,11 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	if err := r.applyUsageBillingEffects(ctx, tx, cmd, result); err != nil {
 		return nil, err
 	}
+	if cmd.EnterpriseUsage != nil {
+		if err := writeEnterpriseUsage(ctx, tx, cmd.UserID, []*service.UsageBillingCommand{cmd}, nil); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -341,6 +346,13 @@ func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 		WHERE id = $3 AND deleted_at IS NULL AND COALESCE(frozen_balance, 0) >= $1
 		RETURNING balance, COALESCE(frozen_balance, 0), (EXTRACT(EPOCH FROM updated_at) * 1000000)::bigint
 	`, cmd.HoldAmount, cmd.ActualAmount, cmd.UserID).Scan(&wallet.Balance, &wallet.FrozenBalance, &wallet.UpdatedUS)
+	if err == nil && cmd.EnterpriseUsage != nil {
+		charge := &service.UsageBillingCommand{RequestID: cmd.RequestID, UserID: cmd.UserID, APIKeyID: cmd.APIKeyID, BalanceCost: cmd.ActualAmount, EnterpriseUsage: cmd.EnterpriseUsage}
+		charge.Normalize()
+		if writeErr := writeEnterpriseUsage(ctx, tx, cmd.UserID, []*service.UsageBillingCommand{charge}, nil); writeErr != nil {
+			return nil, writeErr
+		}
+	}
 	if err == nil {
 		return &service.BatchImageBalanceHoldResult{Wallet: &wallet, NewBalance: &wallet.Balance, FrozenBalance: &wallet.FrozenBalance}, nil
 	}

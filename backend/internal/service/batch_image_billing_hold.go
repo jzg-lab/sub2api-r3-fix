@@ -44,8 +44,17 @@ func buildBatchImageHoldCommand(job *BatchImageJob, requestID string, actualAmou
 	if actualAmount < 0 {
 		actualAmount = 0
 	}
+	snapshot := job.BillingSnapshot
+	var usage *UsageLog
+	if snapshot != nil && snapshot.Enterprise {
+		mode := string(BillingModeImage)
+		usage = &UsageLog{GroupID: &snapshot.GroupID, Model: job.Model, ImageCount: job.SuccessCount, RateMultiplier: job.GroupRateMultiplier * job.BatchDiscountMultiplier,
+			TotalCost: actualAmount, ImageOutputCost: actualAmount, BillingMode: &mode, CreatedAt: job.CreatedAt, SessionID: job.SessionID, EnterpriseRefs: snapshot.Refs}
+		snapshot = nil
+	}
 	return &BatchImageBalanceHoldCommand{
-		BillingSnapshot:    job.BillingSnapshot,
+		EnterpriseUsage:    usage,
+		BillingSnapshot:    snapshot,
 		RequestID:          requestID,
 		APIKeyID:           *job.APIKeyID,
 		UserID:             job.UserID,
@@ -124,7 +133,7 @@ func releaseBatchImageBalanceHold(ctx context.Context, repo UsageBillingReposito
 }
 
 func invalidateBatchSubscriptionQuota(job *BatchImageJob, subscriptions []*SubscriptionService) {
-	if job == nil || job.BillingSnapshot == nil || job.BillingSnapshot.Team || len(subscriptions) == 0 || subscriptions[0] == nil {
+	if job == nil || job.BillingSnapshot == nil || job.BillingSnapshot.Team || job.BillingSnapshot.Enterprise || len(subscriptions) == 0 || subscriptions[0] == nil {
 		return
 	}
 	if err := subscriptions[0].invalidateSubscriptionCaches(job.UserID, job.BillingSnapshot.QuotaGroupID); err != nil {

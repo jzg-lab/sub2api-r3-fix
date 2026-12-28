@@ -10,6 +10,7 @@ import (
 )
 
 type User struct {
+	Enterprise    bool       `json:"enterprise,omitempty"`
 	ID            int64      `json:"id"`
 	Email         string     `json:"email"`
 	Username      string     `json:"username"`
