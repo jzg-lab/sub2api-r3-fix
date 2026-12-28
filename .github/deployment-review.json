@@ -1,20 +1,22 @@
 {
   "status": "approved",
-  "channel": "ordinary",
-  "source": "4c243b19ccd97b43f71702e1a4c603d140f23086",
-  "previous_source": "d354af6d1182d9fd4120d31161cea0559fe2d8c7",
+  "channel": "special",
+  "source": "2c5481d0f6a013cb381fdb2c262a5fa4f2b96e56",
+  "previous_source": "407f5a1dd67fd40acf46c6cf1e867da90871607e",
   "official_version": "0.2.30",
   "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
   "integration_source": "407a6e011592367c4f120483c0652f1619308cbf",
-  "official_evidence": "沿用 docs/upstream-sync-state.md 所记录的官方 v0.2.30 整合范围。本次为本项目路由、个人钱包动效及会员昼夜皮肤更新。",
-  "reviewed_by": "Codex 按用户授权核对生产绿槽 r17.51 到主线合并提交的完整差异。",
-  "summary": "账号路由按手动优先级和倍率集中试运行，冷却后可恢复试流，支持复访缓存判定和试流预览。包含会员昼夜皮肤、银河裂隙和个人钱包动效。",
-  "evidence": "从实际接流 r17.51 核对全部变动。无迁移、业务账务调整、运行配置、插件、构建依赖或执行器变更。原规则保留，现有 settings 可选字段缺省为复访 10 次、冷却 10 分钟，旧版忽略新增字段。复用 Redis 统计，分钟记录 660 秒过期。回到 r17.51 保留迁移 311 及原活动计费，恢复旧试流语义。新统计初期可能处于预热。主线断连追踪已恢复，邮件队列并发首轮失败后独立 50 轮及后端全量复跑通过。路由竞态、真实 PostgreSQL 与 Valkey 过滤集成、Go 增量 lint、前端 3946 项、类型、构建、内嵌测试、Linux amd64 编译、控制器 185 项及候选 24 项通过。上线前另验生产快照、隔离分组规则、新旧版往返和已启用插件。",
+  "official_evidence": "沿用 docs/upstream-sync-state.md 记录的官方 v0.2.30 整合基线。本次仅整合本项目路由、企业合作、会员仪表盘和控制台更新。",
+  "reviewed_by": "Codex 按用户授权审核生产 r17.52 到合并提交的完整差异，仅供专项 CI 与候选登记。",
+  "summary": "分组路由按最近请求统一判断，时间只限制样本年龄，保留手动优先级、同级低倍率和复访预热。新增独立企业身份、指定分组、余额赠金与只读对账，包含会员仪表盘昼夜切换和控制台优化。",
+  "evidence": "主站和 API 站就绪且均报告 0.2.30+r17.52.fast.407f5a1dd67f，匹配固定标签与登记清单。仅新增 312_enterprise.sql 和配套 Ent、企业计费及鉴权，历史迁移、运行配置文件、依赖、插件协议与包不变。分组规则兼容读取，不批量回写，新缓存按账号积累。合并树 Go 全量单测、固定基线 lint、隔离 PostgreSQL 17 从 311 升级与重放、个人充值与企业账务、图像结算、并发去重、Valkey 路由与过滤回归通过。前端冻结安装、3954 项、类型、lint、构建、内嵌资源、Linux amd64 编译、部署工具 185 项和候选工具 24 项通过。生产主机 SSH 未接通，未核对主机账本或执行生产变更。",
   "compatibility": {
-    "data": "unchanged",
-    "config": "unchanged",
+    "data": "reviewed_change",
+    "config": "reviewed_change",
     "plugins": "unchanged",
     "runtime": "unchanged",
-    "rollback": "compatible"
-  }
+    "rollback": "conditional"
+  },
+  "special_plan": "本次只登记。生产执行须另获授权，先核实实际接流提交、备份与账本，确认常驻及封存工具支持 312 和旧版回退限制。仅允许新增 312_enterprise.sql，原文 SHA-256 fa34c3843777294b906fa78fe2795db4027e62648d7a1407340a170d5ea3f6cd，去首尾空白 a061c1893fd557722a0021bed1b901b4308bddb45307140b512d727af43f77b4。先在恢复副本验证迁移与个人权益、企业权限和账务，留存路由设置。验证签名插件、候选及备份后另行准备和确认。完成交接并阻止旧版回退前不开通企业。",
+  "rollback_plan": "尚未开通企业时先核实企业身份、企业表及在途账务无数据，验证旧程序可保留 312 新结构并恢复兼容原版 1–10 分钟的路由设置后，再按批准方案回退。已开通企业或产生企业凭证后禁止直接退至 r17.52。暂停受影响的调用和入账，保留凭证，用企业兼容版本修复并对账。不得删除企业数据或覆盖新账。"
 }
