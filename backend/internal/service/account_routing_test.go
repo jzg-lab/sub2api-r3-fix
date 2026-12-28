@@ -122,9 +122,9 @@ func TestAccountRoutingTrialAppliesImmediateGatesBeforeCacheSampleMinimum(t *tes
 	}
 	status = rule.evaluate(cacheBelowMinimum)
 	require.Equal(t, "warming", status.State)
-	require.Equal(t, trialCacheSamples, status.FollowupTarget)
+	require.Empty(t, status.Reasons)
 	require.Zero(t, rule.trialCooldown(cacheBelowMinimum, rule.quality(cacheBelowMinimum), time.Now().Unix()))
-	cacheBelowMinimum.Successes, cacheBelowMinimum.FollowupSamples = 50, 50
+	cacheBelowMinimum.Successes = 100
 	status = rule.evaluate(cacheBelowMinimum)
 	require.Equal(t, "backup", status.State)
 	require.Equal(t, []string{"cache"}, status.Reasons)
@@ -167,7 +167,7 @@ func TestAccountRoutingUntimedSuccessDoesNotBlockCheaperLine(t *testing.T) {
 	require.Same(t, pool[4], rule.order(pool, cache.stats, false).best(pool[1], pool[4]))
 	sample.FollowupReadTokens = 7999
 	require.Equal(t, "warming", rule.evaluate(sample).State)
-	sample.FollowupSamples = 50
+	sample.QualifiedEarlier = true
 	require.Equal(t, []string{"cache"}, rule.evaluate(sample).Reasons)
 	sample.Failures = 8
 	require.Equal(t, []string{"success"}, rule.evaluate(sample).Reasons)
@@ -504,7 +504,7 @@ func TestAccountRoutingRecoveryAfterIdle(t *testing.T) {
 	require.EqualValues(t, 1, pick(false))
 	cold.FollowupReadTokens = 799
 	require.Equal(t, "warming", r.evaluate(cold).State)
-	cold.FollowupSamples, cold.TrialAttempts = 50, 60
+	cold.QualifiedEarlier = true
 	cache.stats[1] = cold
 	require.Equal(t, []string{"cache"}, r.evaluate(cold).Reasons)
 	require.EqualValues(t, 3, pick(true))
@@ -532,10 +532,10 @@ func TestAccountRoutingUnfilledTrialKeepsCollecting(t *testing.T) {
 	r := DefaultAccountRoutingRule()
 	r.Enabled, r.TrialEnabled = true, true
 	r.WindowMinutes, r.TrialCooldownMinutes = 3, 2
-	s := AccountRecentStats{LastObservedAt: 1000, Successes: 1, TrialAttempts: 12}
+	s := AccountRecentStats{LastObservedAt: 1000, Successes: 12}
 	require.Equal(t, "observing", r.quality(s).state)
 	require.Zero(t, r.trialCooldown(s, r.quality(s), 1180))
-	s.TrialAttempts = 20
+	s.Successes = 20
 	require.Equal(t, "warming", r.quality(s).state)
 	require.Zero(t, r.trialCooldown(s, r.quality(s), 1180))
 }
@@ -548,6 +548,8 @@ func TestAccountRoutingPreviouslySavedRule(t *testing.T) {
 	r, err := settings.GetAccountRoutingRule(context.Background(), 20)
 	require.NoError(t, err)
 	require.Equal(t, 5, r.MinAttempts)
+	require.Equal(t, 360, r.WindowMinutes)
+	require.Equal(t, 100, r.WindowRequests)
 	require.Equal(t, 1.25, r.TrialPct)
 	require.Zero(t, r.MinCachePct)
 	require.Zero(t, r.MaxTTFTSeconds)
@@ -558,6 +560,13 @@ func TestAccountRoutingPreviouslySavedRule(t *testing.T) {
 	require.Equal(t, 10, legacy.MinAttempts)
 	require.True(t, legacy.TrialEnabled)
 	require.Equal(t, 2.0, legacy.TrialPct)
+	wider, err := DecodeAccountRoutingRule(`{"enabled":true,"window_minutes":10,"min_attempts":150}`)
+	require.NoError(t, err)
+	require.Equal(t, 150, wider.WindowRequests)
+	require.Equal(t, 150, wider.MinAttempts)
+	require.Equal(t, 360, wider.WindowMinutes)
+	_, err = DecodeAccountRoutingRule(`{"enabled":true,"window_requests":-1}`)
+	require.Error(t, err)
 }
 
 type routingWindowTestCache struct {
@@ -566,12 +575,12 @@ type routingWindowTestCache struct {
 	fail  bool
 }
 
-func (c *routingWindowTestCache) GetAccountRoutingStats(_ context.Context, _ []int64, _ time.Time, _ AccountRoutingRule, _ int64) (map[int64]AccountRecentStats, map[int64]AccountRecentStats, error) {
+func (c *routingWindowTestCache) GetAccountRoutingStats(_ context.Context, _ []int64, _ time.Time, _ AccountRoutingRule, _ int64) (map[int64]AccountRecentStats, error) {
 	c.calls++
 	if c.fail {
-		return c.stats, c.stats, context.DeadlineExceeded
+		return c.stats, context.DeadlineExceeded
 	}
-	return map[int64]AccountRecentStats{2: c.stats[2], 3: {}}, c.stats, nil
+	return map[int64]AccountRecentStats{2: c.stats[2], 3: {}}, nil
 }
 
 func TestAccountRoutingWindowSharesScoringReadAndRejectsPartialResults(t *testing.T) {
@@ -586,38 +595,41 @@ func TestAccountRoutingWindowSharesScoringReadAndRejectsPartialResults(t *testin
 	require.EqualValues(t, 1, store.calls)
 	require.Contains(t, plan.routingOrder, int64(2))
 	require.NotContains(t, plan.routingOrder, int64(3))
-	require.InDelta(t, 1-cache.stats[3].Reliability(time.Now()), plan.allCandidates[2].errorRate, 1e-8)
+	require.InDelta(t, 1-AccountRecentStats{}.Reliability(time.Now()), plan.allCandidates[2].errorRate, 1e-8)
 	store.fail = true
 	require.Empty(t, routingSelection(ctx).load(ctx, store, pool))
 	_, err := BuildAccountRoutingStatus(ctx, store, accounts, r)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
-func TestAccountRoutingLiveGatesNeverBorrowPastSuccess(t *testing.T) {
+func TestAccountRoutingOneWindow(t *testing.T) {
 	r := DefaultAccountRoutingRule()
 	r.Enabled, r.TrialEnabled, r.MinCachePct, r.MinSuccessPct = true, true, 87, 95
-	s := AccountRecentStats{TrialAttempts: 1000, TrialFollowups: 60, FollowupSamples: 50, FollowupInputTokens: 5000, FollowupReadTokens: 4500}
-	require.Equal(t, "rechecking", r.evaluate(s).State)
-	s.Successes = 1
+	require.Equal(t, 100, r.WindowRequests)
+	require.Equal(t, 360, r.WindowMinutes)
+	s := AccountRecentStats{FollowupSamples: 12, FollowupInputTokens: 10000}
+	for _, tc := range []struct {
+		n, read int64
+		state   string
+	}{{5, 3000, "observing"}, {20, 7500, "warming"}, {35, 8300, "warming"}, {48, 8900, "qualified"}, {99, 8200, "warming"}, {100, 8200, "backup"}} {
+		s.Successes, s.FollowupReadTokens = tc.n, tc.read
+		require.Equal(t, tc.state, r.evaluate(s).State)
+	}
+	s.Successes, s.FollowupReadTokens = 20, 8700
 	require.Equal(t, "qualified", r.evaluate(s).State)
-	s.Failures = 1
+	s.Failures = 2
 	require.Equal(t, []string{"success"}, r.evaluate(s).Reasons)
-	s.Failures, s.QueueRejected = 0, 1
+	s.Failures, s.QueueRejected = 0, 2
 	require.Equal(t, []string{"congestion"}, r.evaluate(s).Reasons)
 	s.QueueRejected, s.TTFTSumMs, s.TTFTCount = 0, 5001, 1
 	require.Equal(t, []string{"ttft"}, r.evaluate(s).Reasons)
 	s.TTFTSumMs = 5000
-	r.MinFollowupSamples = 61
+	r.MinFollowupSamples = 13
 	require.Equal(t, "warming", r.evaluate(s).State)
-	s.TrialFollowups++
-	require.Equal(t, "qualified", r.evaluate(s).State)
-	r.MinSuccessPct, r.MaxTTFTSeconds, r.MinCachePct = 0, 0, 0
-	s.Successes = 0
-	require.Equal(t, "rechecking", r.evaluate(s).State)
-	s.Successes = 1
+	s.FollowupSamples++
 	require.Equal(t, "qualified", r.evaluate(s).State)
 	r.TrialEnabled = false
-	require.Equal(t, "observing", r.evaluate(s).State)
+	require.Equal(t, []string{"cache"}, r.evaluate(s).Reasons)
 }
 
 func TestAccountRoutingTrialRegainsFirstPlace(t *testing.T) {
@@ -642,17 +654,16 @@ func TestAccountRoutingTrialRegainsFirstPlace(t *testing.T) {
 		}
 		return order.best(&b, &a).ID
 	}
-	s := AccountRecentStats{TrialAttempts: 20, Successes: 12, FollowupSamples: 11, FollowupReadTokens: 31871, FollowupInputTokens: 173803, LastObservedAt: time.Now().Unix()}
+	s := AccountRecentStats{Successes: 20, FollowupSamples: 11, FollowupReadTokens: 31871, FollowupInputTokens: 173803, LastObservedAt: time.Now().Unix()}
 	require.Equal(t, b.ID, pick(s, false))
 	require.Equal(t, a.ID, pick(s, true))
-	s.TrialAttempts, s.FollowupSamples, s.FollowupInputTokens, s.FollowupReadTokens = 60, 50, 5000, 4000
+	s.Successes, s.FollowupSamples, s.FollowupInputTokens, s.FollowupReadTokens = 100, 50, 5000, 4000
 	require.Equal(t, b.ID, pick(s, true))
 	s.LastObservedAt -= 601
 	s.LastFollowupAt = s.LastObservedAt
-	s.Successes = 0
 	require.Equal(t, b.ID, pick(s, false))
 	require.Equal(t, a.ID, pick(s, true))
-	s.Successes, s.LastObservedAt = 1, time.Now().Unix()
+	s.LastObservedAt = time.Now().Unix()
 	require.Equal(t, a.ID, pick(s, true), "a first turn must not restart the old cache cooldown")
 	require.Equal(t, b.ID, pick(s, false))
 	s.TTFTCount, s.TTFTSumMs = 1, 6000
@@ -662,7 +673,7 @@ func TestAccountRoutingTrialRegainsFirstPlace(t *testing.T) {
 	require.Equal(t, b.ID, pick(s, true), "a new low-cache follow-up restarts cooldown")
 	s.FollowupReadTokens = 4350
 	require.Equal(t, a.ID, pick(s, false))
-	s.Failures = 1
+	s.Successes, s.Failures = 89, 11
 	s.LastObservedAt = time.Now().Unix()
 	require.Equal(t, b.ID, pick(s, true))
 }

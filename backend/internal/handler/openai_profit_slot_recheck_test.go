@@ -166,6 +166,14 @@ func (r *routingQueueCache) RecordAccountAttempt(_ context.Context, _ int64, o s
 	return nil
 }
 
+func TestAccountRoutingFirstTurnCarriesFilterIdentity(t *testing.T) {
+	key := &service.APIKey{UserID: 7, GroupID: new(int64(37))}
+	first := routingFollowup(key, "model", false)
+	require.Equal(t, &service.AccountFollowup{GroupID: 37, UserID: 7, Model: "model", FirstTurn: true}, first)
+	require.False(t, routingFollowup(key, "model", true).FirstTurn)
+	require.Nil(t, routingFollowup(nil, "model", true))
+}
+
 func TestOpenAIAccountQueueRejectionObservation(t *testing.T) {
 	cache := &routingQueueCache{}
 	gw := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, cache, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)

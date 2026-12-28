@@ -3,42 +3,27 @@ package service
 import (
 	"context"
 	"errors"
-	"maps"
 	"math"
 	"math/rand"
 	"sort"
 	"time"
 )
 
-const trialCacheSamples = 50
-
-type accountRecentWindowCache interface {
-	GetAccountRoutingStats(context.Context, []int64, time.Time, AccountRoutingRule, int64) (map[int64]AccountRecentStats, map[int64]AccountRecentStats, error)
+type accountRoutingStatsCache interface {
+	GetAccountRoutingStats(context.Context, []int64, time.Time, AccountRoutingRule, int64) (map[int64]AccountRecentStats, error)
 }
 
-func loadRoutingStats(ctx context.Context, cache GatewayCache, ids []int64, rule AccountRoutingRule, groupID int64) (map[int64]AccountRecentStats, map[int64]AccountRecentStats, error) {
-	if rule.Enabled && (rule.TrialEnabled || rule.WindowMinutes != 10) && len(ids) != 0 {
-		store, ok := cache.(accountRecentWindowCache)
-		if !ok {
-			return nil, nil, errors.New("account stats window unavailable")
-		}
-		ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-		defer cancel()
-		window, recent, err := store.GetAccountRoutingStats(ctx, ids, time.Now(), rule, groupID)
-		// Expired short-window samples cannot promote a route or end a failed trial's cooldown.
-		if err == nil && rule.TrialEnabled && rule.WindowMinutes < 10 {
-			for id, s := range window {
-				if s.Successes+s.Failures == 0 && (s.LastObservedAt > 0 || s.LastQueueRejectedAt > 0) {
-					q := rule.quality(recent[id])
-					s.trialHealthFailed = q.slow || q.unreliable || q.congested
-					window[id] = s
-				}
-			}
-		}
-		return window, recent, err
+func loadRoutingStats(ctx context.Context, cache GatewayCache, ids []int64, rule AccountRoutingRule, groupID int64) (map[int64]AccountRecentStats, error) {
+	if !rule.Enabled || len(ids) == 0 {
+		return LoadAccountRecentStats(ctx, cache, ids)
 	}
-	recent, err := LoadAccountRecentStats(ctx, cache, ids)
-	return recent, recent, err
+	store, ok := cache.(accountRoutingStatsCache)
+	if !ok {
+		return nil, errors.New("account routing stats unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	return store.GetAccountRoutingStats(ctx, ids, time.Now(), rule, groupID)
 }
 
 // AccountRoutingStatus is a group-wide preview, before request-specific
@@ -47,7 +32,6 @@ type AccountRoutingStatus struct {
 	State                string                 `json:"state"`
 	UnavailableReason    string                 `json:"unavailable_reason,omitempty"`
 	Reasons              []string               `json:"reasons,omitempty"`
-	FollowupTarget       int                    `json:"followup_target,omitempty"`
 	TrialRank            int                    `json:"trial_rank,omitempty"`
 	TrialCooldownSeconds int64                  `json:"trial_cooldown_seconds,omitempty"`
 	TrialSkipReason      string                 `json:"trial_skip_reason,omitempty"`
@@ -58,9 +42,8 @@ type AccountRoutingStatus struct {
 
 // Keep the hot path independent of the admin view's pointers and reason strings.
 type accountRoutingQuality struct {
-	state                                 string
-	followupTarget                        int
-	slow, unreliable, congested, lowCache bool
+	state                                               string
+	slow, unreliable, congested, lowCache, insufficient bool
 }
 
 func (r AccountRoutingRule) quality(s AccountRecentStats) accountRoutingQuality {
@@ -77,41 +60,42 @@ func (r AccountRoutingRule) quality(s AccountRecentStats) accountRoutingQuality 
 		q.state = "backup"
 		return q
 	}
-	// Only the sample gate uses retained attempts. Live ratios never borrow old successes.
-	if attempts < int64(r.MinAttempts) && (!r.TrialEnabled || s.TrialAttempts < int64(r.MinAttempts)) {
+	if attempts < int64(r.MinAttempts) {
 		return accountRoutingQuality{state: "observing"}
 	}
-	if r.MinCachePct > 0 {
-		read, input := s.CacheReadTokens, s.InputTokens
-		if r.TrialEnabled {
-			read, input = s.FollowupReadTokens, s.FollowupInputTokens
-		}
-		q.lowCache = input == 0 || float64(read)/float64(input) < r.MinCachePct/100
-		if r.TrialEnabled {
-			// A good sample can pass early. Give a cold start the full window before cooldown.
-			target := min(r.MinFollowupSamples, trialCacheSamples)
-			if q.lowCache {
-				target = trialCacheSamples
+	if r.MinCachePct == 0 {
+		return q
+	}
+	full := attempts+s.QueueRejected >= int64(r.WindowRequests)
+	read, input := s.CacheReadTokens, s.InputTokens
+	if r.TrialEnabled {
+		read, input = s.FollowupReadTokens, s.FollowupInputTokens
+		if s.FollowupSamples < int64(r.MinFollowupSamples) {
+			if full {
+				return accountRoutingQuality{state: "backup", insufficient: true}
 			}
-			if r.MinFollowupSamples > trialCacheSamples && s.TrialFollowups < int64(r.MinFollowupSamples) {
-				return accountRoutingQuality{state: "warming", followupTarget: r.MinFollowupSamples}
-			}
-			if s.FollowupSamples < int64(target) {
-				return accountRoutingQuality{state: "warming", followupTarget: target}
-			}
+			return accountRoutingQuality{state: "warming"}
 		}
 	}
+	q.lowCache = input == 0 || float64(read)/float64(input) < r.MinCachePct/100
 	if q.lowCache {
+		// A cold start gets the whole request window. An established line loses its rank immediately.
+		if r.TrialEnabled && !s.QualifiedEarlier && !full {
+			return accountRoutingQuality{state: "warming"}
+		}
 		q.state = "backup"
-	} else if r.TrialEnabled && s.Successes == 0 {
-		q.state = "rechecking"
 	}
 	return q
 }
 
+// Check prior eligibility only while a cold line can still be collecting samples.
+func (r AccountRoutingRule) Qualified(s AccountRecentStats) bool {
+	return r.quality(s).state == "qualified"
+}
+
 func (r AccountRoutingRule) evaluate(stats AccountRecentStats) AccountRoutingStatus {
 	q := r.quality(stats)
-	status := AccountRoutingStatus{State: q.state, Stats: stats.View(), FollowupTarget: q.followupTarget}
+	status := AccountRoutingStatus{State: q.state, Stats: stats.View()}
 	if q.slow {
 		status.Reasons = append(status.Reasons, "ttft")
 	}
@@ -120,6 +104,9 @@ func (r AccountRoutingRule) evaluate(stats AccountRecentStats) AccountRoutingSta
 	}
 	if q.congested {
 		status.Reasons = append(status.Reasons, "congestion")
+	}
+	if q.insufficient {
+		status.Reasons = append(status.Reasons, "followups")
 	}
 	if q.lowCache {
 		status.Reasons = append(status.Reasons, "cache")
@@ -130,7 +117,8 @@ func (r AccountRoutingRule) evaluate(stats AccountRecentStats) AccountRoutingSta
 func (r AccountRoutingRule) trialCooldown(s AccountRecentStats, q accountRoutingQuality, now int64) int64 {
 	cooldown := int64(r.TrialCooldownMinutes) * 60
 	last := s.LastObservedAt
-	if q.slow || q.unreliable || q.congested || s.ConsecutiveFailures > 0 || s.trialHealthFailed {
+	expiredRejection := r.MinSuccessPct > 0 && s.LastQueueRejectedAt > last && s.QueueRejected == 0
+	if q.slow || q.unreliable || q.congested || q.insufficient || s.ConsecutiveFailures > 0 || expiredRejection {
 		if r.MinSuccessPct > 0 && s.LastQueueRejectedAt > last {
 			last = s.LastQueueRejectedAt
 		}
@@ -143,10 +131,10 @@ func (r AccountRoutingRule) trialCooldown(s AccountRecentStats, q accountRouting
 	if last == 0 {
 		return cooldown
 	}
-	if left := last + cooldown - now; left > 0 {
-		return left
+	if last+cooldown <= now {
+		return 0
 	}
-	return 0
+	return last + cooldown - now
 }
 
 func accountRoutingRate(a *Account, now time.Time) float64 {
@@ -297,12 +285,9 @@ func BuildAccountRoutingStatus(ctx context.Context, cache GatewayCache, accounts
 
 func BuildAccountRoutingStatusForGroup(ctx context.Context, cache GatewayCache, groupID int64, accounts []Account, rule AccountRoutingRule) (map[int64]AccountRoutingStatus, error) {
 	pool, ids := routingPool(accounts)
-	stats, _, err := loadRoutingStats(ctx, cache, ids, rule, groupID)
+	stats, err := loadRoutingStats(ctx, cache, ids, rule, groupID)
 	if err != nil {
 		return nil, err
-	}
-	if groupID > 0 && rule.CacheFilter.Enabled {
-		stats = accountRecentStatsWithCacheFilter(ctx, cache, groupID, rule.WindowMinutes, ids, stats)
 	}
 	result := make(map[int64]AccountRoutingStatus, len(pool))
 	now := time.Now()
@@ -402,46 +387,25 @@ func routingSelection(ctx context.Context) accountRoutingSelection {
 	return v
 }
 
-func (r accountRoutingSelection) stats(ctx context.Context, cache GatewayCache, accounts []*Account) (window, recent map[int64]AccountRecentStats) {
+func (r accountRoutingSelection) stats(ctx context.Context, cache GatewayCache, accounts []*Account) map[int64]AccountRecentStats {
 	ids := make([]int64, 0, len(accounts))
 	for _, a := range accounts {
 		if a != nil && a.Type == AccountTypeAPIKey {
 			ids = append(ids, a.ID)
 		}
 	}
-	window, recent, err := loadRoutingStats(ctx, cache, ids, r.rule, r.groupID)
+	stats, err := loadRoutingStats(ctx, cache, ids, r.rule, r.groupID)
 	if err != nil {
-		return nil, nil
+		return nil
 	}
-	// Trial follow-ups were already filtered atomically with the sample read.
-	if r.rule.Enabled && !r.rule.TrialEnabled && r.rule.CacheFilter.Enabled && r.groupID > 0 {
-		window = accountRecentStatsWithCacheFilter(ctx, cache, r.groupID, r.rule.WindowMinutes, ids, window)
-	}
-	return window, recent
+	return stats
 }
 
 func (r accountRoutingSelection) load(ctx context.Context, cache GatewayCache, accounts []*Account) accountRoutingOrder {
 	if !r.rule.Enabled || len(accounts) < 2 {
 		return nil
 	}
-	window, _ := r.stats(ctx, cache, accounts)
-	return r.rule.order(accounts, window, r.trial)
-}
-
-func accountRecentStatsWithCacheFilter(ctx context.Context, cache GatewayCache, groupID int64, windowMinutes int, accountIDs []int64, stats map[int64]AccountRecentStats) map[int64]AccountRecentStats {
-	store, ok := cache.(AccountCacheFilterAdjustmentCache)
-	if !ok || groupID <= 0 || len(accountIDs) == 0 || len(stats) == 0 {
-		return stats
-	}
-	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	defer cancel()
-	adjustments, err := store.GetAccountCacheFilterAdjustments(ctx, groupID, windowMinutes, accountIDs)
-	if err != nil || len(adjustments) == 0 {
-		return stats
-	}
-	filtered := maps.Clone(stats)
-	adjustAccountRecentStats(filtered, adjustments)
-	return filtered
+	return r.rule.order(accounts, r.stats(ctx, cache, accounts), r.trial)
 }
 
 func (r accountRoutingSelection) prefer(ctx context.Context, cache GatewayCache, selected *Account, keys []*Account) *Account {

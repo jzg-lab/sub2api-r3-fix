@@ -13,6 +13,7 @@ import (
 // and only applies while this group's custom routing is enabled.
 type AccountRoutingRule struct {
 	Enabled              bool                   `json:"enabled"`
+	WindowRequests       int                    `json:"window_requests"`
 	WindowMinutes        int                    `json:"window_minutes"`
 	MaxTTFTSeconds       float64                `json:"max_ttft_seconds"`
 	MinSuccessPct        float64                `json:"min_success_pct"`
@@ -35,8 +36,12 @@ type AccountCacheFilterRule struct {
 }
 
 const (
-	CacheFilterMinutes  = "minutes"
-	CacheFilterRequests = "requests"
+	DefaultRoutingRequests = 100
+	MaxRoutingRequests     = 1000
+	DefaultRoutingMinutes  = 360
+	MaxRoutingMinutes      = 1440
+	CacheFilterMinutes     = "minutes"
+	CacheFilterRequests    = "requests"
 )
 
 // Rules saved before rolling windows had only an enable flag.
@@ -66,16 +71,23 @@ func AccountRoutingRuleForDecode() AccountRoutingRule {
 
 func DefaultAccountRoutingRule() AccountRoutingRule {
 	r := AccountRoutingRuleForDecode()
-	r.WindowMinutes, r.MaxTTFTSeconds, r.MinSuccessPct, r.MinCachePct = 10, 5, 90, 80
+	r.WindowRequests = DefaultRoutingRequests
+	r.WindowMinutes, r.MaxTTFTSeconds, r.MinSuccessPct, r.MinCachePct = DefaultRoutingMinutes, 5, 90, 80
 	r.MinAttempts, r.TrialPct = 20, 5
 	return r.Normalize()
 }
 
 func (r AccountRoutingRule) Valid() bool {
-	return r.Normalize().CacheFilter.valid() && r.WindowMinutes >= 1 && r.WindowMinutes <= 10 &&
+	return r.valid(MaxRoutingRequests)
+}
+
+func (r AccountRoutingRule) valid(maxRequests int) bool {
+	return r.Normalize().CacheFilter.valid() && r.WindowMinutes >= 1 && r.WindowMinutes <= MaxRoutingMinutes &&
+		r.WindowRequests >= 1 && r.WindowRequests <= maxRequests && r.MinAttempts <= r.WindowRequests &&
+		(!r.TrialEnabled || r.MinCachePct == 0 || r.MinFollowupSamples <= r.WindowRequests) &&
 		r.MaxTTFTSeconds >= 0 && r.MaxTTFTSeconds <= 600 &&
 		r.MinSuccessPct >= 0 && r.MinSuccessPct <= 100 && r.MinCachePct >= 0 && r.MinCachePct <= 100 &&
-		r.MinAttempts >= 0 && r.MinAttempts <= 1000000 && r.TrialPct >= 0 && r.TrialPct <= 100 &&
+		r.MinAttempts >= 0 && r.TrialPct >= 0 && r.TrialPct <= 100 &&
 		r.MinFollowupSamples >= 1 && r.MinFollowupSamples <= 1000000 &&
 		r.TrialCooldownMinutes >= 1 && r.TrialCooldownMinutes <= 10 &&
 		(!r.TrialEnabled || (r.MinAttempts > 0 && r.TrialPct > 0))
@@ -115,10 +127,36 @@ func (s *SettingService) GetAccountRoutingRule(ctx context.Context, id int64) (A
 	if err != nil {
 		return AccountRoutingRule{}, err
 	}
-	// Older persisted rules inherited the former on/2% defaults for omitted fields.
+	return DecodeAccountRoutingRule(raw)
+}
+
+// Old clients and stored rules used minutes for short-term health only.
+// Preserve their minimums without making that short window the new age limit.
+func (r *AccountRoutingRule) UnmarshalJSON(data []byte) error {
+	type plain AccountRoutingRule
+	input := struct {
+		*plain
+		Count json.RawMessage `json:"window_requests"`
+	}{plain: (*plain)(r)}
+	if err := json.Unmarshal(data, &input); err != nil {
+		return err
+	}
+	if input.Count != nil {
+		r.WindowRequests = 0
+		return json.Unmarshal(input.Count, &r.WindowRequests)
+	}
+	r.WindowRequests = max(DefaultRoutingRequests, max(r.MinAttempts, r.MinFollowupSamples))
+	if r.WindowMinutes > 0 && r.WindowMinutes <= 10 {
+		r.WindowMinutes = DefaultRoutingMinutes
+	}
+	return nil
+}
+
+func DecodeAccountRoutingRule(raw string) (AccountRoutingRule, error) {
 	rule := DefaultAccountRoutingRule()
 	rule.MinAttempts, rule.TrialEnabled, rule.TrialPct = 10, true, 2
-	if json.Unmarshal([]byte(raw), &rule) != nil || !rule.Valid() {
+	// A preexisting minimum may exceed the limit on new windows.
+	if err := json.Unmarshal([]byte(raw), &rule); err != nil || !rule.valid(1000000) {
 		return AccountRoutingRule{}, errors.New("invalid account routing rule")
 	}
 	return rule, nil

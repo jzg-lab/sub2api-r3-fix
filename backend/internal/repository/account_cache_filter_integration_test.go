@@ -75,25 +75,22 @@ func TestRollingCacheFilterPostgres(t *testing.T) {
 	add(0, 100, "other", at.Add(time.Minute))
 	cache := &gatewayCache{rdb: integrationRedis}
 	// Native runs use fresh databases with recurring numeric IDs and a shared test Redis.
-	keysToClear := []string{trialStatsKey(aid), accountRecentStatsKey(aid), accountCacheFilterAdjustmentKey(gid)}
+	keysToClear := []string{routingSamplesKey(aid), accountRecentStatsKey(aid), accountCacheFilterAdjustmentKey(gid)}
 	require.NoError(t, integrationRedis.Del(ctx, keysToClear...).Err())
 	t.Cleanup(func() {
 		require.NoError(t, integrationRedis.Del(context.Background(), keysToClear...).Err())
 	})
-	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, gid, 10, nil, time.Minute))
+	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, gid, service.DefaultRoutingMinutes, nil, time.Minute))
 	for _, model := range []string{"one", "other"} {
 		o := service.AccountAttemptObservation{Success: true, Followup: &service.AccountFollowup{GroupID: gid, UserID: users[0], Model: model}, InputTokens: 10000, CacheReadTokens: 1000}
 		require.NoError(t, cache.RecordAccountAttempt(ctx, aid, o, at))
 	}
 	snapshot := evaluate(now)
-	require.EqualValues(t, 200000, snapshot[aid].InputTokens)
-	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, gid, 10, snapshot, time.Minute))
-	adjustments, err := cache.GetAccountCacheFilterAdjustments(ctx, gid, 10, []int64{aid})
-	require.NoError(t, err)
-	require.EqualValues(t, 200000, adjustments[aid].InputTokens)
+	require.Equal(t, service.AccountCacheFilterAdjustment{cacheSampleTag(gid, aid, users[0], "one", at)}, snapshot[aid])
+	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, gid, service.DefaultRoutingMinutes, snapshot, time.Minute))
 	rule := service.DefaultAccountRoutingRule()
 	rule.TrialEnabled, rule.CacheFilter.Enabled = true, true
-	filtered, _, err := cache.GetAccountRoutingStats(ctx, []int64{aid}, now, rule, gid)
+	filtered, err := cache.GetAccountRoutingStats(ctx, []int64{aid}, now, rule, gid)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, filtered[aid].FilteredFollowups)
 	require.EqualValues(t, 1, filtered[aid].FollowupSamples)
@@ -128,11 +125,11 @@ func TestRollingCacheFilterPostgres(t *testing.T) {
 	require.Empty(t, evaluate(now))
 	checkFacts(0)
 	configure("requests", 80, true)
-	require.EqualValues(t, 200000, evaluate(now)[aid].InputTokens)
+	require.Len(t, evaluate(now)[aid], 1)
 	// Forced cache billing is not an eligible request, even at the head of the line.
 	add(0, 100, "one", now.Add(-time.Minute))
 	exec(`UPDATE usage_logs SET force_cache_billing=true WHERE group_id=$1 AND created_at=$2`, gid, now.Add(-time.Minute))
-	require.EqualValues(t, 200000, evaluate(now)[aid].InputTokens)
+	require.Len(t, evaluate(now)[aid], 1)
 	// Same timestamp: newest 80 records win by ID. No prior cooldown or streak.
 	for i := 0; i < 4; i++ {
 		add(i, 90, "one", at)
@@ -142,12 +139,12 @@ func TestRollingCacheFilterPostgres(t *testing.T) {
 	for i, rate := range []int{10, 88, 90, 92} {
 		add(i, rate, "one", now)
 	}
-	require.EqualValues(t, 200000, evaluate(now.Add(2 * time.Minute))[aid].InputTokens)
+	require.Len(t, evaluate(now.Add(2 * time.Minute))[aid], 1)
 	configure("requests", 80, false)
 	require.Empty(t, evaluate(now.Add(2*time.Minute)))
 	checkFacts(0)
 	configure("requests", 80, true)
-	require.EqualValues(t, 200000, evaluate(now.Add(2 * time.Minute))[aid].InputTokens)
+	require.Len(t, evaluate(now.Add(2 * time.Minute))[aid], 1)
 	require.NoError(t, r.ReleaseAccountCacheFilter(ctx, gid, aid, users[0], "one", now.Add(2*time.Minute), service.AccountCacheFilterManualCooldown))
 	require.Empty(t, evaluate(now.Add(3*time.Minute)))
 	configure("requests", 80, false)

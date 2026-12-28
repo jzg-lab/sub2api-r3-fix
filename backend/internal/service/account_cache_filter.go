@@ -16,11 +16,8 @@ const (
 const AccountCacheFilterManualCooldown = 10 * time.Minute
 const AccountCacheFilterSnapshotTTL = 75 * time.Second
 
-type AccountCacheFilterAdjustment struct {
-	FollowupBuckets []string `json:"-"`
-	CacheReadTokens int64    `json:"cache_read_tokens"`
-	InputTokens     int64    `json:"input_tokens"`
-}
+// Opaque group/account/user/model/minute tags, matched only against samples in this selection.
+type AccountCacheFilterAdjustment []uint64
 
 type AccountCacheFilterSnapshot struct {
 	WindowMinutes int
@@ -70,7 +67,6 @@ type AccountCacheFilterRepository interface {
 
 type AccountCacheFilterAdjustmentCache interface {
 	SetAccountCacheFilterAdjustments(context.Context, int64, int, map[int64]AccountCacheFilterAdjustment, time.Duration) error
-	GetAccountCacheFilterAdjustments(context.Context, int64, int, []int64) (map[int64]AccountCacheFilterAdjustment, error)
 }
 
 // AssessAccountCacheFilter compares each sufficiently sampled user with the
@@ -149,24 +145,4 @@ func cacheFilterNonNegativeInt64(value int64) int64 {
 		return 0
 	}
 	return value
-}
-
-func adjustAccountRecentStats(stats map[int64]AccountRecentStats, adjustments map[int64]AccountCacheFilterAdjustment) {
-	for id, adjustment := range adjustments {
-		stat, ok := stats[id]
-		if !ok || (adjustment.InputTokens <= 0 && adjustment.CacheReadTokens <= 0) {
-			continue
-		}
-		stat.RawInputTokens, stat.RawCacheReadTokens = stat.InputTokens, stat.CacheReadTokens
-		stat.CacheFilterApplied = true
-		subtract := func(total, excluded int64) int64 {
-			return total - min(total, cacheFilterNonNegativeInt64(excluded))
-		}
-		stat.InputTokens = subtract(stat.InputTokens, adjustment.InputTokens)
-		stat.CacheReadTokens = subtract(stat.CacheReadTokens, adjustment.CacheReadTokens)
-		if stat.InputTokens < stat.CacheReadTokens {
-			stat.InputTokens = stat.CacheReadTokens
-		}
-		stats[id] = stat
-	}
 }

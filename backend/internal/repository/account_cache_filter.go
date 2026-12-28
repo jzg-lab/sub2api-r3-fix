@@ -42,8 +42,8 @@ func readAccountCacheFilterRules(ctx context.Context, db interface {
 		if err != nil || id <= 0 {
 			continue
 		}
-		rule := service.DefaultAccountRoutingRule()
-		if err := json.Unmarshal([]byte(raw), &rule); err != nil || !rule.Valid() {
+		rule, err := service.DecodeAccountRoutingRule(raw)
+		if err != nil {
 			continue
 		}
 		rules[id] = accountCacheFilterGroupRule{routingWindow: rule.WindowMinutes, rule: rule.CacheFilter}
@@ -230,33 +230,30 @@ func loadAccountCacheFilterAdjustments(ctx context.Context, db interface {
 		return result, nil
 	}
 	rows, err := db.QueryContext(ctx, `
-SELECT p.group_id,p.account_id,p.read_tokens,p.input_tokens,p.user_id,p.model,p.bucket_start
+SELECT p.group_id,p.account_id,p.user_id,p.model,p.bucket_start
 FROM account_cache_filter_buckets p
 WHERE p.group_id = ANY($2) AND p.evaluated_at > $1::timestamptz - $3 * INTERVAL '1 second'
- AND p.bucket_start > date_trunc('minute',$1::timestamptz)-INTERVAL '6 hours'
- AND p.bucket_start <= date_trunc('minute',$1::timestamptz)`, now, pq.Array(groups), service.AccountCacheFilterSnapshotTTL.Seconds())
+ AND p.bucket_start >= date_trunc('minute',$1::timestamptz)-$4 * INTERVAL '1 minute'
+ AND p.bucket_start <= date_trunc('minute',$1::timestamptz)`, now, pq.Array(groups), service.AccountCacheFilterSnapshotTTL.Seconds(), service.MaxRoutingMinutes)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var groupID, accountID, read, input, userID int64
+		var groupID, accountID, userID int64
 		var model string
 		var bucket time.Time
-		if err := rows.Scan(&groupID, &accountID, &read, &input, &userID, &model, &bucket); err != nil {
+		if err := rows.Scan(&groupID, &accountID, &userID, &model, &bucket); err != nil {
 			return nil, err
+		}
+		if now.Sub(bucket) >= time.Duration(windowByGroup[groupID]+1)*time.Minute {
+			continue
 		}
 		if result[groupID] == nil {
 			result[groupID] = make(map[int64]service.AccountCacheFilterAdjustment)
 		}
-		adjustment := result[groupID][accountID]
-		// The overall rate stays on the live window. Trial filtering follows the retained samples.
-		if now.Unix()/60-bucket.Unix()/60 < int64(windowByGroup[groupID]) {
-			adjustment.CacheReadTokens += read
-			adjustment.InputTokens += input
-		}
-		adjustment.FollowupBuckets = append(adjustment.FollowupBuckets, followupBucketKey(groupID, accountID, userID, model, bucket))
-		result[groupID][accountID] = adjustment
+		tag := cacheSampleTag(groupID, accountID, userID, model, bucket)
+		result[groupID][accountID] = append(result[groupID][accountID], tag)
 	}
 	return result, rows.Err()
 }

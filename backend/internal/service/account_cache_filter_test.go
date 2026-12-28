@@ -36,33 +36,6 @@ func TestAssessAccountCacheFilterComparesUsersEqually(t *testing.T) {
 	require.NotContains(t, assessments, int64(0))
 }
 
-func TestAdjustAccountRecentStatsPreservesRawRatesAndBoundsFilteredValues(t *testing.T) {
-	stats := map[int64]AccountRecentStats{
-		1: {Successes: 3, InputTokens: 200, CacheReadTokens: 100},
-		2: {InputTokens: 10, CacheReadTokens: 8},
-	}
-
-	adjustAccountRecentStats(stats, map[int64]AccountCacheFilterAdjustment{
-		1: {InputTokens: 100, CacheReadTokens: 10},
-		2: {InputTokens: 100, CacheReadTokens: 100},
-	})
-
-	filtered := stats[1]
-	require.True(t, filtered.CacheFilterApplied)
-	require.EqualValues(t, 200, filtered.RawInputTokens)
-	require.EqualValues(t, 100, filtered.RawCacheReadTokens)
-	require.EqualValues(t, 100, filtered.InputTokens)
-	require.EqualValues(t, 90, filtered.CacheReadTokens)
-	require.InDelta(t, 0.5, *filtered.View().RawCacheHitRate, 0.0001)
-	require.InDelta(t, 0.9, *filtered.View().CacheHitRate, 0.0001)
-
-	bounded := stats[2]
-	require.True(t, bounded.CacheFilterApplied)
-	require.GreaterOrEqual(t, bounded.InputTokens, bounded.CacheReadTokens)
-	require.GreaterOrEqual(t, bounded.CacheReadTokens, int64(0))
-	require.GreaterOrEqual(t, bounded.InputTokens, int64(0))
-}
-
 func TestAssessAccountCacheFilterPeerVariance(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

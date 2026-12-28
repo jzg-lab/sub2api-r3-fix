@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -11,7 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-var recordAccountAttemptScript = redis.NewScript(trialStatsLua + `
+var recordAccountAttemptScript = redis.NewScript(recordRoutingLua + `
 local now = tonumber(ARGV[1])
 local bucket = math.floor(now / 60)
 local times = redis.call('HMGET', KEYS[1], 'at', 'queue_at')
@@ -56,7 +55,6 @@ if now >= last then
   redis.call('HSET', KEYS[1], 'at', ARGV[1])
 end
 redis.call('EXPIRE', KEYS[1], 660)
-` + recordTrialLua + `
 return 1
 `)
 
@@ -73,31 +71,20 @@ func (c *gatewayCache) RecordAccountAttempt(ctx context.Context, id int64, obser
 	if observation.FirstTokenMs != nil {
 		ttft = max(-1, *observation.FirstTokenMs)
 	}
-	keys := make([]string, 1, 2)
-	keys[0] = accountRecentStatsKey(id)
-	if !observation.SkipTrial && observation.FailureKind != service.AccountQueueRejected {
-		keys = append(keys, trialStatsKey(id))
+	keys := []string{accountRecentStatsKey(id)}
+	f := observation.Followup
+	warm := f != nil && !f.FirstTurn && observation.Success && observation.InputTokens > 0
+	var sample []byte
+	if !observation.SkipRouting {
+		key := routingSamplesKey(id)
+		keys = append(keys, key, key+":limit")
+		sample = encodeRoutingSample(id, now, observation, warm, ttft)
 	}
-	var tag string
-	if f := observation.Followup; f != nil && f.GroupID > 0 && f.UserID > 0 {
-		tag = followupBucketKey(f.GroupID, id, f.UserID, f.Model, now)
-	}
-	return recordAccountAttemptScript.Run(ctx, c.rdb, keys, now.Unix(), success, max(0, observation.CacheReadTokens), max(0, observation.InputTokens), ttft, observation.FailureKind, observation.Followup != nil, tag).Err()
+	return recordAccountAttemptScript.Run(ctx, c.rdb, keys, now.Unix(), success, max(0, observation.CacheReadTokens), max(0, observation.InputTokens), ttft, observation.FailureKind, warm, sample, defaultHistoryBytes, service.MaxRoutingMinutes*60).Err()
 }
 
 func (c *gatewayCache) GetAccountRecentStats(ctx context.Context, ids []int64, now time.Time) (map[int64]service.AccountRecentStats, error) {
-	window, _, err := c.GetAccountRoutingStats(ctx, ids, now, service.AccountRoutingRule{WindowMinutes: 10}, 0)
-	return window, err
-}
-
-// The default scorer and group rules share one pipeline, even for shorter windows.
-func (c *gatewayCache) GetAccountRoutingStats(ctx context.Context, ids []int64, now time.Time, rule service.AccountRoutingRule, groupID int64) (window, recent map[int64]service.AccountRecentStats, err error) {
-	minutes := rule.WindowMinutes
-	window = make(map[int64]service.AccountRecentStats, len(ids))
-	recent = window
-	if minutes != 10 {
-		recent = make(map[int64]service.AccountRecentStats, len(ids))
-	}
+	recent := make(map[int64]service.AccountRecentStats, len(ids))
 	pipe := c.rdb.Pipeline()
 	commands := make(map[int64]*redis.MapStringStringCmd, len(ids))
 	for _, id := range ids {
@@ -107,37 +94,13 @@ func (c *gatewayCache) GetAccountRoutingStats(ctx context.Context, ids []int64, 
 			}
 		}
 	}
-	if len(commands) == 0 {
-		return window, recent, nil
-	}
-	var history *redis.Cmd
-	var keys []string
-	var args []any
-	if rule.TrialEnabled {
-		if !rule.CacheFilter.Enabled {
-			groupID = 0
-		}
-		keys = make([]string, 1, len(ids)+1)
-		keys[0] = accountCacheFilterAdjustmentKey(groupID)
-		args = make([]any, 3, len(ids)+3)
-		args[0], args[1], args[2] = now.Unix()/60, groupID, minutes
-		for _, id := range ids {
-			keys = append(keys, trialStatsKey(id))
-			args = append(args, id)
-		}
-		history = readTrialStats.EvalSha(ctx, pipe, keys, args...)
-	}
 	if _, err := pipe.Exec(ctx); err != nil {
-		if history == nil || !redis.HasErrorPrefix(err, "NOSCRIPT") {
-			return nil, nil, err
-		}
-		history = readTrialStats.Eval(ctx, c.rdb, keys, args...)
+		return nil, err
 	}
 	end := now.Unix() / 60
 	for id, command := range commands {
 		fields := command.Val()
 		stat := service.AccountRecentStats{}
-		// A short quality window must not end a longer trial cooldown early.
 		if at, _ := strconv.ParseInt(fields["at"], 10, 64); at > now.Unix()-600 && at <= now.Unix() {
 			stat.LastObservedAt = at
 			stat.ConsecutiveFailures, _ = strconv.ParseInt(fields["streak"], 10, 64)
@@ -147,7 +110,6 @@ func (c *gatewayCache) GetAccountRoutingStats(ctx context.Context, ids []int64, 
 				stat.LastQueueRejectedAt = at
 			}
 		}
-		full := stat
 		for field, raw := range fields {
 			minuteRaw, name, ok := strings.Cut(field, ":")
 			if !ok {
@@ -161,40 +123,11 @@ func (c *gatewayCache) GetAccountRoutingStats(ctx context.Context, ids []int64, 
 			if err != nil || value < 0 {
 				continue
 			}
-			if minute > end-int64(minutes) {
-				addRecentStat(&stat, name, value)
-			}
-			if minutes != 10 {
-				addRecentStat(&full, name, value)
-			}
+			addRecentStat(&stat, name, value)
 		}
-		window[id] = stat
-		if minutes != 10 {
-			recent[id] = full
-		}
+		recent[id] = stat
 	}
-	if history != nil {
-		totals, err := history.Int64Slice()
-		if err != nil {
-			return nil, nil, err
-		}
-		const fields = 7
-		if len(totals) != fields*len(ids) {
-			return nil, nil, errors.New("incomplete route sample counts")
-		}
-		for i, id := range ids {
-			if id <= 0 {
-				continue
-			}
-			row := totals[fields*i:]
-			stat := window[id]
-			stat.TrialAttempts, stat.TrialFollowups = row[0], row[1]
-			stat.FollowupSamples, stat.FollowupReadTokens, stat.FollowupInputTokens = row[2], row[3], row[4]
-			stat.FilteredFollowups, stat.LastFollowupAt = row[5], row[6]
-			window[id] = stat
-		}
-	}
-	return window, recent, nil
+	return recent, nil
 }
 
 func addRecentStat(stat *service.AccountRecentStats, name string, value int64) {

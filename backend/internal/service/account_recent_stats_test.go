@@ -105,9 +105,9 @@ func TestRecentAccountCacheIgnoresBillingSubstitution(t *testing.T) {
 	require.True(t, cache.observations[1].Success)
 	require.Zero(t, cache.observations[1].InputTokens)
 	require.Zero(t, cache.observations[1].CacheReadTokens)
-	require.False(t, cache.observations[0].SkipTrial)
+	require.False(t, cache.observations[0].SkipRouting)
 	svc.ObserveAccountAttempt(c, &Account{ID: 2, Type: AccountTypeOAuth}, result, nil, false, &AccountFollowup{})
-	require.True(t, cache.observations[3].SkipTrial)
+	require.True(t, cache.observations[3].SkipRouting)
 	require.Nil(t, cache.observations[3].Followup)
 }
 

@@ -15,7 +15,7 @@ vi.mock('@/api/admin', async () => {
   return { adminAPI: { accounts: { getAccountRoutingRule: get, updateAccountRoutingRule: save, getAccountCacheFilters } } }
 })
 const rule: AccountRoutingRule = {
-  enabled: true, window_minutes: 10, max_ttft_seconds: 5, min_success_pct: 90, min_cache_pct: 80,
+  enabled: true, window_requests: 100, window_minutes: 360, max_ttft_seconds: 5, min_success_pct: 90, min_cache_pct: 80,
   min_attempts: 10, trial_enabled: false, trial_pct: 2, min_followup_samples: 10, trial_cooldown_minutes: 10,
   cache_filter: { enabled: false, window_mode: 'minutes', window_size: 30 }
 }
@@ -59,7 +59,7 @@ describe('Account routing', () => {
     await wrapper.get('input[aria-label="启用缓存命中率条件"]').setValue(false)
     expect(wrapper.text()).toContain('平均首字 ≤ 4.5 秒')
     expect(wrapper.text()).not.toContain('缓存命中率 ≥')
-    await wrapper.get('select').setValue('5')
+    await wrapper.get('input[aria-label="时间上限（分钟）"]').setValue('5')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(save).toHaveBeenCalledTimes(1)
@@ -155,14 +155,17 @@ describe('Account routing', () => {
     await wrapper.get('input[aria-label="试运行冷却（分钟）"]').setValue('3')
     expect(wrapper.text()).toContain('复访缓存命中率 ≥ 80 %')
     expect(wrapper.text()).toContain('复访样本 ≥ 4 次')
-    expect(wrapper.text()).toContain('最近 50 次有效复访')
-    expect(wrapper.text()).toContain('尝试次数最多保留 6 小时')
-    expect(wrapper.text()).toContain('样本不足时继续试运行')
-    await wrapper.get('select[aria-label="健康窗口"]').setValue('3')
-    expect(wrapper.text()).toContain('只看近 3 分钟')
+    expect(wrapper.text()).toContain('最近 100 条请求')
+    await wrapper.get('input[aria-label="统计条数"]').setValue('75')
+    await wrapper.get('input[aria-label="时间上限（分钟）"]').setValue('240')
+    expect(wrapper.text()).toContain('最近 75 条请求，只保留近 240 分钟')
+    expect(wrapper.text()).toContain('继续试到 75 条请求')
+    await wrapper.get('button[aria-label="优先线路试运行"]').trigger('click')
+    expect(wrapper.text()).toContain('最近 75 条请求，只保留近 240 分钟')
+    await wrapper.get('button[aria-label="优先线路试运行"]').trigger('click')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(save).toHaveBeenCalledWith(4, { ...rule, trial_enabled: true, window_minutes: 3, min_followup_samples: 4, trial_cooldown_minutes: 3 })
+    expect(save).toHaveBeenCalledWith(4, { ...rule, trial_enabled: true, window_requests: 75, window_minutes: 240, min_followup_samples: 4, trial_cooldown_minutes: 3 })
     await wrapper.get('input[aria-label="启用复访缓存命中率条件"]').setValue(false)
     expect(wrapper.text()).not.toContain('复访样本 ≥')
     expect(wrapper.find('input[aria-label="最低复访样本数"]').exists()).toBe(false)
@@ -185,30 +188,45 @@ describe('Account routing', () => {
     expect(wrapper.text()).toContain('备用 · 优先级较低')
     wrapper.unmount()
   })
-  it('separates six-hour attempts, live health and retained follow-up cache', async () => {
+  it('rejects an impossible minimum and invalid count or age before saving', async () => {
+    const wrapper = open()
+    await flushPromises()
+    const count = wrapper.get('input[aria-label="统计条数"]')
+    for (const value of ['0', '1001', '5', '11.5']) {
+      await count.setValue(value)
+      expect(wrapper.get('[type=submit]').attributes('disabled')).toBeDefined()
+      await wrapper.get('form').trigger('submit')
+    }
+    await count.setValue('20')
+    await wrapper.get('button[aria-label="优先线路试运行"]').trigger('click')
+    await wrapper.get('input[aria-label="最低复访样本数"]').setValue('21')
+    expect(wrapper.get('[role=alert]').text()).toContain('不能大于统计条数')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('input[aria-label="最低复访样本数"]').setValue('10')
+    await wrapper.get('input[aria-label="时间上限（分钟）"]').setValue('1441')
+    await wrapper.get('form').trigger('submit')
+    expect(save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('shows attempts, follow-ups and warmup from one request sample', async () => {
     const status = {
       state: 'observing', trial_rank: 1,
-      stats: { attempts: 2, trial_attempts: 12, cache_hit_rate: 0.1801, followup_samples: 11, followup_cache_hit_rate: 0.1834 }
+      stats: { attempts: 12, cache_hit_rate: 0.1801, followup_samples: 11, followup_cache_hit_rate: 0.1834 }
     } as AccountRoutingStatus
     const wrapper = mount(AccountRoutingStatusCell, {
       props: { status, rule: { ...rule, trial_enabled: true, min_attempts: 20 }, priority: 1 }, global: { plugins: [i18n] }
     })
-    expect(wrapper.text()).toContain('6 小时内尝试 12 / 20 次')
+    expect(wrapper.text()).toContain('尝试 12 / 20 次')
     expect(wrapper.text()).toContain('复访缓存 18.3% · 11 次')
+    expect(wrapper.attributes('title')).toContain('最近 100 条 · 最长 360 分钟')
     expect(wrapper.attributes('title')).toContain('综合缓存命中率 18.01%')
-    await wrapper.setProps({ status: { ...status, state: 'warming', followup_target: 50, stats: { ...status.stats, trial_attempts: 20, filtered_followups: 2 } } })
-    expect(wrapper.text()).toContain('复访 11 / 50 次')
+    await wrapper.setProps({ status: { ...status, state: 'warming', stats: { ...status.stats, attempts: 35, filtered_followups: 2 } } })
+    expect(wrapper.text()).toContain('已采样 35 / 100 条')
     expect(wrapper.text()).toContain('已过滤 2 次')
-    expect(wrapper.text()).not.toContain('· 11 次')
-    await wrapper.setProps({ status: { ...status, state: 'warming', followup_target: 60, stats: { ...status.stats, trial_followups: 53, followup_samples: 50 } } })
-    expect(wrapper.text()).toContain('复访 53 / 60 次')
-    expect(wrapper.text()).toContain('复访缓存 18.3% · 50 次')
-    await wrapper.setProps({ status: { ...status, state: 'backup', reasons: ['cache'], stats: { ...status.stats, followup_samples: 50 } } })
-    expect(wrapper.text()).toContain('复访缓存 18.3% · 50 次')
+    await wrapper.setProps({ status: { ...status, state: 'backup', reasons: ['cache'], stats: { ...status.stats, attempts: 100 } } })
     expect(wrapper.text().match(/复访缓存/g)).toHaveLength(1)
-    await wrapper.setProps({ status: { ...status, state: 'rechecking' } })
-    expect(wrapper.text()).toContain('健康窗口内需成功 1 次')
-    await wrapper.setProps({ status: { ...status, state: 'observing', trial_rank: undefined }, rule })
+    await wrapper.setProps({ status: { ...status, state: 'observing', trial_rank: undefined, stats: { ...status.stats, attempts: 2 } }, rule })
     expect(wrapper.text()).toContain('尝试 2 / 10 次')
     expect(wrapper.text()).not.toContain('复访缓存')
     wrapper.unmount()
@@ -249,10 +267,10 @@ describe('Account routing', () => {
   it('shows queue pressure separately from upstream failures even on a qualified route', async () => {
     const status = {
       state: 'qualified', rank: 1, rate: 0.05,
-      stats: { queue_rejected: 8, upstream_429: 2, stream_failures: 3, timeouts: 4, admission_success_rate: 0.91 }
+      stats: { attempts: 82, queue_rejected: 8, upstream_429: 2, stream_failures: 3, timeouts: 4, admission_success_rate: 0.91 }
     } as AccountRoutingStatus
     const wrapper = mount(AccountRoutingStatusCell, { props: { status, rule, priority: 1 }, global: { plugins: [i18n] } })
-    expect(wrapper.text()).toContain('近 10 分钟')
+    expect(wrapper.text()).toContain('已采样 90 / 100 条')
     expect(wrapper.text()).toContain('网关 429（账号拥堵）8 次')
     expect(wrapper.text()).toContain('上游 429 · 2 次')
     expect(wrapper.text()).toContain('断流或流内失败 · 3 次')

@@ -636,6 +636,7 @@ export interface BatchTodayStatsResponse {
 
 export interface AccountRoutingRule {
   enabled: boolean
+  window_requests: number
   window_minutes: number
   max_ttft_seconds: number
   min_success_pct: number
@@ -671,15 +672,14 @@ export interface AccountCacheFilterStatus {
 }
 
 export interface AccountRoutingStatus {
-  state: 'qualified' | 'observing' | 'warming' | 'rechecking' | 'backup' | 'unavailable' | 'unknown'
-  followup_target?: number
+  state: 'qualified' | 'observing' | 'warming' | 'backup' | 'unavailable' | 'unknown'
   trial_rank?: number
   trial_cooldown_seconds?: number
   trial_skip_reason?: 'priority' | 'rate'
   rank?: number
   rate: number
   unavailable_reason?: 'limited' | 'overloaded' | 'cooldown' | 'expired' | 'quota' | 'paused'
-  reasons?: ('ttft' | 'success' | 'congestion' | 'cache')[]
+  reasons?: ('ttft' | 'success' | 'congestion' | 'cache' | 'followups')[]
   stats: AccountRecentStats
 }
 
@@ -727,8 +727,6 @@ export interface AccountRecentStats {
   cache_hit_rate: number | null
   raw_cache_hit_rate?: number | null
   cache_filtered?: boolean
-  trial_attempts?: number
-  trial_followups?: number
   filtered_followups?: number
   followup_samples?: number
   followup_cache_hit_rate?: number
