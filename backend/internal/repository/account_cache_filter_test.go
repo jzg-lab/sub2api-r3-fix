@@ -18,17 +18,18 @@ func TestLoadAccountCacheFilterAdjustmentsUsesGroupWindowsAndFreshBuckets(t *tes
 	t.Cleanup(func() { _ = db.Close() })
 
 	now := time.Date(2026, 12, 19, 10, 10, 0, 0, time.UTC)
-	query := `(?s)WITH routing_windows AS .*JOIN routing_windows rw ON rw.group_id=p.group_id.*p.evaluated_at.*p.bucket_start.*rw.window_minutes`
+	query := `(?s)FROM account_cache_filter_buckets p.*p.group_id = ANY.*p.evaluated_at.*p.bucket_start.*6 hours`
 	mock.ExpectQuery(query).
 		WithArgs(now, sqlmock.AnyArg(), service.AccountCacheFilterSnapshotTTL.Seconds()).
 		WillReturnRows(sqlmock.NewRows([]string{"group_id", "account_id", "cache_read_tokens", "input_tokens", "user_id", "model", "bucket_start"}).
 			AddRow(int64(7), int64(42), int64(9000), int64(50000), 123, "gpt", now).
+			AddRow(int64(7), int64(42), int64(1000), int64(10000), 123, "gpt", now.Add(-25*time.Minute)).
 			AddRow(int64(8), int64(42), int64(3000), int64(20000), 987, "other", now))
 
 	adjustments, err := loadAccountCacheFilterAdjustments(context.Background(), db, now, map[int64]int{7: 10, 8: 5})
 	require.NoError(t, err)
 	require.Equal(t, map[int64]map[int64]service.AccountCacheFilterAdjustment{
-		7: {42: {CacheReadTokens: 9000, InputTokens: 50000, FollowupBuckets: []string{followupBucketKey(7, 42, 123, "gpt", now)}}},
+		7: {42: {CacheReadTokens: 9000, InputTokens: 50000, FollowupBuckets: []string{followupBucketKey(7, 42, 123, "gpt", now), followupBucketKey(7, 42, 123, "gpt", now.Add(-25*time.Minute))}}},
 		8: {42: {CacheReadTokens: 3000, InputTokens: 20000, FollowupBuckets: []string{followupBucketKey(8, 42, 987, "other", now)}}},
 	}, adjustments)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -99,7 +100,7 @@ func TestAccountRoutingFilterOnlySubtractsMatchingFollowups(t *testing.T) {
 		require.NoError(t, err)
 		return rows[42]
 	}
-	require.Equal(t, "backup", preview(7).State)
+	require.Equal(t, "warming", preview(7).State)
 	key := followupBucketKey(7, 42, 1, "one", now)
 	adjustments := map[int64]service.AccountCacheFilterAdjustment{42: {InputTokens: 200, FollowupBuckets: []string{key}}}
 	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, 7, 10, adjustments, time.Minute))
@@ -109,9 +110,10 @@ func TestAccountRoutingFilterOnlySubtractsMatchingFollowups(t *testing.T) {
 	require.Equal(t, 0.9, *filtered.Stats.FollowupCacheHitRate)
 	require.Equal(t, 0.45, *filtered.Stats.RawCacheHitRate)
 	require.EqualValues(t, 4, filtered.Stats.Attempts)
-	require.Equal(t, "backup", preview(8).State)
+	require.Equal(t, "warming", preview(8).State)
 	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, 7, 10, nil, time.Minute))
-	require.Equal(t, "backup", preview(7).State)
+	require.Equal(t, "warming", preview(7).State)
 	server.FastForward(11 * time.Minute)
-	require.False(t, server.Exists(key))
+	require.False(t, server.Exists(accountCacheFilterAdjustmentKey(7)))
+	require.True(t, server.Exists(trialStatsKey(42)))
 }

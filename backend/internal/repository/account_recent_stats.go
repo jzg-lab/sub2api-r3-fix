@@ -2,7 +2,7 @@ package repository
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -11,7 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-var recordAccountAttemptScript = redis.NewScript(`
+var recordAccountAttemptScript = redis.NewScript(trialStatsLua + `
 local now = tonumber(ARGV[1])
 local bucket = math.floor(now / 60)
 local times = redis.call('HMGET', KEYS[1], 'at', 'queue_at')
@@ -41,12 +41,6 @@ if success == 1 then
     redis.call('HINCRBY', KEYS[1], prefix .. 'w', 1)
     redis.call('HINCRBY', KEYS[1], prefix .. 'wr', ARGV[3])
     redis.call('HINCRBY', KEYS[1], prefix .. 'wi', ARGV[4])
-    if KEYS[2] and redis.call('HEXISTS', KEYS[3], '__window_minutes') == 1 then
-      redis.call('HINCRBY', KEYS[2], 'w', 1)
-      redis.call('HINCRBY', KEYS[2], 'wr', ARGV[3])
-      redis.call('HINCRBY', KEYS[2], 'wi', ARGV[4])
-      redis.call('EXPIRE', KEYS[2], 660)
-    end
   end
   if tonumber(ARGV[5]) >= 0 then
     redis.call('HINCRBY', KEYS[1], prefix .. 't', ARGV[5])
@@ -54,11 +48,6 @@ if success == 1 then
   end
 end
 if now >= last then
-  if now - last >= 600 then
-    redis.call('HSET', KEYS[1], 'since', ARGV[1])
-  elseif bucket > math.floor(last / 60) then
-    redis.call('HSETNX', KEYS[1], 'since', ARGV[1])
-  end
   if success == 1 or now - last >= 60 then
     redis.call('HSET', KEYS[1], 'streak', 1 - success)
   else
@@ -67,10 +56,11 @@ if now >= last then
   redis.call('HSET', KEYS[1], 'at', ARGV[1])
 end
 redis.call('EXPIRE', KEYS[1], 660)
+` + recordTrialLua + `
 return 1
 `)
 
-func accountRecentStatsKey(id int64) string { return fmt.Sprintf("account:recent:%d", id) }
+func accountRecentStatsKey(id int64) string { return "account:recent:" + strconv.FormatInt(id, 10) }
 
 func (c *gatewayCache) RecordAccountAttempt(ctx context.Context, id int64, observation service.AccountAttemptObservation, now time.Time) error {
 	if id <= 0 {
@@ -83,20 +73,26 @@ func (c *gatewayCache) RecordAccountAttempt(ctx context.Context, id int64, obser
 	if observation.FirstTokenMs != nil {
 		ttft = max(-1, *observation.FirstTokenMs)
 	}
-	keys := []string{accountRecentStatsKey(id)}
-	if f := observation.Followup; f != nil && f.GroupID > 0 && f.UserID > 0 {
-		keys = append(keys, followupBucketKey(f.GroupID, id, f.UserID, f.Model, now), accountCacheFilterAdjustmentKey(f.GroupID))
+	keys := make([]string, 1, 2)
+	keys[0] = accountRecentStatsKey(id)
+	if !observation.SkipTrial && observation.FailureKind != service.AccountQueueRejected {
+		keys = append(keys, trialStatsKey(id))
 	}
-	return recordAccountAttemptScript.Run(ctx, c.rdb, keys, now.Unix(), success, max(0, observation.CacheReadTokens), max(0, observation.InputTokens), ttft, observation.FailureKind, observation.Followup != nil).Err()
+	var tag string
+	if f := observation.Followup; f != nil && f.GroupID > 0 && f.UserID > 0 {
+		tag = followupBucketKey(f.GroupID, id, f.UserID, f.Model, now)
+	}
+	return recordAccountAttemptScript.Run(ctx, c.rdb, keys, now.Unix(), success, max(0, observation.CacheReadTokens), max(0, observation.InputTokens), ttft, observation.FailureKind, observation.Followup != nil, tag).Err()
 }
 
 func (c *gatewayCache) GetAccountRecentStats(ctx context.Context, ids []int64, now time.Time) (map[int64]service.AccountRecentStats, error) {
-	window, _, err := c.GetAccountRecentStatsWindows(ctx, ids, now, 10)
+	window, _, err := c.GetAccountRoutingStats(ctx, ids, now, service.AccountRoutingRule{WindowMinutes: 10}, 0)
 	return window, err
 }
 
 // The default scorer and group rules share one pipeline, even for shorter windows.
-func (c *gatewayCache) GetAccountRecentStatsWindows(ctx context.Context, ids []int64, now time.Time, minutes int) (window, recent map[int64]service.AccountRecentStats, err error) {
+func (c *gatewayCache) GetAccountRoutingStats(ctx context.Context, ids []int64, now time.Time, rule service.AccountRoutingRule, groupID int64) (window, recent map[int64]service.AccountRecentStats, err error) {
+	minutes := rule.WindowMinutes
 	window = make(map[int64]service.AccountRecentStats, len(ids))
 	recent = window
 	if minutes != 10 {
@@ -114,8 +110,28 @@ func (c *gatewayCache) GetAccountRecentStatsWindows(ctx context.Context, ids []i
 	if len(commands) == 0 {
 		return window, recent, nil
 	}
+	var history *redis.Cmd
+	var keys []string
+	var args []any
+	if rule.TrialEnabled {
+		if !rule.CacheFilter.Enabled {
+			groupID = 0
+		}
+		keys = make([]string, 1, len(ids)+1)
+		keys[0] = accountCacheFilterAdjustmentKey(groupID)
+		args = make([]any, 3, len(ids)+3)
+		args[0], args[1], args[2] = now.Unix()/60, groupID, minutes
+		for _, id := range ids {
+			keys = append(keys, trialStatsKey(id))
+			args = append(args, id)
+		}
+		history = readTrialStats.EvalSha(ctx, pipe, keys, args...)
+	}
 	if _, err := pipe.Exec(ctx); err != nil {
-		return nil, nil, err
+		if history == nil || !redis.HasErrorPrefix(err, "NOSCRIPT") {
+			return nil, nil, err
+		}
+		history = readTrialStats.Eval(ctx, c.rdb, keys, args...)
 	}
 	end := now.Unix() / 60
 	for id, command := range commands {
@@ -125,7 +141,6 @@ func (c *gatewayCache) GetAccountRecentStatsWindows(ctx context.Context, ids []i
 		if at, _ := strconv.ParseInt(fields["at"], 10, 64); at > now.Unix()-600 && at <= now.Unix() {
 			stat.LastObservedAt = at
 			stat.ConsecutiveFailures, _ = strconv.ParseInt(fields["streak"], 10, 64)
-			stat.ObservedSince, _ = strconv.ParseInt(fields["since"], 10, 64)
 		}
 		if raw := fields["queue_at"]; raw != "" {
 			if at, _ := strconv.ParseInt(raw, 10, 64); at > now.Unix()-600 && at <= now.Unix() {
@@ -156,6 +171,27 @@ func (c *gatewayCache) GetAccountRecentStatsWindows(ctx context.Context, ids []i
 		window[id] = stat
 		if minutes != 10 {
 			recent[id] = full
+		}
+	}
+	if history != nil {
+		totals, err := history.Int64Slice()
+		if err != nil {
+			return nil, nil, err
+		}
+		const fields = 7
+		if len(totals) != fields*len(ids) {
+			return nil, nil, errors.New("incomplete route sample counts")
+		}
+		for i, id := range ids {
+			if id <= 0 {
+				continue
+			}
+			row := totals[fields*i:]
+			stat := window[id]
+			stat.TrialAttempts, stat.TrialFollowups = row[0], row[1]
+			stat.FollowupSamples, stat.FollowupReadTokens, stat.FollowupInputTokens = row[2], row[3], row[4]
+			stat.FilteredFollowups, stat.LastFollowupAt = row[5], row[6]
+			window[id] = stat
 		}
 	}
 	return window, recent, nil

@@ -155,9 +155,14 @@ describe('Account routing', () => {
     await wrapper.get('input[aria-label="试运行冷却（分钟）"]').setValue('3')
     expect(wrapper.text()).toContain('复访缓存命中率 ≥ 80 %')
     expect(wrapper.text()).toContain('复访样本 ≥ 4 次')
+    expect(wrapper.text()).toContain('最近 50 次有效复访')
+    expect(wrapper.text()).toContain('尝试次数最多保留 6 小时')
+    expect(wrapper.text()).toContain('样本不足时继续试运行')
+    await wrapper.get('select[aria-label="健康窗口"]').setValue('3')
+    expect(wrapper.text()).toContain('只看近 3 分钟')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(save).toHaveBeenCalledWith(4, { ...rule, trial_enabled: true, min_followup_samples: 4, trial_cooldown_minutes: 3 })
+    expect(save).toHaveBeenCalledWith(4, { ...rule, trial_enabled: true, window_minutes: 3, min_followup_samples: 4, trial_cooldown_minutes: 3 })
     await wrapper.get('input[aria-label="启用复访缓存命中率条件"]').setValue(false)
     expect(wrapper.text()).not.toContain('复访样本 ≥')
     expect(wrapper.find('input[aria-label="最低复访样本数"]').exists()).toBe(false)
@@ -180,6 +185,35 @@ describe('Account routing', () => {
     expect(wrapper.text()).toContain('备用 · 优先级较低')
     wrapper.unmount()
   })
+  it('separates six-hour attempts, live health and retained follow-up cache', async () => {
+    const status = {
+      state: 'observing', trial_rank: 1,
+      stats: { attempts: 2, trial_attempts: 12, cache_hit_rate: 0.1801, followup_samples: 11, followup_cache_hit_rate: 0.1834 }
+    } as AccountRoutingStatus
+    const wrapper = mount(AccountRoutingStatusCell, {
+      props: { status, rule: { ...rule, trial_enabled: true, min_attempts: 20 }, priority: 1 }, global: { plugins: [i18n] }
+    })
+    expect(wrapper.text()).toContain('6 小时内尝试 12 / 20 次')
+    expect(wrapper.text()).toContain('复访缓存 18.3% · 11 次')
+    expect(wrapper.attributes('title')).toContain('综合缓存命中率 18.01%')
+    await wrapper.setProps({ status: { ...status, state: 'warming', followup_target: 50, stats: { ...status.stats, trial_attempts: 20, filtered_followups: 2 } } })
+    expect(wrapper.text()).toContain('复访 11 / 50 次')
+    expect(wrapper.text()).toContain('已过滤 2 次')
+    expect(wrapper.text()).not.toContain('· 11 次')
+    await wrapper.setProps({ status: { ...status, state: 'warming', followup_target: 60, stats: { ...status.stats, trial_followups: 53, followup_samples: 50 } } })
+    expect(wrapper.text()).toContain('复访 53 / 60 次')
+    expect(wrapper.text()).toContain('复访缓存 18.3% · 50 次')
+    await wrapper.setProps({ status: { ...status, state: 'backup', reasons: ['cache'], stats: { ...status.stats, followup_samples: 50 } } })
+    expect(wrapper.text()).toContain('复访缓存 18.3% · 50 次')
+    expect(wrapper.text().match(/复访缓存/g)).toHaveLength(1)
+    await wrapper.setProps({ status: { ...status, state: 'rechecking' } })
+    expect(wrapper.text()).toContain('健康窗口内需成功 1 次')
+    await wrapper.setProps({ status: { ...status, state: 'observing', trial_rank: undefined }, rule })
+    expect(wrapper.text()).toContain('尝试 2 / 10 次')
+    expect(wrapper.text()).not.toContain('复访缓存')
+    wrapper.unmount()
+  })
+
   it('loads the selected group, copies on explicit selection and reports partial failure', async () => {
     const wrapper = open()
     await flushPromises()

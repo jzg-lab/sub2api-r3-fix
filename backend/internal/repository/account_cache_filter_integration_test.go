@@ -3,6 +3,7 @@
 package repository
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -73,6 +74,12 @@ func TestRollingCacheFilterPostgres(t *testing.T) {
 	// A different model on the same account can't dilute the result.
 	add(0, 100, "other", at.Add(time.Minute))
 	cache := &gatewayCache{rdb: integrationRedis}
+	// Native runs use fresh databases with recurring numeric IDs and a shared test Redis.
+	keysToClear := []string{trialStatsKey(aid), accountRecentStatsKey(aid), accountCacheFilterAdjustmentKey(gid)}
+	require.NoError(t, integrationRedis.Del(ctx, keysToClear...).Err())
+	t.Cleanup(func() {
+		require.NoError(t, integrationRedis.Del(context.Background(), keysToClear...).Err())
+	})
 	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, gid, 10, nil, time.Minute))
 	for _, model := range []string{"one", "other"} {
 		o := service.AccountAttemptObservation{Success: true, Followup: &service.AccountFollowup{GroupID: gid, UserID: users[0], Model: model}, InputTokens: 10000, CacheReadTokens: 1000}
@@ -83,9 +90,15 @@ func TestRollingCacheFilterPostgres(t *testing.T) {
 	require.NoError(t, cache.SetAccountCacheFilterAdjustments(ctx, gid, 10, snapshot, time.Minute))
 	adjustments, err := cache.GetAccountCacheFilterAdjustments(ctx, gid, 10, []int64{aid})
 	require.NoError(t, err)
-	require.EqualValues(t, 1, adjustments[aid].FollowupSamples)
-	require.EqualValues(t, 1000, adjustments[aid].FollowupReadTokens)
-	require.EqualValues(t, 10000, adjustments[aid].FollowupInputTokens)
+	require.EqualValues(t, 200000, adjustments[aid].InputTokens)
+	rule := service.DefaultAccountRoutingRule()
+	rule.TrialEnabled, rule.CacheFilter.Enabled = true, true
+	filtered, _, err := cache.GetAccountRoutingStats(ctx, []int64{aid}, now, rule, gid)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, filtered[aid].FilteredFollowups)
+	require.EqualValues(t, 1, filtered[aid].FollowupSamples)
+	require.EqualValues(t, 1000, filtered[aid].FollowupReadTokens)
+	require.EqualValues(t, 10000, filtered[aid].FollowupInputTokens)
 	list, err := r.ListAccountCacheFilters(ctx, gid, now)
 	require.NoError(t, err)
 	require.Len(t, list, 1)

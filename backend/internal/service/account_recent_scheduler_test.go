@@ -22,6 +22,10 @@ func (c *recentSchedulerCache) GetAccountRecentStats(context.Context, []int64, t
 	return c.stats, nil
 }
 
+func (c *recentSchedulerCache) GetAccountRoutingStats(context.Context, []int64, time.Time, AccountRoutingRule, int64) (map[int64]AccountRecentStats, map[int64]AccountRecentStats, error) {
+	return c.stats, c.stats, nil
+}
+
 func TestRecentAccountStatsDriveNewSelectionAndFailover(t *testing.T) {
 	for _, advanced := range []string{"false", "true"} {
 		t.Run(advanced, func(t *testing.T) {

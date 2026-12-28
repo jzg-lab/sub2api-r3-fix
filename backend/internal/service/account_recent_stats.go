@@ -30,9 +30,12 @@ type AccountRecentStats struct {
 	FollowupInputTokens int64 `json:"-"`
 	TTFTSumMs           int64 `json:"-"`
 	TTFTCount           int64 `json:"latency_samples"`
-	trialBelowThreshold bool
+	trialHealthFailed   bool
+	LastFollowupAt      int64 `json:"-"`
 	LastQueueRejectedAt int64 `json:"-"`
-	ObservedSince       int64 `json:"-"`
+	TrialAttempts       int64 `json:"trial_attempts,omitempty"`
+	TrialFollowups      int64 `json:"trial_followups,omitempty"`
+	FilteredFollowups   int64 `json:"filtered_followups,omitempty"`
 	LastObservedAt      int64 `json:"last_observed_at"`
 	ConsecutiveFailures int64 `json:"consecutive_failures"`
 }
@@ -55,6 +58,7 @@ func (s *AccountSelectionResult) IsFollowup(retries int) bool {
 }
 
 type AccountAttemptObservation struct {
+	SkipTrial       bool
 	FailureKind     string
 	Success         bool
 	Followup        *AccountFollowup
@@ -331,6 +335,7 @@ func recordAccountAttempt(c *gin.Context, cache GatewayCache, account *Account, 
 	if account.Type != AccountTypeAPIKey || !observation.Success || observation.InputTokens <= 0 {
 		observation.Followup = nil
 	}
+	observation.SkipTrial = account.Type != AccountTypeAPIKey
 	saveAccountObservation(c.Request.Context(), store, account.ID, observation)
 }
 

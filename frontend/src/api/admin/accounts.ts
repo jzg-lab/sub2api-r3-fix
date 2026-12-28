@@ -671,7 +671,8 @@ export interface AccountCacheFilterStatus {
 }
 
 export interface AccountRoutingStatus {
-  state: 'qualified' | 'observing' | 'warming' | 'backup' | 'unavailable' | 'unknown'
+  state: 'qualified' | 'observing' | 'warming' | 'rechecking' | 'backup' | 'unavailable' | 'unknown'
+  followup_target?: number
   trial_rank?: number
   trial_cooldown_seconds?: number
   trial_skip_reason?: 'priority' | 'rate'
@@ -726,6 +727,9 @@ export interface AccountRecentStats {
   cache_hit_rate: number | null
   raw_cache_hit_rate?: number | null
   cache_filtered?: boolean
+  trial_attempts?: number
+  trial_followups?: number
+  filtered_followups?: number
   followup_samples?: number
   followup_cache_hit_rate?: number
   ttft_avg_ms: number | null

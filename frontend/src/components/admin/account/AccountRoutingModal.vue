@@ -21,8 +21,8 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h4 class="font-semibold">{{ label('thresholds') }}</h4>
               <label class="flex items-center gap-2 text-xs">
-                {{ label('window') }}
-                <select v-model.number="rule.window_minutes" class="input !w-auto !py-1.5" :aria-label="label('window')">
+                {{ label(rule.trial_enabled ? 'healthWindow' : 'window') }}
+                <select v-model.number="rule.window_minutes" class="input !w-auto !py-1.5" :aria-label="label(rule.trial_enabled ? 'healthWindow' : 'window')">
                   <option v-for="n in 10" :key="n" :value="n">{{ label('minutes', { n }) }}</option>
                 </select>
               </label>
@@ -67,8 +67,9 @@
             <p class="!mt-1.5 text-xs leading-5 text-gray-500 dark:text-dark-300">
               {{ label(!active.min_attempts ? 'needsSamples' : rule.trial_enabled ? 'trialOn' : 'trialOff', { pct: rule.trial_pct }) }}
             </p>
-            <p v-if="rule.trial_enabled && active.min_cache_pct" class="!mt-1 text-xs leading-5 text-gray-500 dark:text-dark-300">
-              {{ label('followupHint') }}
+            <p v-if="rule.trial_enabled" class="!mt-1 text-xs leading-5 text-gray-500 dark:text-dark-300">
+              {{ label('sampleHint', { n: rule.window_minutes }) }}
+              <template v-if="active.min_cache_pct">{{ label('followupHint') }}</template>
             </p>
             <section class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
               <div class="flex items-center justify-between gap-3">
@@ -179,7 +180,7 @@ const gates = [
   { key: 'max_ttft_seconds', op: '≤', unit: 'seconds', max: 600, step: 0.01, initial: 5 },
   { key: 'min_success_pct', op: '≥', unit: 'percent', max: 100, step: 0.01, initial: 90 },
   { key: 'min_cache_pct', op: '≥', unit: 'percent', max: 100, step: 0.01, initial: 80 },
-  { key: 'min_attempts', op: '≥', unit: 'attempts', max: 1000000, step: 1, initial: 10 }
+  { key: 'min_attempts', op: '≥', unit: 'attempts', max: 1000000, step: 1, initial: 20 }
 ] as const
 type Gate = typeof gates[number]['key']
 const active = reactive({ max_ttft_seconds: true, min_success_pct: true, min_cache_pct: true, min_attempts: true })

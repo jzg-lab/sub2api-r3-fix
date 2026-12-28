@@ -67,7 +67,7 @@ func AccountRoutingRuleForDecode() AccountRoutingRule {
 func DefaultAccountRoutingRule() AccountRoutingRule {
 	r := AccountRoutingRuleForDecode()
 	r.WindowMinutes, r.MaxTTFTSeconds, r.MinSuccessPct, r.MinCachePct = 10, 5, 90, 80
-	r.MinAttempts, r.TrialPct = 10, 5
+	r.MinAttempts, r.TrialPct = 20, 5
 	return r.Normalize()
 }
 
@@ -117,7 +117,7 @@ func (s *SettingService) GetAccountRoutingRule(ctx context.Context, id int64) (A
 	}
 	// Older persisted rules inherited the former on/2% defaults for omitted fields.
 	rule := DefaultAccountRoutingRule()
-	rule.TrialEnabled, rule.TrialPct = true, 2
+	rule.MinAttempts, rule.TrialEnabled, rule.TrialPct = 10, true, 2
 	if json.Unmarshal([]byte(raw), &rule) != nil || !rule.Valid() {
 		return AccountRoutingRule{}, errors.New("invalid account routing rule")
 	}

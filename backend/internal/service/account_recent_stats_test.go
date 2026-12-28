@@ -105,6 +105,10 @@ func TestRecentAccountCacheIgnoresBillingSubstitution(t *testing.T) {
 	require.True(t, cache.observations[1].Success)
 	require.Zero(t, cache.observations[1].InputTokens)
 	require.Zero(t, cache.observations[1].CacheReadTokens)
+	require.False(t, cache.observations[0].SkipTrial)
+	svc.ObserveAccountAttempt(c, &Account{ID: 2, Type: AccountTypeOAuth}, result, nil, false, &AccountFollowup{})
+	require.True(t, cache.observations[3].SkipTrial)
+	require.Nil(t, cache.observations[3].Followup)
 }
 
 func TestRecentWSStatsDoNotReusePriorTurnFailure(t *testing.T) {
@@ -221,7 +225,7 @@ func TestRecentStatsCountEachAccountAttemptOnce(t *testing.T) {
 	svc := &OpenAIGatewayService{cache: cache}
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
-	a, b, backup := &Account{ID: 1}, &Account{ID: 2}, &Account{ID: 3}
+	a, b, backup := &Account{ID: 1, Type: AccountTypeAPIKey}, &Account{ID: 2, Type: AccountTypeAPIKey}, &Account{ID: 3, Type: AccountTypeAPIKey}
 	svc.ObserveAccountAttempt(c, a, nil, &UpstreamFailoverError{StatusCode: 502}, nil)
 	c.Set(OpsStreamErrorKey, OpsStreamError{AccountID: b.ID, IntendedStatus: 502})
 	svc.ObserveAccountAttempt(c, b, &OpenAIForwardResult{}, fmt.Errorf("partial: %w", errMissingStreamTerminal), nil)
@@ -310,7 +314,7 @@ func TestRecentStatsFailureKinds(t *testing.T) {
 		{errMissingStreamTerminal, AccountStreamFailure},
 	} {
 		cache.observations = nil
-		svc.ObserveAccountAttempt(c, &Account{ID: 1}, nil, tc.err, nil)
+		svc.ObserveAccountAttempt(c, &Account{ID: 1, Type: AccountTypeAPIKey}, nil, tc.err, nil)
 		require.Equal(t, []AccountAttemptObservation{{FailureKind: tc.want}}, cache.observations)
 	}
 }

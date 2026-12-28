@@ -17,12 +17,9 @@ const AccountCacheFilterManualCooldown = 10 * time.Minute
 const AccountCacheFilterSnapshotTTL = 75 * time.Second
 
 type AccountCacheFilterAdjustment struct {
-	FollowupBuckets     []string `json:"-"`
-	FollowupSamples     int64    `json:"followup_samples,omitempty"`
-	FollowupReadTokens  int64    `json:"followup_read_tokens,omitempty"`
-	FollowupInputTokens int64    `json:"followup_input_tokens,omitempty"`
-	CacheReadTokens     int64    `json:"cache_read_tokens"`
-	InputTokens         int64    `json:"input_tokens"`
+	FollowupBuckets []string `json:"-"`
+	CacheReadTokens int64    `json:"cache_read_tokens"`
+	InputTokens     int64    `json:"input_tokens"`
 }
 
 type AccountCacheFilterSnapshot struct {
@@ -170,10 +167,6 @@ func adjustAccountRecentStats(stats map[int64]AccountRecentStats, adjustments ma
 		if stat.InputTokens < stat.CacheReadTokens {
 			stat.InputTokens = stat.CacheReadTokens
 		}
-		// Excluding a cold request must never subtract tokens from a warm one.
-		stat.FollowupSamples = subtract(stat.FollowupSamples, adjustment.FollowupSamples)
-		stat.FollowupInputTokens = subtract(stat.FollowupInputTokens, adjustment.FollowupInputTokens)
-		stat.FollowupReadTokens = min(stat.FollowupInputTokens, subtract(stat.FollowupReadTokens, adjustment.FollowupReadTokens))
 		stats[id] = stat
 	}
 }

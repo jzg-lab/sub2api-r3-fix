@@ -23,6 +23,11 @@ func (emptyCacheFilterRepository) ListAccountCacheFilters(context.Context, int64
 	return nil, nil
 }
 
+func (c *recentAccountAdminCache) GetAccountRoutingStats(ctx context.Context, ids []int64, now time.Time, _ service.AccountRoutingRule, _ int64) (map[int64]service.AccountRecentStats, map[int64]service.AccountRecentStats, error) {
+	stats, err := c.GetAccountRecentStats(ctx, ids, now)
+	return stats, stats, err
+}
+
 func TestAccountRoutingRuleAPI(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	stub := newStubAdminService()
