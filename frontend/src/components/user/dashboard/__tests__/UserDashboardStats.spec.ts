@@ -90,6 +90,15 @@ it('更新余额时按实际显示长度适配字号并保留小数', async () =
   expect((value.element as HTMLElement).style.getPropertyValue('--balance-length')).toBe('13')
 })
 
+it('今日消费按含币种符号的长度适配字号并保留四位小数', async () => {
+  const w = mountStats(makeStats())
+  const cost = w.get('.signal-metric--cost .signal-value')
+  expect(cost.text()).toBe('$0.0000')
+  await w.setProps({ stats: makeStats({ today_actual_cost: 1428.87 }) })
+  expect(cost.text()).toBe('$1428.8700')
+  expect((cost.element as HTMLElement).style.getPropertyValue('--cost-length')).toBe('10')
+})
+
 describe('UserDashboardStats 按平台拆分', () => {
   it('只有用量的平台才产生卡片；三档全空的限额记录不产生卡片', () => {
     const w = mountStats(

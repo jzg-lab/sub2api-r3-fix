@@ -1,5 +1,6 @@
 /* Shared console chrome. Full 3D scenes only run on the membership page. */
 :is(.console-page, .member-standalone)[data-vip] {
+  --vip-glint: url('../assets/member/marks/glint.svg');
   --vip-ink: color-mix(in srgb, var(--vip-tone) 46%, #13223a);
   --vip-trim: color-mix(in srgb, var(--vip-tone) 79%, #172338);
   --vip-edge: color-mix(in srgb, var(--vip-tone) 27%, transparent);
@@ -99,6 +100,9 @@
   background: conic-gradient(from var(--vip-dashes));
 }
 [data-vip] .avatar-face {
+  position: relative;
+  font-size: 12px;
+  font-weight: 600;
   border-radius: 50%;
   border: 2px solid white;
   background: linear-gradient(136deg, var(--vip-tone) -42%, var(--vip-deep) 85%);
@@ -224,7 +228,13 @@
 [data-vip] .wallet-actions .wallet-recharge:hover { filter: brightness(1.1); }
 [data-vip] .wallet-actions a:not(.wallet-recharge) { color: var(--vip-ink); background-color: var(--vip-haze); }
 [data-vip] .wallet-actions a:not(.wallet-recharge):hover { background-color: var(--vip-mist); }
-[data-vip] .header-wallet > .wallet-ring { border-color: var(--vip-edge); color: var(--vip-ink); }
+[data-vip] .header-wallet > .wallet-ring {
+  --wallet-radius: 10px;
+  border-radius: var(--wallet-radius);
+  border-color: var(--vip-edge);
+  color: var(--vip-ink);
+  background: var(--vip-haze);
+}
 [data-vip] .header-wallet > .wallet-ring svg { color: inherit; }
 
 [data-vip] .member-rail {
@@ -339,6 +349,13 @@
   font-weight: 550;
   letter-spacing: .045em;
 }
+[data-vip] .sidebar-section-title:not(.sidebar-section-title-collapsed)::after {
+  position: static;
+  flex: 0 1 46px;
+  margin-left: 10px;
+  background: linear-gradient(90deg, var(--vip-edge), transparent);
+  opacity: 1;
+}
 /* Text and shadow must change contrast in the same frame as the rail. */
 [data-vip] .sidebar-link { transition-property: padding, gap, transform; }
 [data-vip] .sidebar-link, [data-vip] .sidebar-section-title-text {
@@ -370,15 +387,12 @@
 /* A small trailing star marks the current section without repeating the hero. */
 [data-vip] .sidebar .sidebar-link-active:not(.sidebar-link-collapsed)::after {
   content: '';
-  flex: 0 0 30px;
+  flex: 0 0 14px;
   margin-left: auto;
   height: 14px;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 6px 1px at 78% 50%, var(--vip-trim), transparent),
-    radial-gradient(ellipse 1px 7px at 78% 50%, var(--vip-trim), transparent),
-    radial-gradient(ellipse 1.4px 1.4px at 78% 50%, var(--vip-ink), transparent),
-    radial-gradient(ellipse 22px .7px at 48% 50%, var(--vip-edge), transparent);
+  background: currentColor;
+  mask: var(--vip-glint) center / contain no-repeat;
 }
 [data-vip] .sidebar .sidebar-link-active:is(:lang(en),[aria-expanded],:has(.sidebar-label-flex))::after { display: none; }
 [data-vip].vip-deep .sidebar .sidebar-link-active { box-shadow: inset 0 0 0 1px var(--vip-edge), 0 3px 13px var(--vip-haze); }
@@ -417,87 +431,69 @@
 [data-vip] .signal-usage-metrics {
   background: linear-gradient(107deg,var(--vip-haze),transparent 48%,var(--vip-haze));
 }
-[data-vip] .user-console .signal-overview-heading::after { background: linear-gradient(90deg,var(--vip-trim),transparent 44%,var(--vip-trim) 55%,transparent 77%); width: 100%; opacity: var(--vip-reflection,.7); }
-[data-vip] .user-console .signal-overview-heading .signal-workspace-index::before { background: var(--vip-trim); border-radius: 50%; box-shadow: 0 0 7px var(--vip-trim); }
-[data-vip] .user-console .signal-metric--balance {
-  container-type: inline-size;
+[data-vip] .user-console .signal-overview-heading::after {
+  width: 100%;
+  background: linear-gradient(90deg,var(--vip-trim),transparent 38%,var(--vip-edge) 57%,var(--vip-trim) 67%,transparent 86%);
+  opacity: var(--vip-reflection,.7);
+}
+[data-vip] .user-console .signal-overview-heading .signal-workspace-index {
+  gap: 7px;
+  margin-bottom: 8px;
+  letter-spacing: .08em;
+}
+[data-vip] .user-console .signal-overview-heading .signal-workspace-index::before {
+  width: 14px; height: 14px;
+  background: currentColor;
+  mask: var(--vip-glint) center / contain no-repeat;
+}
+[data-vip] .signal-dashboard .signal-metric { container-type: inline-size; }
+[data-vip] .signal-dashboard .signal-stat-strip .signal-value {
+  font-size: clamp(15px, min(18cqi, 156cqi / var(--cost-length, 1)), var(--stat-size, 25px));
+}
+[data-vip] .signal-dashboard .signal-metric--balance {
   position: relative;
   isolation: isolate;
 }
-[data-vip] .user-console .signal-metric--balance .signal-value {
+[data-vip] .signal-dashboard .signal-metric--balance .signal-value {
   font-size: clamp(16px, 169cqi / var(--balance-length, 1), var(--balance-size, 28px));
 }
+[data-vip] .signal-metric--balance .signal-label > span {
+  color: var(--vip-ink);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+/* The six etchings share a focal point so the existing glint stays on the artwork. */
+[data-sky="comet"] .signal-metric--balance { --vip-etch: url('../assets/member/marks/comet.svg'); }
+[data-sky="moon"] .signal-metric--balance { --vip-etch: url('../assets/member/marks/moon.svg'); }
+[data-sky="planet"] .signal-metric--balance { --vip-etch: url('../assets/member/marks/planet.svg'); }
+[data-sky="star"] .signal-metric--balance { --vip-etch: url('../assets/member/marks/star.svg'); }
+[data-sky="galaxy"] .signal-metric--balance { --vip-etch: url('../assets/member/marks/galaxy.svg'); }
+[data-sky="singularity"] .signal-metric--balance { --vip-etch: url('../assets/member/marks/singularity.svg'); }
 [data-vip] .signal-metric--balance::before, [data-vip] .signal-metric--balance::after {
   content: '';
   position: absolute;
   pointer-events: none;
   z-index: -1;
+  width: min(120px, 58cqi);
+  aspect-ratio: 136 / 62;
+  right: 6px; top: 3px;
 }
-/* The upper corner catches a reflected sliver of the same light. */
 [data-vip] .signal-metric--balance::before {
-  inset: 0;
-  background:
-    radial-gradient(ellipse 123px 92px at 102% -18%, transparent 88%,var(--vip-edge) 89%,transparent 90% 99%,var(--vip-trim) 100%,transparent 101%),
-    radial-gradient(ellipse 202px 124px at 105% -31%,transparent 92%,var(--vip-edge) 93%,transparent 94%),
-    radial-gradient(ellipse 170px 120px at 99% 0%,var(--vip-mist),transparent);
-  mask-image: linear-gradient(130deg,transparent 36%,black 95%);
+  mask: var(--vip-etch) center / contain no-repeat;
+  background: linear-gradient(95deg,var(--vip-edge),var(--vip-ink) 68%,var(--vip-trim));
+  opacity: .7;
 }
 [data-vip] .signal-metric--balance::after {
-  top: 0; right: 0; width: 83%; height: 1px;
-  background: linear-gradient(90deg,transparent,var(--vip-light) 66%,transparent);
-}
-/* Continue the right-hand light source into the empty corner of the balance card. */
-.vip-flare .signal-metric--balance::before {
-  inset: 0 0 auto auto;
-  width: 119px; height: 86px;
-  mask-image: radial-gradient(ellipse at right top, black 24%, transparent 72%);
-}
-[data-sky="star"] .signal-metric--balance::before {
-  background: radial-gradient(circle at 104% -12%,var(--vip-edge) 32px,#f58a35af 41px,#ffce71 43px,#ff8b2a52 45px,transparent 58px);
-}
-[data-sky="star"] .signal-metric--balance::after {
-  width: 60px; height: 36px; top: -15px; right: -9px;
-  transform-origin: 50% 94%;
-  rotate: -136deg;
-  mask: url('../assets/member/motion/prominence.webp') center / contain no-repeat;
-  background: linear-gradient(#ec5c13,#ffbe72);
-}
-.dark [data-sky="star"] .signal-metric--balance::after { background: linear-gradient(#ffaa4c,#fff2bc); }
-[data-sky="galaxy"] .signal-metric--balance::before {
-  background:
-    radial-gradient(circle at 34% 25%,var(--vip-trim) 1px,transparent 1.6px),
-    radial-gradient(circle at 58% 13%,#faf2d7 1px,transparent 2px),
-    radial-gradient(circle at 84% 43%,var(--vip-trim) 1px,transparent 1.9px),
-    radial-gradient(ellipse at 69% 28%,var(--vip-edge),transparent 49%);
-}
-[data-sky="galaxy"] .signal-metric--balance::after {
-  width: 60px; height: 48px; right: 7px;
   color: var(--vip-trim);
-  background: radial-gradient(ellipse 14px 1px,currentColor,transparent),
-    radial-gradient(ellipse 1px 16px,currentColor,transparent),
-    radial-gradient(circle,currentColor 1px,var(--vip-edge) 3px,transparent 14px);
+  background:
+    radial-gradient(ellipse 9px 1px at 66% 42%,currentColor,transparent),
+    radial-gradient(ellipse 1px 10px at 66% 42%,currentColor,transparent),
+    radial-gradient(circle at 66% 42%,currentColor 1px,var(--vip-edge) 2px,transparent 18px);
 }
-.dark [data-sky="galaxy"] .signal-metric--balance::after { color: #f6fcff; }
-[data-sky="singularity"] .signal-metric--balance::before {
-  background: radial-gradient(ellipse 75px 59px at 115% -13%,
-    var(--vip-mist) 76%, var(--vip-edge) 84%, var(--vip-trim) 85%, transparent 88% 95%,
-    var(--vip-edge) 96%, transparent 99% 117%, var(--vip-edge) 118%, transparent 120%);
-}
-.dark [data-sky="singularity"] .signal-metric--balance::before { --vip-mist: #090a10; }
-[data-sky="singularity"] .signal-metric--balance::after {
-  width: 64px; height: 22px; top: 21px; right: 2px;
-  rotate: 28deg;
-  background: radial-gradient(ellipse 28px 1px,#fff8db,transparent),
-    radial-gradient(ellipse 21px 8px,var(--vip-edge),transparent),
-    radial-gradient(circle,var(--vip-trim) 1px,transparent 2.2px);
-}
-@media (max-width: 767px) {
-  .vip-flare .signal-metric--balance::after { scale: .66; translate: 11px -8px; }
-  [data-sky="star"] .signal-metric--balance::after { translate: 7px -6px; }
-}
+.dark [data-vip] .signal-metric--balance::after { color: white; }
 [data-vip] .signal-metric--balance :is(.signal-value,.signal-label) { color: white; text-shadow: 0 1px 4px #0b1726; }
 [data-vip] .signal-metric--balance .signal-metric-foot { border-color: #ffffff25; }
-[data-vip] .signal-actions a:hover, [data-vip] .signal-actions a:focus-visible { color: var(--vip-ink); }
 [data-vip] .signal-stat-strip .signal-metric:hover { border-color: var(--vip-edge); }
 [data-vip] aside:not(.sky-checkin) .daily-link {
   color: var(--vip-ink);
@@ -508,6 +504,7 @@
 .vip-deep aside:not(.sky-checkin) .daily-link svg { filter: drop-shadow(0 0 4px var(--vip-edge)); }
 .dark [data-vip] aside:not(.sky-checkin) .daily-link { --vip-base: #111a2a; }
 [data-vip] .console-header .member-link {
+  min-height: 34px;
   background-image: linear-gradient(108deg,transparent 8%,var(--vip-mist) 86%);
   border-color: var(--vip-edge);
 }
@@ -518,22 +515,9 @@
 @media (max-width: 767px) {
   [data-vip] .header-wallet > .wallet-ring { gap: 4px; padding-inline: 4px; font-size: 12px; }
   [data-vip] .user-console .signal-workspace-title h1 { font-size: 23px; }
-  [data-vip] .signal-metric--balance::before { transform-origin: top right; transform: scale(.66); opacity: .7; }
+  [data-vip] .signal-dashboard .signal-stat-strip { --stat-size: 22px; }
   [data-vip] .signal-metric--balance { --balance-size: clamp(17px,5.6vw,23px); }
 }
-@media (max-width: 425px) {
-  [data-vip] .user-console .signal-token-split { gap: 3px; grid-template-columns: repeat(3,auto); justify-content: space-between; }
-}
-@media (max-width: 364px) {
-  [data-vip] .user-console .signal-lead-grid { grid-template-columns: 1fr; }
-}
-
-[data-vip] .signal-dashboard .signal-actions {
-  background: var(--signal-surface);
-  border: 1px solid var(--signal-line);
-  padding: 18px;
-}
-
 .console-page[data-vip] .console-header { background-color: white; }
 .dark .console-page[data-vip] .console-header { background-color: #0e131df5; }
 .dark [data-vip] .user-console { --signal-surface: #151b26; --signal-inset: #111723; --signal-line: #ffffff20; }
@@ -633,7 +617,6 @@
   color: var(--signal-text);
   text-shadow: none;
 }
-:root:not(.dark) [data-vip] .signal-metric--balance .signal-label > span { color: var(--vip-ink); }
 :root:not(.dark) [data-vip] .signal-metric--balance .signal-metric-foot {
   color: var(--signal-muted);
   border-color: var(--vip-edge);
@@ -725,6 +708,7 @@
   background-size: 100% 800px;
 }
 [data-vip] .signal-dashboard {
+  --metric-pad: 18px;
   --signal-line: color-mix(in srgb, var(--vip-tone) 8%, #dee4ed);
   --signal-control-line: color-mix(in srgb, var(--vip-tone) 14%, #bdc7d6);
 }
@@ -742,13 +726,85 @@
     linear-gradient(124deg,var(--vip-mist),transparent 81%),var(--signal-surface);
   border-color: color-mix(in srgb,var(--vip-trim) 26%,var(--signal-line));
 }
-[data-vip] .signal-metric .signal-metric-foot {
+[data-vip] .signal-dashboard :is(.signal-lead-grid,.signal-stat-strip) { gap: 16px; }
+[data-vip] .signal-dashboard :is(.signal-token-split,.signal-metric-foot) {
+  flex: 1;
   border-color: var(--signal-line);
   background: linear-gradient(90deg,var(--vip-haze),transparent 98%);
+  font-variant-numeric: tabular-nums;
 }
+[data-vip] .signal-dashboard .signal-metric-foot { justify-content: center; }
+[data-vip] .signal-dashboard .signal-token-split {
+  margin: 0 calc(-1 * var(--metric-pad)) calc(-1 * var(--metric-pad));
+  padding: 11px var(--metric-pad);
+  grid-template-columns: repeat(3, auto);
+  align-items: center;
+  justify-content: space-between;
+}
+[data-vip] .signal-dashboard .signal-token-split dd { font-size: 12px; font-weight: 500; }
 [data-vip] .signal-dashboard .signal-value { letter-spacing: -.025em; font-weight: 580; font-variant-numeric: tabular-nums; }
+[data-vip] .signal-dashboard .signal-value small { line-height: 1; }
+[data-vip] .signal-dashboard .signal-actions {
+  border: 1px solid var(--signal-line);
+  padding: var(--metric-pad);
+}
 [data-vip] .signal-actions-list button svg:first-child { color: var(--vip-ink); }
-[data-vip] .signal-actions-list button :last-child { opacity: .72; }
+[data-vip] .signal-actions-list button svg:last-child { opacity: .72; }
+[data-vip] .signal-actions-list button:is(:hover,:focus-visible) { color: var(--vip-ink); background-color: var(--vip-mist); }
+/* The optional fourth action keeps the two-column layout. */
+[data-vip] .signal-actions-list:has(> :nth-child(3):last-child) {
+  flex: 1;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  margin-inline: -8px;
+  gap: 0;
+}
+[data-vip] .signal-actions-list:has(> :nth-child(3):last-child) button {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 86px;
+  padding: 10px 4px;
+  border: 0;
+  border-radius: 10px;
+  text-align: center;
+  font-weight: 500;
+}
+[data-vip] .signal-actions-list:has(> :nth-child(3):last-child) button + button::before {
+  content: '';
+  position: absolute;
+  left: 0; inset-block: 16%;
+  width: 1px;
+  background: linear-gradient(transparent,var(--vip-edge) 35% 65%,transparent);
+}
+[data-vip] .signal-actions-list:has(> :nth-child(3):last-child) button span { flex: none; }
+[data-vip] .signal-actions-list:has(> :nth-child(3):last-child) svg:first-child {
+  width: 38px; height: 38px;
+  padding: 8px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 65% 0%,var(--vip-mist),transparent 85%),var(--vip-haze);
+  box-shadow: inset 0 0 0 1px var(--vip-edge);
+}
+[data-vip] .signal-actions-list:has(> :nth-child(3):last-child) svg:last-child { display: none; }
+@media (min-width: 640px) {
+  [data-vip] .signal-telemetry { align-items: center; margin-top: 16px; }
+  [data-vip] .signal-telemetry::before {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg,transparent,var(--vip-edge));
+  }
+  [data-vip] .signal-reading + .signal-reading { border-left: 1px solid var(--vip-edge); padding-left: 20px; }
+}
+@media (max-width: 639px) {
+  [data-vip] .signal-dashboard { --metric-pad: 14px; }
+  [data-vip] .signal-dashboard :is(.signal-lead-grid,.signal-stat-strip) { gap: 12px; }
+  [data-vip] .signal-dashboard .signal-actions { gap: 6px; }
+  [data-vip] .signal-dashboard .signal-token-split { gap: 3px; }
+  [data-vip] .signal-dashboard .signal-token-split dd { font-size: 11px; }
+}
+@media (max-width: 364px) {
+  [data-vip] .signal-dashboard .signal-lead-grid { grid-template-columns: 1fr; }
+}
 [data-vip] .user-console .signal-overview-heading .btn-icon {
   border-radius: 50%;
   border-color: var(--vip-edge);
@@ -756,7 +812,6 @@
   background: color-mix(in srgb,var(--vip-metal) 92%, transparent);
 }
 [data-vip] .signal-overview-heading .signal-workspace-title h1 { letter-spacing: -.02em; }
-[data-vip] .signal-overview-heading .signal-workspace-index { letter-spacing: .08em; }
 [data-vip] .signal-overview-heading .signal-workspace-index::before,
 [data-vip] .signal-metric--balance::after { opacity: var(--vip-reflection,.7); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
