@@ -48,20 +48,12 @@ vec2 sceneUV(vec2 p){return horizon()+p/(vec2(widthView(),1.)*sceneHeight());}
 vec3 soften(vec3 c){
  vec3 lo=max(c,vec3(0.));
  vec3 light=min(lo,.73)+.27*(1.-exp(-3.71*max(lo-.73,0.)));
- if(!daylight)return light;
+ if(!daylight||tier==4)return light;
  // Ink density peaks in the midtones. The hottest edges reflect the paper.
  float value=dot(light,vec3(.32,.48,.20));
  if(tier==3){
    vec3 ink=mix(vec3(.96,.382,.164),vec3(1.,.742,.27),smoothstep(.36,.85,value));
    return mix(vec3(1.),ink,smoothstep(.087,.695,value)*(1.-.78*smoothstep(.783,.992,value)));
- }
- if(tier==4){
-   // Let dust shade the arms without staining the warm nucleus.
-   float blue=light.b-light.r;
-   float arm=smoothstep(-.09,.244,blue);
-   vec3 pigment=mix(vec3(.982,.895,.741),vec3(.194,.383,.687),arm);
-   float density=(1.-exp(-2.52*(value+.19*blue)))*smoothstep(.0,.163,value);
-   return mix(vec3(1.),pigment,density*(1.-.93*smoothstep(.59,.994,value)));
  }
  vec3 gold=mix(vec3(.554,.451,.344),vec3(.992,.793,.489),smoothstep(.23,.91,value));
  return mix(vec3(1.),gold,smoothstep(.09,.632,value)*(1.-.66*smoothstep(.79,1.,value)));

@@ -7,7 +7,9 @@
     ]"
   >
     <span v-if="!isAdmin && !appStore.backendModeEnabled && membership.artReady && membership.effects !== 'off' && membership.themeLevel && membership.visible('/vip')"
-      class="member-rail" aria-hidden="true"></span>
+      class="member-rail" aria-hidden="true">
+      <span class="rail-art"></span>
+    </span>
     <!-- Logo/Brand -->
     <div class="sidebar-header" :class="{ 'sidebar-header-collapsed': sidebarCollapsed }">
       <!-- Custom Logo or Default Logo -->
@@ -804,18 +806,7 @@ function toggleSidebar() {
   appStore.toggleSidebar()
 }
 
-function toggleTheme(event: MouseEvent) {
-  const button = event.currentTarget as HTMLElement
-  if (document.startViewTransition && button.closest(
-    '[data-effects="dynamic"]:is([data-sky="moon"],[data-sky="planet"],[data-sky="galaxy"])'
-  )) {
-    document.startViewTransition(switchColors)
-  } else {
-    switchColors()
-  }
-}
-
-function switchColors() {
+function toggleTheme() {
   isDark.value = !isDark.value
   document.documentElement.classList.toggle('dark', isDark.value)
   localStorage.setItem('theme', isDark.value ? 'dark' : 'light')

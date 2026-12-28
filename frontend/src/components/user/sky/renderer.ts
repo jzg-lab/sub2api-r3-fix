@@ -23,6 +23,7 @@ export interface Frame {
   height: number
   travel: number
   daylight?: boolean
+  dayMix?: number
 }
 
 function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
@@ -114,6 +115,7 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
       const sweep = uniform('sweep')
       const travel = uniform('travel')
       const daylight = panel && uniform('daylight')
+      const dayMix = panel && tier === 4 && uniform('dayMix')
       return (frame: Frame, angle: number) => {
         gl.useProgram(pg)
         gl.uniform2f(size, canvas.width, canvas.height)
@@ -123,6 +125,7 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
         gl.uniform1f(viewY, frame.height)
         gl.uniform1f(wave, frame.wave)
         if (daylight) gl.uniform1i(daylight, frame.daylight ? 1 : 0)
+        if (dayMix) gl.uniform1f(dayMix, frame.dayMix ?? 0)
         if (travel) gl.uniform1f(travel, frame.travel)
         if (sweep) gl.uniform1f(sweep, angle)
         if (pivot) gl.uniform2f(pivot, pivotX, pivotY)

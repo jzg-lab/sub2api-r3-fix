@@ -73,7 +73,7 @@ void main(){
    if(panel>0&&kind>3.5){
      radius*=1.11;
      flare*=1.23;
-     shade*=daylight?.74:1.09;
+     shade*=mix(1.09,.94,dayMix);
    }
    if(halo<.5)shade*=.69+.41*smoothstep(-.034,.027,-h0);
    shade*=gain*smoothstep(.036,.066,depth);

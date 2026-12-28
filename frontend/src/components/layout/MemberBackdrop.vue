@@ -134,13 +134,8 @@ watch([horizon, light, () => props.quality, () => props.hidden, () => props.loop
   mask-image: linear-gradient(90deg, transparent 11%, #0002 24%, black 49% 81%, transparent 97%);
 }
 [data-page="/dashboard"][data-sky="galaxy"] .sky-field { top: 48%; width: min(102%, 424cqh); }
-@media (min-width: 768px) {
-  :root:not(.dark) [data-page="/dashboard"]:is([data-sky="moon"],[data-sky="planet"],[data-sky="galaxy"]) .sky-field {
-    width: min(100%, 496cqh);
-    aspect-ratio: 1176 / 238;
-    top: 47%;
-    mask-image: linear-gradient(90deg,transparent,black 23% 82%,transparent);
-  }
+[data-page="/dashboard"]:is([data-sky="planet"],[data-sky="moon"]) .sky-field {
+  background-size: 100% auto;
 }
 @media (min-width: 1024px) {
   .member-sky:not(.standalone) { --sky-left: 256px; }
@@ -166,6 +161,7 @@ watch([horizon, light, () => props.quality, () => props.hidden, () => props.loop
     left: 60%;
     mask-image: linear-gradient(90deg,transparent 33%,#0002 45%,black 58% 70%,#0007 82%);
   }
+  :root [data-page="/dashboard"][data-sky="galaxy"] .sky-field { min-width: 630px; }
   :root [data-page="/dashboard"][data-sky="comet"] .sky-field { left: 68%; }
   :root [data-page="/dashboard"] .sky-field:lang(en) {
     mask-image: linear-gradient(90deg,transparent 39%,black 64%,#0007 83%);

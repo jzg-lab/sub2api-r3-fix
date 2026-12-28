@@ -1,3 +1,4 @@
+uniform float dayMix;
 float flyby(float t){return exp(-sq((t-1.53)/1.31))*smoothstep(0.,.57,t);}
 // View from an outer arm. The same camera basis projects the stars and
 // traces the ray through the emitting layers, from the far side to the eye.

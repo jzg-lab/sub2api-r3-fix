@@ -221,6 +221,7 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
   let frame = 0, previous = 0, elapsed = 0
   let aim = 0, drift = 0, energy = 0, lastEnergy = ''
   let dark = document.documentElement.classList.contains('dark')
+  let dayMix = dark ? 0 : 1
   const parallax = quality !== 'lite'
   const pointer = (event: PointerEvent) => {
     if (event.pointerType === 'mouse') aim = 10 * (event.clientX / window.innerWidth - .5)
@@ -241,7 +242,7 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
     layer.draw = (time, _, drift, dark) => {
       const local = side ? time*.83 : time
       draw({
-        ...pose, time: local + (scene < 5 ? 8 : 4), daylight: !dark,
+        ...pose, time: local + (scene < 5 ? 8 : 4), daylight: !dark, dayMix,
         x: drift * (side ? .025 : .061), y: .055 * sin(local * .27),
         wave: scene === 3 ? solarAge(local + (side ? .73 : 0)) : -1,
         travel: scene === 6 ? 1 : 0
@@ -281,6 +282,10 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
       return
     }
     elapsed = previous ? elapsed + Math.min(120, delta)/1000 : Math.max(0, now - epoch)/1000
+    // Keep the spiral turning during a switch, including a reversal halfway through.
+    if (scene === 4) {
+      dayMix = previous ? Math.max(0, Math.min(1, dayMix + (dark ? -delta : delta)/640)) : Number(!dark)
+    }
     previous = now
     drift += (aim - drift) * -Math.expm1(-delta*.009)
     const phase = scene === 3 ? (solarAge(elapsed)-1.27)*2*Math.PI/5 : elapsed*.71-1.45
