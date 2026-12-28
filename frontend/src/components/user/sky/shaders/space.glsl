@@ -1,14 +1,11 @@
 out vec4 rendered;
 // Intersect a tilted, warped disk at several heights. The thin core of
 // each arm is surrounded by a much thicker stellar halo.
-vec3 deepField(vec2 uv){
- vec2 ray=turn(-bank())*((uv-nucleus())*vec2(widthView(),1.))/focalG();
+vec3 deepField(vec2 uv,vec2 ray,vec3 cirrus){
  float s=pitchG(),c=sqrt(1.-s*s);
  float camera=cameraG();
  float den=s+ray.y*c;
  float radius=length(ray*vec2(1.,1.19));
- vec2 neb=ray+.08*gaze;
- vec3 cirrus=textureLod(lanes,neb*vec2(.241,.35)+.39,1.).rgb;
  vec3 base=vec3(.005,.007,.021)+vec3(.063,.102,.221)*cirrus.r*cirrus.b;
  vec3 core=vec3(1.,.926,.863)*(.69*exp(-radius*6.91)+.87*exp(-radius*17.));
  core+=vec3(1.,.97,.94)*1.89*exp(-length(ray)*71.);
@@ -65,7 +62,7 @@ vec3 deepField(vec2 uv){
    float theta=spiralPhase(fgPos,fgR)+.21*(filament.g-.5);
    float arm=bell(sin(theta)/.255);
    float gas=bell(sin(theta-.253)/.219);
-   float gain=(daylight?smoothstep(.134,.477,fgR):smoothstep(.039,.29,fgR))*(1.-smoothstep(.85,1.17,fgR));
+   float gain=smoothstep(.039,.29,fgR)*(1.-smoothstep(.85,1.17,fgR));
    light*=exp(-vec3(.97,1.15,1.34)*gain*(.29+1.68*gas)*dust*dust);
    light+=vec3(.334,.551,.922)*gain*arm*(panel==1?.195+.918*dust*dust:.10+.756*dust*dust)*(.48+filament.g);
    if(panel==0){
@@ -95,8 +92,21 @@ vec3 deepField(vec2 uv){
 void main(){
  vec2 uv=gl_FragCoord.xy/size;
  uv.y=1.-uv.y;
- vec3 c=deepField(uv);
+ vec2 ray=turn(-bank())*((uv-nucleus())*vec2(widthView(),1.))/focalG();
+ vec3 cirrus=textureLod(lanes,(ray+.08*gaze)*vec2(.241,.35)+.39,1.).rgb;
+ vec3 c=deepField(uv,ray,cirrus);
  float v=length(uv-.5);
  c*=1.-.20*smoothstep(.38,.76,v);
- rendered=vec4(soften(c),1.);
+ vec3 result=soften(c);
+ if(panel==1 && dayMix>0.){
+   // The same starlight illuminates a blue dust halo against the daytime sky.
+   float r=length(ray*vec2(1.,2.81));
+   float depth=1.-smoothstep(.19,1.04,r+.071*(cirrus.g-.5));
+   vec3 sky=mix(vec3(.54,.64,.84),vec3(.034,.071,.16),depth);
+   vec3 light=sky+vec3(1.,.946,.89)*(1.-exp(-1.23*c));
+   light+=vec3(.149,.08,.032)*bell(r/.12);
+   vec3 day=mix(vec3(1.),light,sqrt(depth));
+   result=mix(result,day,smoothstep(0.,1.,dayMix));
+ }
+ rendered=vec4(result,1.);
 }

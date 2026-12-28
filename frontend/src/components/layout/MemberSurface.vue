@@ -3,6 +3,7 @@
       consoleLayout ? 'console-page' : 'member-standalone',
       { 'vip-layout': eligible && membership.effects !== 'off' },
       theme && {
+        'vip-dusk': membership.effects === 'dynamic' && ['moon', 'planet', 'galaxy'].includes(theme.sky),
         'vip-flare': theme.finish >= 3,
         'vip-deep': theme.finish >= 4,
         'vip-premier': theme.rank >= 5,

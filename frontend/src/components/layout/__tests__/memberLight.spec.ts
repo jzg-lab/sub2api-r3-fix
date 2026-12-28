@@ -169,6 +169,40 @@ it.each([3,4,5,6])('projects scene %i into its own cameras and stops only the hi
   expect(root.querySelector('canvas')).toBeNull()
 })
 
+it('reverses the galaxy exposure in place and resumes a hidden field in the current theme', async () => {
+  const stop = illuminate(root, field, null, 4, 'high', slow)
+  try {
+    resize([size(field, 960, 240)])
+    await vi.dynamicImportSettled()
+    tick(100)
+    document.documentElement.classList.add('dark')
+    tick(180)
+    tick(260)
+    document.documentElement.classList.remove('dark')
+    tick(340)
+    tick(420)
+    document.documentElement.classList.add('dark')
+    for (let i = 1; i <= 9; i++) tick(420 + i * 80)
+    const frames = project.mock.calls.map(([frame]) => frame)
+    expect(frames.slice(0, 5).map(frame => frame.dayMix)).toEqual([1, .875, .75, .875, 1])
+    expect(frames.at(-1).dayMix).toBe(0)
+    for (const [i, frame] of frames.entries()) {
+      expect(frame.time).toBeCloseTo(frames[0].time + i * .08)
+      expect([frame.focus, frame.height]).toEqual([frames[0].focus, frames[0].height])
+    }
+    expect(createRenderer).toHaveBeenCalledOnce()
+    resize([size(field)])
+    document.documentElement.classList.remove('dark')
+    resize([size(field, 960, 240)])
+    await vi.dynamicImportSettled()
+    tick(1500)
+    expect(project).toHaveBeenLastCalledWith(expect.objectContaining({ dayMix: 1 }))
+  } finally {
+    stop()
+    document.documentElement.classList.remove('dark')
+  }
+})
+
 it('redraws resized galaxies at the same instant without flashing the whole dashboard', async () => {
   const stop = illuminate(root, field, rail, 4, 'high', slow)
   try {

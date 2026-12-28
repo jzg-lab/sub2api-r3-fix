@@ -60,6 +60,7 @@ it('previews the selected ornamentation across console routes without changing m
     expect(useMembershipStore().displayLevel?.id).toBe(level.id)
     expect(view.attributes('data-vip')).toBe(String(rank))
     expect(view.attributes('data-sky')).toBe(skins[rank])
+    expect(view.classes('vip-dusk')).toBe(['moon', 'planet', 'galaxy'].includes(skins[rank]))
     expect(view.attributes('style')).toContain('--vip-day')
     expect(view.attributes('style')).not.toContain('undefined')
     expect(view.find('.member-sky canvas').exists()).toBe(false)
