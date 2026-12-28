@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 const accountRoutingRuleSettingPrefix = "account_routing_rule_"
@@ -41,8 +42,8 @@ func readAccountCacheFilterRules(ctx context.Context, db interface {
 		if err != nil || id <= 0 {
 			continue
 		}
-		rule := service.DefaultAccountRoutingRule()
-		if err := json.Unmarshal([]byte(raw), &rule); err != nil || !rule.Valid() {
+		rule, err := service.DecodeAccountRoutingRule(raw)
+		if err != nil {
 			continue
 		}
 		rules[id] = accountCacheFilterGroupRule{routingWindow: rule.WindowMinutes, rule: rule.CacheFilter}
@@ -218,56 +219,41 @@ func saveCacheFilterBuckets(ctx context.Context, tx *sql.Tx, groupID int64, buck
 func loadAccountCacheFilterAdjustments(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, now time.Time, windowByGroup map[int64]int) (map[int64]map[int64]service.AccountCacheFilterAdjustment, error) {
-	windows := make([]struct {
-		GroupID      int64 `json:"group_id"`
-		WindowMinute int   `json:"window_minutes"`
-	}, 0, len(windowByGroup))
-	for groupID, windowMinutes := range windowByGroup {
-		if groupID > 0 && windowMinutes > 0 {
-			windows = append(windows, struct {
-				GroupID      int64 `json:"group_id"`
-				WindowMinute int   `json:"window_minutes"`
-			}{GroupID: groupID, WindowMinute: windowMinutes})
+	groups := make([]int64, 0, len(windowByGroup))
+	for groupID, minutes := range windowByGroup {
+		if groupID > 0 && minutes > 0 {
+			groups = append(groups, groupID)
 		}
 	}
-	result := make(map[int64]map[int64]service.AccountCacheFilterAdjustment, len(windows))
-	if len(windows) == 0 {
+	result := make(map[int64]map[int64]service.AccountCacheFilterAdjustment, len(groups))
+	if len(groups) == 0 {
 		return result, nil
 	}
-	rawWindows, err := json.Marshal(windows)
-	if err != nil {
-		return nil, err
-	}
 	rows, err := db.QueryContext(ctx, `
-WITH routing_windows AS (
-  SELECT group_id,window_minutes
-  FROM jsonb_to_recordset($2::jsonb) AS x(group_id BIGINT,window_minutes INTEGER)
-)
-SELECT p.group_id,p.account_id,p.read_tokens,p.input_tokens,p.user_id,p.model,p.bucket_start
+SELECT p.group_id,p.account_id,p.user_id,p.model,p.bucket_start
 FROM account_cache_filter_buckets p
-JOIN routing_windows rw ON rw.group_id=p.group_id
-WHERE p.evaluated_at > $1::timestamptz - $3 * INTERVAL '1 second'
- AND p.bucket_start > date_trunc('minute',$1::timestamptz)-rw.window_minutes*INTERVAL '1 minute'
- AND p.bucket_start <= date_trunc('minute',$1::timestamptz)`, now, string(rawWindows), service.AccountCacheFilterSnapshotTTL.Seconds())
+WHERE p.group_id = ANY($2) AND p.evaluated_at > $1::timestamptz - $3 * INTERVAL '1 second'
+ AND p.bucket_start >= date_trunc('minute',$1::timestamptz)-$4 * INTERVAL '1 minute'
+ AND p.bucket_start <= date_trunc('minute',$1::timestamptz)`, now, pq.Array(groups), service.AccountCacheFilterSnapshotTTL.Seconds(), service.MaxRoutingMinutes)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var groupID, accountID, read, input, userID int64
+		var groupID, accountID, userID int64
 		var model string
 		var bucket time.Time
-		if err := rows.Scan(&groupID, &accountID, &read, &input, &userID, &model, &bucket); err != nil {
+		if err := rows.Scan(&groupID, &accountID, &userID, &model, &bucket); err != nil {
 			return nil, err
+		}
+		if now.Sub(bucket) >= time.Duration(windowByGroup[groupID]+1)*time.Minute {
+			continue
 		}
 		if result[groupID] == nil {
 			result[groupID] = make(map[int64]service.AccountCacheFilterAdjustment)
 		}
-		adjustment := result[groupID][accountID]
-		adjustment.CacheReadTokens += read
-		adjustment.InputTokens += input
-		adjustment.FollowupBuckets = append(adjustment.FollowupBuckets, followupBucketKey(groupID, accountID, userID, model, bucket))
-		result[groupID][accountID] = adjustment
+		tag := cacheSampleTag(groupID, accountID, userID, model, bucket)
+		result[groupID][accountID] = append(result[groupID][accountID], tag)
 	}
 	return result, rows.Err()
 }

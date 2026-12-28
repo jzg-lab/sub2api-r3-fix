@@ -66,6 +66,9 @@ func TestRecentAccountStatsConcurrentAttempts(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 20, stats[2].Successes)
 	require.EqualValues(t, 20, stats[2].Failures)
+	history, err := cache.GetAccountRoutingStats(ctx, []int64{2}, now, service.AccountRoutingRule{WindowRequests: 100, TrialCooldownMinutes: 10, WindowMinutes: 10, TrialEnabled: true}, 0)
+	require.NoError(t, err)
+	require.EqualValues(t, 40, history[2].View().Attempts)
 }
 
 func TestAccountRoutingWindowKeepsDefaultStats(t *testing.T) {
@@ -76,13 +79,12 @@ func TestAccountRoutingWindowKeepsDefaultStats(t *testing.T) {
 	ctx, now := context.Background(), time.Unix(1800000000, 0)
 	require.NoError(t, cache.RecordAccountAttempt(ctx, 7, service.AccountAttemptObservation{}, now.Add(-3*time.Minute)))
 	require.NoError(t, cache.RecordAccountAttempt(ctx, 7, service.AccountAttemptObservation{Success: true}, now))
-	stats, recent, err := cache.GetAccountRecentStatsWindows(ctx, []int64{7}, now, 3)
+	stats, err := cache.GetAccountRoutingStats(ctx, []int64{7}, now, service.AccountRoutingRule{WindowRequests: 100, TrialCooldownMinutes: 10, WindowMinutes: 3}, 0)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, stats[7].View().Attempts)
 	stats, err = cache.GetAccountRecentStats(ctx, []int64{7}, now)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, stats[7].View().Attempts)
-	require.Equal(t, stats, recent)
 }
 
 func TestAccountRecentStatsFollowups(t *testing.T) {
@@ -104,7 +106,7 @@ func TestAccountRecentStatsFollowups(t *testing.T) {
 	record(0, service.AccountAttemptObservation{Success: true, Followup: &service.AccountFollowup{}})
 	record(0, service.AccountAttemptObservation{Followup: &service.AccountFollowup{}, InputTokens: 1000})
 	record(10, hit)
-	stats, _, err := cache.GetAccountRecentStatsWindows(ctx, []int64{7}, now, 2)
+	stats, err := cache.GetAccountRoutingStats(ctx, []int64{7}, now, service.AccountRoutingRule{WindowRequests: 100, TrialCooldownMinutes: 10, WindowMinutes: 2}, 0)
 	require.NoError(t, err)
 	v := stats[7].View()
 	require.EqualValues(t, 5, v.Attempts)
@@ -124,13 +126,12 @@ func TestAccountRecentStatsCooldownOutlivesShortWindow(t *testing.T) {
 	cache := &gatewayCache{rdb: client}
 	ctx, now := context.Background(), time.Unix(1800000000, 0)
 	require.NoError(t, cache.RecordAccountAttempt(ctx, 7, service.AccountAttemptObservation{}, now))
-	stats, _, err := cache.GetAccountRecentStatsWindows(ctx, []int64{7}, now.Add(2*time.Minute), 1)
+	stats, err := cache.GetAccountRoutingStats(ctx, []int64{7}, now.Add(2*time.Minute), service.AccountRoutingRule{WindowRequests: 100, TrialCooldownMinutes: 10, WindowMinutes: 1}, 0)
 	require.NoError(t, err)
 	require.Zero(t, stats[7].View().Attempts)
 	require.EqualValues(t, 1, stats[7].ConsecutiveFailures)
 	require.Equal(t, now.Unix(), stats[7].LastObservedAt)
-	require.Equal(t, now.Unix(), stats[7].ObservedSince)
-	stats, _, err = cache.GetAccountRecentStatsWindows(ctx, []int64{7}, now.Add(10*time.Minute), 1)
+	stats, err = cache.GetAccountRoutingStats(ctx, []int64{7}, now.Add(10*time.Minute), service.AccountRoutingRule{WindowRequests: 100, TrialCooldownMinutes: 10, WindowMinutes: 1}, 0)
 	require.NoError(t, err)
 	require.Equal(t, service.AccountRecentStats{}, stats[7])
 }
@@ -142,7 +143,7 @@ func TestAccountRoutingTrialWithSharedStats(t *testing.T) {
 	store := &gatewayCache{rdb: client}
 	ctx, now := context.Background(), time.Now()
 	rule := service.DefaultAccountRoutingRule()
-	rule.Enabled, rule.TrialEnabled, rule.WindowMinutes = true, true, 2
+	rule.Enabled, rule.TrialEnabled, rule.WindowRequests, rule.MinAttempts = true, true, 50, 10
 	accounts := []service.Account{
 		{ID: 1, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Priority: 0},
 		{ID: 2, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Priority: 1},
@@ -167,22 +168,35 @@ func TestAccountRoutingTrialWithSharedStats(t *testing.T) {
 		require.NoError(t, err)
 		return statuses
 	}
-	record(1, now.Add(-3*time.Minute), true, 15)
+	for range 5 {
+		record(1, now.Add(-3*time.Minute), true, 15)
+	}
 	record(2, now.Add(-time.Hour), true, 99)
 	record(3, now, true, 94)
 	before := preview()
 	require.Positive(t, before[1].TrialCooldownSeconds)
-	require.Zero(t, before[2].Stats.Attempts)
-	require.Equal(t, 1, before[2].TrialRank)
-	require.Equal(t, 1, before[3].Rank)
+	require.EqualValues(t, 10, before[2].Stats.Attempts)
+	require.Equal(t, 1, before[2].Rank)
+	require.Equal(t, 2, before[3].Rank)
 	record(2, now, false, 0)
-	require.Equal(t, "warming", preview()[2].State)
+	require.Equal(t, "qualified", before[2].State)
+	require.Equal(t, "qualified", preview()[2].State)
 	record(2, now, true, 90)
 	after := preview()
 	require.Equal(t, 1, after[2].Rank)
 	require.Equal(t, 2, after[3].Rank)
-	require.Equal(t, 0.45, *after[2].Stats.CacheHitRate)
-	require.Equal(t, 0.9, *after[2].Stats.FollowupCacheHitRate)
+	require.Equal(t, 0.63, *after[2].Stats.CacheHitRate)
+	require.Equal(t, 0.945, *after[2].Stats.FollowupCacheHitRate)
+
+	// A new session after cooldown keeps the probe slot until there is fresh cache evidence.
+	rule.TrialCooldownMinutes = 2
+	record(1, now, false, 0)
+	retry := preview()[1]
+	require.Equal(t, now.Add(-3*time.Minute).Unix(), retry.Stats.LastFollowupAt)
+	require.Zero(t, retry.TrialCooldownSeconds)
+	require.Equal(t, 1, retry.TrialRank)
+	record(1, now, true, 15)
+	require.Positive(t, preview()[1].TrialCooldownSeconds)
 }
 
 func TestAccountRoutingFailureBuckets(t *testing.T) {
@@ -203,7 +217,7 @@ func TestAccountRoutingFailureBuckets(t *testing.T) {
 	require.EqualValues(t, 1, v.Timeouts)
 	require.EqualValues(t, 3, v.Attempts)
 	require.EqualValues(t, 3, v.ConsecutiveFailures)
-	stats, _, err = cache.GetAccountRecentStatsWindows(ctx, []int64{7}, now.Add(time.Minute), 1)
+	stats, err = cache.GetAccountRoutingStats(ctx, []int64{7}, now.Add(time.Minute), service.AccountRoutingRule{WindowRequests: 100, TrialCooldownMinutes: 10, WindowMinutes: 1}, 0)
 	require.NoError(t, err)
 	require.Zero(t, stats[7].View().Attempts)
 	require.Zero(t, stats[7].QueueRejected)

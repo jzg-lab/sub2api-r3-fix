@@ -23,6 +23,10 @@ func (emptyCacheFilterRepository) ListAccountCacheFilters(context.Context, int64
 	return nil, nil
 }
 
+func (c *recentAccountAdminCache) GetAccountRoutingStats(ctx context.Context, ids []int64, now time.Time, _ service.AccountRoutingRule, _ int64) (map[int64]service.AccountRecentStats, error) {
+	return c.GetAccountRecentStats(ctx, ids, now)
+}
+
 func TestAccountRoutingRuleAPI(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	stub := newStubAdminService()
@@ -51,12 +55,22 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	request(http.MethodPut, "20", nil, 400)
 	request(http.MethodPut, "20", map[string]any{"enabled": true}, 400)
 	legacy := request(http.MethodPut, "20", map[string]any{"enabled": true, "window_minutes": 5, "min_attempts": 8, "trial_enabled": true, "trial_pct": 1.5}, 200)
+	require.EqualValues(t, 100, legacy.Get("window_requests").Int())
+	require.EqualValues(t, 360, legacy.Get("window_minutes").Int())
 	require.Equal(t, 1.5, legacy.Get("trial_pct").Float())
 	require.Zero(t, legacy.Get("min_cache_pct").Float())
 	require.EqualValues(t, 10, legacy.Get("min_followup_samples").Int())
 	rule := service.DefaultAccountRoutingRule()
 	rule.Enabled = true
 	rule.TrialEnabled = true
+	for _, invalid := range []struct{ n, age, min, follow int }{
+		{-1, 360, 20, 10}, {1001, 360, 20, 10}, {0, 360, 20, 10}, {100, 0, 20, 10}, {100, 1441, 20, 10}, {19, 360, 20, 10}, {20, 360, 10, 21},
+	} {
+		bad := rule
+		bad.WindowRequests, bad.WindowMinutes, bad.MinAttempts, bad.MinFollowupSamples = invalid.n, invalid.age, invalid.min, invalid.follow
+		request(http.MethodPut, "20", bad, 400)
+	}
+	rule.WindowRequests, rule.WindowMinutes = 80, 240
 	rule.TrialPct = 101
 	request(http.MethodPut, "20", rule, 400)
 	rule.TrialPct = 2
@@ -69,6 +83,8 @@ func TestAccountRoutingRuleAPI(t *testing.T) {
 	request(http.MethodPut, "20", rule, 200)
 	data := request(http.MethodGet, "20?preview=1", nil, 200)
 	require.True(t, data.Get("rule.trial_enabled").Bool())
+	require.EqualValues(t, 80, data.Get("rule.window_requests").Int())
+	require.EqualValues(t, 240, data.Get("rule.window_minutes").Int())
 	require.JSONEq(t, `{"enabled":true,"window_mode":"minutes","window_size":30}`, data.Get("rule.cache_filter").Raw)
 	require.False(t, request(http.MethodGet, "21", nil, 200).Get("rule.cache_filter.enabled").Bool())
 	require.Equal(t, "backup", data.Get("statuses.7.state").String())

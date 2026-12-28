@@ -932,7 +932,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	loadMap map[int64]*AccountLoadInfo,
 ) openAIAccountLoadPlan {
 	route := routingSelection(ctx)
-	window, recent := route.stats(ctx, s.service.cache, filtered)
+	recent := route.stats(ctx, s.service.cache, filtered)
 	allCandidates := make([]openAIAccountCandidateScore, 0, len(filtered))
 	for _, account := range filtered {
 		loadInfo, loadKnown := loadMap[account.ID]
@@ -974,7 +974,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	}
 
 	plan := openAIAccountLoadPlan{
-		routingOrder:              route.rule.order(filtered, window, route.trial),
+		routingOrder:              route.rule.order(filtered, recent, route.trial),
 		allCandidates:             allCandidates,
 		candidates:                candidates,
 		staleSnapshotCompactRetry: staleSnapshotCompactRetry,

@@ -1279,14 +1279,14 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 		end++
 	}
 	route := routingSelection(ctx)
-	window, recent := route.stats(ctx, s.cache, eligible)
+	recent := route.stats(ctx, s.cache, eligible)
 	sortByRecentQuality(recent, eligible[:end])
 	if route.rule.Enabled {
 		end = 1
 		for end < len(eligible) && compactTiers[eligible[end].ID] == compactTiers[eligible[0].ID] {
 			end++
 		}
-		applyAccountRouting(eligible[:end], route.rule.order(eligible[:end], window, route.trial), routingAccount)
+		applyAccountRouting(eligible[:end], route.rule.order(eligible[:end], recent, route.trial), routingAccount)
 	}
 	return eligible[0], compactBlocked, filterStats
 }
@@ -1593,8 +1593,8 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		return nil, noAvailableOpenAISelectionError(requestedModel, false, filterStats.summary(""))
 	}
 	route := routingSelection(ctx)
-	window, recent := route.stats(ctx, s.cache, candidates)
-	routeOrder := route.rule.order(candidates, window, route.trial)
+	recent := route.stats(ctx, s.cache, candidates)
+	routeOrder := route.rule.order(candidates, recent, route.trial)
 	rateOrder := openAILegacyUpstreamRateOrder{}
 	if preferLowUpstreamRate {
 		rateOrder = newOpenAILegacyUpstreamRateOrder(candidates, time.Now(), s.openAIOAuthSchedulingRateMultiplier(ctx))

@@ -12,16 +12,22 @@
     </span>
     <span v-else class="font-medium" :class="colors[status.state]">{{ label(status.state, { rank: status.rank ?? 0 }) }}</span>
     <div class="text-gray-500 dark:text-dark-300">
-      <template v-if="status.state === 'observing'">{{ status.stats.attempts }} / {{ rule.min_attempts }} {{ label('attempts') }}</template>
-      <template v-else-if="status.state === 'warming'">{{ label('followups', { n: status.stats.followup_samples ?? 0, total: rule.min_followup_samples }) }}</template>
+      <template v-if="status.state === 'observing'">{{ progress }}</template>
+      <template v-else-if="status.state === 'warming'">{{ insufficient ? reasonText.followups : samples }}</template>
       <template v-else-if="status.state === 'backup'">
-        <div v-for="reason in status.reasons" :key="reason">{{ reasonText[reason] }}</div>
+        <div v-for="reason in reasons" :key="reason">
+          {{ reasonText[reason] }}
+        </div>
       </template>
       <template v-else-if="status.state === 'qualified'">{{ label('priority') }} {{ priority }} · {{ status.rate }}×</template>
       <template v-else>{{ label(status.unavailable_reason || 'paused') }}</template>
     </div>
+    <div v-if="showFollowups" class="text-gray-500 dark:text-dark-300">
+      {{ sampleRate }}
+      <span v-if="status.stats.filtered_followups">{{ label('excludedCount', { n: status.stats.filtered_followups }) }}</span>
+    </div>
     <div v-if="incidents.length" class="space-y-0.5 text-amber-700 dark:text-amber-300">
-      <div>{{ label('minutes', { n: rule.window_minutes }) }}</div>
+      <div v-if="status.state !== 'warming' || insufficient">{{ samples }}</div>
       <div v-for="item in incidents" :key="item">{{ item }}</div>
     </div>
     <div v-if="status.stats.cache_filtered" class="text-amber-700 dark:text-amber-300">
@@ -39,6 +45,15 @@ const props = defineProps<{ rule: AccountRoutingRule; status?: AccountRoutingSta
 const { t } = useI18n()
 const label = (key: string, values: Record<string, number | string> = {}) => t(`admin.accounts.routing.${key}`, values)
 const formatPct = (value: number | null | undefined) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
+const showFollowups = computed(() => props.rule.trial_enabled && props.rule.min_cache_pct > 0 && props.status?.state !== 'unavailable')
+const progress = computed(() => label('liveProgress', { n: props.status?.stats.attempts ?? 0, total: props.rule.min_attempts }))
+const samples = computed(() => label('sampleCount', {
+  n: (props.status?.stats.attempts ?? 0) + (props.status?.stats.queue_rejected ?? 0), total: props.rule.window_requests
+}))
+const visits = computed(() => props.status?.stats.followup_samples ?? 0)
+const insufficient = computed(() => visits.value < props.rule.min_followup_samples)
+const sampleRate = computed(() => label('sampleRate', { n: visits.value, pct: formatPct(props.status?.stats.followup_cache_hit_rate) }))
+const reasons = computed(() => props.status?.reasons?.filter(reason => reason !== 'cache' || !showFollowups.value))
 const incidents = computed(() => {
   const stats = props.status?.stats
   if (!stats) return []
@@ -61,6 +76,7 @@ const reasonText = computed(() => {
     ttft: stats?.ttft_avg_ms == null ? label('noTiming') : label('max_ttft_seconds') + ' ' + fmt(stats.ttft_avg_ms, 0.001, 's'),
     congestion: label('congestion') + ' ' + fmt(stats?.admission_success_rate, 100, '%'),
     success: label('min_success_pct') + ' ' + fmt(stats?.success_rate, 100, '%'),
+    followups: label('followups', { n: visits.value, total: props.rule.min_followup_samples }),
     cache: props.rule.trial_enabled
       ? label('followupRate') + ' ' + fmt(stats?.followup_cache_hit_rate, 100, '%')
       : label('min_cache_pct') + ' ' + fmt(stats?.cache_hit_rate, 100, '%')
@@ -68,10 +84,17 @@ const reasonText = computed(() => {
 })
 const summary = computed(() => {
   const { ttft, success, cache, congestion } = reasonText.value
-  const metrics = props.status?.stats.ttft_avg_ms == null ? [success, cache] : [ttft, success, cache]
+  const metrics = props.status?.stats.ttft_avg_ms == null ? [success] : [ttft, success]
   if (props.status?.stats.admission_success_rate != null) metrics.push(congestion)
   const rate = props.status?.stats.cache_hit_rate
-  if (props.rule.trial_enabled && rate != null) metrics.push(label('overallRate') + ' ' + (rate * 100).toFixed(2) + '%')
-  return [label('minutes', { n: props.rule.window_minutes }), ...metrics].join(' · ')
+  if (props.rule.trial_enabled) {
+    if (rate != null) metrics.push(label('overallRate') + ' ' + (rate * 100).toFixed(2) + '%')
+    if (showFollowups.value) metrics.push(label('visitCount', { n: visits.value }), cache)
+  } else {
+    metrics.push(cache)
+  }
+  const window = label('windowSummary', { n: props.rule.window_requests, minutes: props.rule.window_minutes })
+  metrics.push(label('attemptCount', { n: props.status?.stats.attempts ?? 0 }))
+  return [window, samples.value, ...metrics].join(' · ')
 })
 </script>

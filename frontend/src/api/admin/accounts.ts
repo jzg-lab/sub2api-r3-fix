@@ -636,6 +636,7 @@ export interface BatchTodayStatsResponse {
 
 export interface AccountRoutingRule {
   enabled: boolean
+  window_requests: number
   window_minutes: number
   max_ttft_seconds: number
   min_success_pct: number
@@ -678,7 +679,7 @@ export interface AccountRoutingStatus {
   rank?: number
   rate: number
   unavailable_reason?: 'limited' | 'overloaded' | 'cooldown' | 'expired' | 'quota' | 'paused'
-  reasons?: ('ttft' | 'success' | 'congestion' | 'cache')[]
+  reasons?: ('ttft' | 'success' | 'congestion' | 'cache' | 'followups')[]
   stats: AccountRecentStats
 }
 
@@ -726,6 +727,7 @@ export interface AccountRecentStats {
   cache_hit_rate: number | null
   raw_cache_hit_rate?: number | null
   cache_filtered?: boolean
+  filtered_followups?: number
   followup_samples?: number
   followup_cache_hit_rate?: number
   ttft_avg_ms: number | null

@@ -2975,10 +2975,10 @@ func (h *GatewayHandler) getUserMsgQueueMode(account *service.Account, parsed *s
 }
 
 func routingFollowup(key *service.APIKey, model string, matched bool) *service.AccountFollowup {
-	if !matched || key == nil {
+	if key == nil {
 		return nil
 	}
-	f := &service.AccountFollowup{UserID: key.UserID, Model: model}
+	f := &service.AccountFollowup{UserID: key.UserID, Model: model, FirstTurn: !matched}
 	if key.GroupID != nil {
 		f.GroupID = *key.GroupID
 	}

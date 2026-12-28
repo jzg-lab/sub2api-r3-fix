@@ -18,15 +18,23 @@
         </p>
         <form v-if="rule" id="account-routing" class="space-y-4" @submit.prevent="save">
           <fieldset :disabled="saving" class="space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h4 class="font-semibold">{{ label('thresholds') }}</h4>
+            <div class="flex flex-wrap items-center gap-3">
+              <h4 class="mr-auto font-semibold">{{ label('thresholds') }}</h4>
               <label class="flex items-center gap-2 text-xs">
-                {{ label('window') }}
-                <select v-model.number="rule.window_minutes" class="input !w-auto !py-1.5" :aria-label="label('window')">
-                  <option v-for="n in 10" :key="n" :value="n">{{ label('minutes', { n }) }}</option>
-                </select>
+                {{ label('windowRequests') }}
+                <input v-model.number="rule.window_requests" type="number" class="input !w-20 !py-1.5 text-right tabular-nums"
+                  :aria-label="label('windowRequests')" min="1" max="1000" required />
+              </label>
+              <label class="flex items-center gap-2 text-xs">
+                {{ label('ageLimit') }}
+                <input v-model.number="rule.window_minutes" type="number" class="input !w-20 !py-1.5 text-right tabular-nums"
+                  :aria-label="label('ageLimit')" min="1" max="1440" required />
               </label>
             </div>
+            <p v-if="windowError" role="alert" class="!mt-1.5 text-xs text-red-600 dark:text-red-400">{{ windowError }}</p>
+            <p v-else class="!mt-1.5 text-xs leading-5 text-gray-500 dark:text-dark-300">
+              {{ label('sampleHint', { n: rule.window_requests, minutes: rule.window_minutes }) }}
+            </p>
             <div class="divide-y divide-gray-100 border-y border-gray-100 dark:divide-dark-700 dark:border-dark-700">
               <div v-for="item in gates" :key="item.key" class="flex items-center gap-3 py-2">
                 <label class="flex min-w-0 flex-1 items-center gap-2">
@@ -36,7 +44,7 @@
                 </label>
                 <span class="text-gray-500">{{ item.op }}</span>
                 <input v-model.number="rule[item.key]" type="number" class="input !w-24 !py-1.5 text-right tabular-nums"
-                  :aria-label="gateName(item.key)" :disabled="!active[item.key]" :min="item.step" :max="item.max"
+                  :aria-label="gateName(item.key)" :disabled="!active[item.key]" :min="item.step" :max="item.max ?? rule.window_requests"
                   :step="item.step" required />
                 <span class="w-8 text-xs text-gray-500 dark:text-dark-300">{{ label(item.unit) }}</span>
               </div>
@@ -56,7 +64,7 @@
               <label v-if="active.min_cache_pct" class="flex items-center justify-between gap-2">
                 {{ label('minFollowups') }}
                 <input v-model.number="rule.min_followup_samples" type="number" class="input !w-20 !py-1.5 text-right tabular-nums"
-                  :aria-label="label('minFollowups')" min="1" max="1000000" required />
+                  :aria-label="label('minFollowups')" min="1" :max="rule.window_requests" required />
               </label>
               <label class="flex items-center justify-between gap-2">
                 {{ label('retryMinutes') }}
@@ -68,7 +76,7 @@
               {{ label(!active.min_attempts ? 'needsSamples' : rule.trial_enabled ? 'trialOn' : 'trialOff', { pct: rule.trial_pct }) }}
             </p>
             <p v-if="rule.trial_enabled && active.min_cache_pct" class="!mt-1 text-xs leading-5 text-gray-500 dark:text-dark-300">
-              {{ label('followupHint') }}
+              {{ label('followupHint', { n: rule.window_requests }) }}
             </p>
             <section class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
               <div class="flex items-center justify-between gap-3">
@@ -140,7 +148,7 @@
     <template #footer>
       <div class="flex justify-end gap-2">
         <button class="btn btn-secondary" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</button>
-        <button class="btn btn-primary" type="submit" form="account-routing" :disabled="!rule || saving">
+        <button class="btn btn-primary" type="submit" form="account-routing" :disabled="!rule || saving || !!windowError">
           {{ saving ? t('common.saving') : targets.length ? label('saveMany', { n: targets.length + 1 }) : t('common.save') }}
         </button>
       </div>
@@ -179,10 +187,19 @@ const gates = [
   { key: 'max_ttft_seconds', op: '≤', unit: 'seconds', max: 600, step: 0.01, initial: 5 },
   { key: 'min_success_pct', op: '≥', unit: 'percent', max: 100, step: 0.01, initial: 90 },
   { key: 'min_cache_pct', op: '≥', unit: 'percent', max: 100, step: 0.01, initial: 80 },
-  { key: 'min_attempts', op: '≥', unit: 'attempts', max: 1000000, step: 1, initial: 10 }
+  { key: 'min_attempts', op: '≥', unit: 'attempts', max: null, step: 1, initial: 20 }
 ] as const
 type Gate = typeof gates[number]['key']
 const active = reactive({ max_ttft_seconds: true, min_success_pct: true, min_cache_pct: true, min_attempts: true })
+const windowError = computed(() => {
+  const r = rule.value
+  if (!r) return ''
+  if (!Number.isInteger(r.window_requests) || r.window_requests < 1 || r.window_requests > 1000 ||
+      !Number.isInteger(r.window_minutes) || r.window_minutes < 1 || r.window_minutes > 1440) return label('windowRange')
+  if ((active.min_attempts && r.min_attempts > r.window_requests) ||
+      (r.trial_enabled && active.min_cache_pct && r.min_followup_samples > r.window_requests)) return label('windowTooSmall')
+  return ''
+})
 const cacheWindows = {
   minutes: { min: 1, max: 1440, initial: 30 },
   requests: { min: 80, max: 100000, initial: 1000 }
@@ -245,7 +262,7 @@ watch(groupID, load, { immediate: true })
 watch(options, list => { if (!groupID.value && list.length) groupID.value = list[0].value })
 
 async function save() {
-  if (!rule.value || !groupID.value || saving.value) return
+  if (!rule.value || !groupID.value || saving.value || windowError.value) return
   const payload = { ...rule.value, cache_filter: { ...rule.value.cache_filter } }
   const { min, max, initial } = cacheRange.value
   const filter = payload.cache_filter

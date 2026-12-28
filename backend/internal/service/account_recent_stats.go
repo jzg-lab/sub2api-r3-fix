@@ -30,9 +30,10 @@ type AccountRecentStats struct {
 	FollowupInputTokens int64 `json:"-"`
 	TTFTSumMs           int64 `json:"-"`
 	TTFTCount           int64 `json:"latency_samples"`
-	trialBelowThreshold bool
+	QualifiedEarlier    bool  `json:"-"`
+	LastFollowupAt      int64 `json:"-"`
 	LastQueueRejectedAt int64 `json:"-"`
-	ObservedSince       int64 `json:"-"`
+	FilteredFollowups   int64 `json:"filtered_followups,omitempty"`
 	LastObservedAt      int64 `json:"last_observed_at"`
 	ConsecutiveFailures int64 `json:"consecutive_failures"`
 }
@@ -47,6 +48,7 @@ const (
 // Group, user and public model match the existing cache filter. No session identifier is stored.
 type AccountFollowup struct {
 	GroupID, UserID int64
+	FirstTurn       bool
 	Model           string
 }
 
@@ -55,6 +57,7 @@ func (s *AccountSelectionResult) IsFollowup(retries int) bool {
 }
 
 type AccountAttemptObservation struct {
+	SkipRouting     bool
 	FailureKind     string
 	Success         bool
 	Followup        *AccountFollowup
@@ -331,6 +334,7 @@ func recordAccountAttempt(c *gin.Context, cache GatewayCache, account *Account, 
 	if account.Type != AccountTypeAPIKey || !observation.Success || observation.InputTokens <= 0 {
 		observation.Followup = nil
 	}
+	observation.SkipRouting = account.Type != AccountTypeAPIKey
 	saveAccountObservation(c.Request.Context(), store, account.ID, observation)
 }
 

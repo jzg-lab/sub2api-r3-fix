@@ -16,6 +16,7 @@ func routingFixture(t *testing.T, platform string) (*SettingService, []Account, 
 	t.Helper()
 	settings := NewSettingService(&fakeSettingRepo{}, &config.Config{})
 	rule := DefaultAccountRoutingRule()
+	rule.MinAttempts = 10
 	rule.Enabled = true
 	require.NoError(t, settings.SetAccountRoutingRule(context.Background(), 20, rule))
 	makeKey := func(id int64, priority int, rate float64) Account {
@@ -25,7 +26,7 @@ func routingFixture(t *testing.T, platform string) (*SettingService, []Account, 
 	now := time.Now()
 	accounts[2].LastUsedAt = &now
 	cache := &recentSchedulerCache{stats: map[int64]AccountRecentStats{
-		1: {Successes: 100, TTFTSumMs: 100, TTFTCount: 1, InputTokens: 1000, CacheReadTokens: 799, FollowupSamples: 10, FollowupInputTokens: 1000, FollowupReadTokens: 799},
+		1: {Successes: 100, TTFTSumMs: 100, TTFTCount: 1, InputTokens: 1000, CacheReadTokens: 799, FollowupSamples: 50, FollowupInputTokens: 1000, FollowupReadTokens: 799},
 		2: {Successes: 100, TTFTSumMs: 200, TTFTCount: 1, InputTokens: 100, CacheReadTokens: 99, FollowupSamples: 10, FollowupInputTokens: 100, FollowupReadTokens: 99},
 		3: {Successes: 18, Failures: 2, TTFTSumMs: 10000, TTFTCount: 2, InputTokens: 100, CacheReadTokens: 80, FollowupSamples: 10, FollowupInputTokens: 100, FollowupReadTokens: 80},
 		4: {Successes: 100, TTFTSumMs: 300, TTFTCount: 1, InputTokens: 100, CacheReadTokens: 99, FollowupSamples: 10, FollowupInputTokens: 100, FollowupReadTokens: 99},
@@ -120,6 +121,11 @@ func TestAccountRoutingTrialAppliesImmediateGatesBeforeCacheSampleMinimum(t *tes
 		InputTokens: 1000, CacheReadTokens: 0, FollowupSamples: 10, FollowupInputTokens: 1000,
 	}
 	status = rule.evaluate(cacheBelowMinimum)
+	require.Equal(t, "warming", status.State)
+	require.Empty(t, status.Reasons)
+	require.Zero(t, rule.trialCooldown(cacheBelowMinimum, rule.quality(cacheBelowMinimum), time.Now().Unix()))
+	cacheBelowMinimum.Successes = 100
+	status = rule.evaluate(cacheBelowMinimum)
 	require.Equal(t, "backup", status.State)
 	require.Equal(t, []string{"cache"}, status.Reasons)
 	cache.stats[5] = cacheBelowMinimum
@@ -160,6 +166,8 @@ func TestAccountRoutingUntimedSuccessDoesNotBlockCheaperLine(t *testing.T) {
 	require.Equal(t, 1, preview().Rank)
 	require.Same(t, pool[4], rule.order(pool, cache.stats, false).best(pool[1], pool[4]))
 	sample.FollowupReadTokens = 7999
+	require.Equal(t, "warming", rule.evaluate(sample).State)
+	sample.QualifiedEarlier = true
 	require.Equal(t, []string{"cache"}, rule.evaluate(sample).Reasons)
 	sample.Failures = 8
 	require.Equal(t, []string{"success"}, rule.evaluate(sample).Reasons)
@@ -456,14 +464,14 @@ func TestAccountRoutingTrialRespectsManualPreference(t *testing.T) {
 	require.Positive(t, preview[1].TrialCooldownSeconds)
 	require.Equal(t, 1, preview[5].TrialRank)
 	require.Contains(t, rule.order(pool, cache.stats, true), int64(5))
-	require.Zero(t, rule.trialCooldown(cache.stats[1], "observing", now.Add(10*time.Minute).Unix()))
+	require.Zero(t, rule.trialCooldown(cache.stats[1], rule.quality(cache.stats[1]), now.Add(10*time.Minute).Unix()))
 	require.Empty(t, rule.order(pool, map[int64]AccountRecentStats{1: {}, 5: {}}, true))
 }
 
 func TestAccountRoutingRecoveryAfterIdle(t *testing.T) {
 	_, accounts, cache := routingFixture(t, PlatformOpenAI)
 	r := DefaultAccountRoutingRule()
-	r.Enabled, r.TrialEnabled = true, true
+	r.Enabled, r.TrialEnabled, r.MinAttempts = true, true, 10
 	keys := []*Account{&accounts[2], &accounts[0]}
 	pick := func(trial bool) int64 {
 		return r.order(keys, cache.stats, trial).best(keys[0], keys[1]).ID
@@ -495,6 +503,8 @@ func TestAccountRoutingRecoveryAfterIdle(t *testing.T) {
 	require.Equal(t, 0.9, *status.Stats.FollowupCacheHitRate)
 	require.EqualValues(t, 1, pick(false))
 	cold.FollowupReadTokens = 799
+	require.Equal(t, "warming", r.evaluate(cold).State)
+	cold.QualifiedEarlier = true
 	cache.stats[1] = cold
 	require.Equal(t, []string{"cache"}, r.evaluate(cold).Reasons)
 	require.EqualValues(t, 3, pick(true))
@@ -511,36 +521,52 @@ func TestAccountRoutingWarmupKeepsServiceGates(t *testing.T) {
 	r.Enabled, r.TrialEnabled = true, true
 	s := AccountRecentStats{Successes: 8, Failures: 2, TTFTCount: 1, TTFTSumMs: 5001, LastObservedAt: time.Now().Unix()}
 	require.Equal(t, []string{"ttft", "success"}, r.evaluate(s).Reasons)
-	require.Positive(t, r.trialCooldown(s, "backup", s.LastObservedAt+1))
-	require.Zero(t, r.trialCooldown(s, "backup", s.LastObservedAt+600))
+	require.Positive(t, r.trialCooldown(s, r.quality(s), s.LastObservedAt+1))
+	require.Zero(t, r.trialCooldown(s, r.quality(s), s.LastObservedAt+600))
 	require.False(t, (OpenAIAccountScheduleDecision{StickySessionHit: true, Layer: openAIAccountScheduleLayerGuardianParent}).IsFollowup(0))
 	require.True(t, (OpenAIAccountScheduleDecision{StickySessionHit: true}).IsFollowup(0))
 	require.True(t, (OpenAIAccountScheduleDecision{StickyPreviousHit: true}).IsFollowup(0))
 }
 
-func TestAccountRoutingUnfilledTrialYieldsAndReturns(t *testing.T) {
+func TestAccountRoutingUnfilledTrialKeepsCollecting(t *testing.T) {
 	r := DefaultAccountRoutingRule()
 	r.Enabled, r.TrialEnabled = true, true
 	r.WindowMinutes, r.TrialCooldownMinutes = 3, 2
-	s := AccountRecentStats{ObservedSince: 1000, Successes: 12, TTFTCount: 12}
+	s := AccountRecentStats{LastObservedAt: 1000, Successes: 12}
+	require.Equal(t, "observing", r.quality(s).state)
+	require.Zero(t, r.trialCooldown(s, r.quality(s), 1180))
+	s.Successes = 20
 	require.Equal(t, "warming", r.quality(s).state)
-	require.Zero(t, r.trialCooldown(s, "warming", 1179))
-	require.EqualValues(t, 120, r.trialCooldown(s, "warming", 1180))
-	require.EqualValues(t, 1, r.trialCooldown(s, "warming", 1299))
-	require.Zero(t, r.trialCooldown(s, "warming", 1300))
+	require.Zero(t, r.trialCooldown(s, r.quality(s), 1180))
 }
 
 func TestAccountRoutingPreviouslySavedRule(t *testing.T) {
 	settings := NewSettingService(&fakeSettingRepo{vals: map[string]string{
+		accountRoutingKey(21): `{"enabled":true,"window_minutes":3}`,
 		accountRoutingKey(20): `{"enabled":true,"window_minutes":3,"max_ttft_seconds":0,"min_success_pct":80,"min_cache_pct":0,"min_attempts":5,"trial_enabled":true,"trial_pct":1.25}`,
 	}}, &config.Config{})
 	r, err := settings.GetAccountRoutingRule(context.Background(), 20)
 	require.NoError(t, err)
+	require.Equal(t, 5, r.MinAttempts)
+	require.Equal(t, 360, r.WindowMinutes)
+	require.Equal(t, 100, r.WindowRequests)
 	require.Equal(t, 1.25, r.TrialPct)
 	require.Zero(t, r.MinCachePct)
 	require.Zero(t, r.MaxTTFTSeconds)
 	require.Equal(t, 10, r.MinFollowupSamples)
 	require.Equal(t, 10, r.TrialCooldownMinutes)
+	legacy, err := settings.GetAccountRoutingRule(t.Context(), 21)
+	require.NoError(t, err)
+	require.Equal(t, 10, legacy.MinAttempts)
+	require.True(t, legacy.TrialEnabled)
+	require.Equal(t, 2.0, legacy.TrialPct)
+	wider, err := DecodeAccountRoutingRule(`{"enabled":true,"window_minutes":10,"min_attempts":150}`)
+	require.NoError(t, err)
+	require.Equal(t, 150, wider.WindowRequests)
+	require.Equal(t, 150, wider.MinAttempts)
+	require.Equal(t, 360, wider.WindowMinutes)
+	_, err = DecodeAccountRoutingRule(`{"enabled":true,"window_requests":-1}`)
+	require.Error(t, err)
 }
 
 type routingWindowTestCache struct {
@@ -549,12 +575,12 @@ type routingWindowTestCache struct {
 	fail  bool
 }
 
-func (c *routingWindowTestCache) GetAccountRecentStatsWindows(_ context.Context, _ []int64, _ time.Time, _ int) (map[int64]AccountRecentStats, map[int64]AccountRecentStats, error) {
+func (c *routingWindowTestCache) GetAccountRoutingStats(_ context.Context, _ []int64, _ time.Time, _ AccountRoutingRule, _ int64) (map[int64]AccountRecentStats, error) {
 	c.calls++
 	if c.fail {
-		return c.stats, c.stats, context.DeadlineExceeded
+		return c.stats, context.DeadlineExceeded
 	}
-	return map[int64]AccountRecentStats{2: c.stats[2], 3: {}}, c.stats, nil
+	return map[int64]AccountRecentStats{2: c.stats[2], 3: {}}, nil
 }
 
 func TestAccountRoutingWindowSharesScoringReadAndRejectsPartialResults(t *testing.T) {
@@ -569,9 +595,85 @@ func TestAccountRoutingWindowSharesScoringReadAndRejectsPartialResults(t *testin
 	require.EqualValues(t, 1, store.calls)
 	require.Contains(t, plan.routingOrder, int64(2))
 	require.NotContains(t, plan.routingOrder, int64(3))
-	require.InDelta(t, 1-cache.stats[3].Reliability(time.Now()), plan.allCandidates[2].errorRate, 1e-8)
+	require.InDelta(t, 1-AccountRecentStats{}.Reliability(time.Now()), plan.allCandidates[2].errorRate, 1e-8)
 	store.fail = true
 	require.Empty(t, routingSelection(ctx).load(ctx, store, pool))
 	_, err := BuildAccountRoutingStatus(ctx, store, accounts, r)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestAccountRoutingOneWindow(t *testing.T) {
+	r := DefaultAccountRoutingRule()
+	r.Enabled, r.TrialEnabled, r.MinCachePct, r.MinSuccessPct = true, true, 87, 95
+	require.Equal(t, 100, r.WindowRequests)
+	require.Equal(t, 360, r.WindowMinutes)
+	s := AccountRecentStats{FollowupSamples: 12, FollowupInputTokens: 10000}
+	for _, tc := range []struct {
+		n, read int64
+		state   string
+	}{{5, 3000, "observing"}, {20, 7500, "warming"}, {35, 8300, "warming"}, {48, 8900, "qualified"}, {99, 8200, "warming"}, {100, 8200, "backup"}} {
+		s.Successes, s.FollowupReadTokens = tc.n, tc.read
+		require.Equal(t, tc.state, r.evaluate(s).State)
+	}
+	s.Successes, s.FollowupReadTokens = 20, 8700
+	require.Equal(t, "qualified", r.evaluate(s).State)
+	s.Failures = 2
+	require.Equal(t, []string{"success"}, r.evaluate(s).Reasons)
+	s.Failures, s.QueueRejected = 0, 2
+	require.Equal(t, []string{"congestion"}, r.evaluate(s).Reasons)
+	s.QueueRejected, s.TTFTSumMs, s.TTFTCount = 0, 5001, 1
+	require.Equal(t, []string{"ttft"}, r.evaluate(s).Reasons)
+	s.TTFTSumMs = 5000
+	r.MinFollowupSamples = 13
+	require.Equal(t, "warming", r.evaluate(s).State)
+	s.FollowupSamples++
+	require.Equal(t, "qualified", r.evaluate(s).State)
+	r.TrialEnabled = false
+	require.Equal(t, []string{"cache"}, r.evaluate(s).Reasons)
+}
+
+func TestAccountRoutingTrialRegainsFirstPlace(t *testing.T) {
+	ctx := t.Context()
+	_, accounts, cache := routingFixture(t, PlatformOpenAI)
+	r := DefaultAccountRoutingRule()
+	r.Enabled, r.TrialEnabled, r.MinCachePct = true, true, 87
+	a, b := accounts[0], accounts[1]
+	a.Priority, b.Priority = 1, 1
+	a.RateMultiplier, b.RateMultiplier = new(0.085), new(0.12)
+	keys := []*Account{&b, &a}
+	pick := func(s AccountRecentStats, trial bool) int64 {
+		t.Helper()
+		cache.stats[a.ID] = s
+		order := r.order(keys, cache.stats, trial)
+		status, err := BuildAccountRoutingStatus(ctx, cache, []Account{b, a}, r)
+		require.NoError(t, err)
+		if status[a.ID].Rank == 1 || (trial && status[a.ID].TrialRank == 1) {
+			require.Same(t, &a, order.best(&b, &a))
+		} else {
+			require.Same(t, &b, order.best(&b, &a))
+		}
+		return order.best(&b, &a).ID
+	}
+	s := AccountRecentStats{Successes: 20, FollowupSamples: 11, FollowupReadTokens: 31871, FollowupInputTokens: 173803, LastObservedAt: time.Now().Unix()}
+	require.Equal(t, b.ID, pick(s, false))
+	require.Equal(t, a.ID, pick(s, true))
+	s.Successes, s.FollowupSamples, s.FollowupInputTokens, s.FollowupReadTokens = 100, 50, 5000, 4000
+	require.Equal(t, b.ID, pick(s, true))
+	s.LastObservedAt -= 601
+	s.LastFollowupAt = s.LastObservedAt
+	require.Equal(t, b.ID, pick(s, false))
+	require.Equal(t, a.ID, pick(s, true))
+	s.LastObservedAt = time.Now().Unix()
+	require.Equal(t, a.ID, pick(s, true), "a first turn must not restart the old cache cooldown")
+	require.Equal(t, b.ID, pick(s, false))
+	s.TTFTCount, s.TTFTSumMs = 1, 6000
+	require.Equal(t, b.ID, pick(s, true), "live health failures still cool down immediately")
+	s.TTFTSumMs = 1000
+	s.LastFollowupAt = s.LastObservedAt
+	require.Equal(t, b.ID, pick(s, true), "a new low-cache follow-up restarts cooldown")
+	s.FollowupReadTokens = 4350
+	require.Equal(t, a.ID, pick(s, false))
+	s.Successes, s.Failures = 89, 11
+	s.LastObservedAt = time.Now().Unix()
+	require.Equal(t, b.ID, pick(s, true))
 }
