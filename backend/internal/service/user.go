@@ -27,6 +27,7 @@ type User struct {
 	// ones listed in AllowedGroups. False keeps the default, where every public
 	// group is bindable.
 	RestrictPublicGroups bool
+	Enterprise           bool
 	TokenVersion         int64 // Incremented on password change to invalidate existing tokens
 	// TokenVersionResolved indicates TokenVersion already contains the fingerprint-derived
 	// value expected in JWT claims and refresh-token state.
@@ -91,7 +92,7 @@ func (u *User) IsActive() bool {
 func (u *User) CanBindGroup(groupID int64, isExclusive bool) bool {
 	// 公开分组（非专属）：默认所有用户都可以绑定；仅当该用户开启了公开分组
 	// 限制时，才需要落在 AllowedGroups 中。
-	if !isExclusive && !u.RestrictPublicGroups {
+	if !isExclusive && !u.RestrictPublicGroups && !u.Enterprise {
 		return true
 	}
 	// 专属分组，以及受限用户的公开分组：需要在 AllowedGroups 中

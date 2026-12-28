@@ -65,6 +65,8 @@ const (
 	FieldTotalRecharged = "total_recharged"
 	// FieldRpmLimit holds the string denoting the rpm_limit field in the database.
 	FieldRpmLimit = "rpm_limit"
+	// FieldEnterprise holds the string denoting the enterprise field in the database.
+	FieldEnterprise = "enterprise"
 	// EdgeAPIKeys holds the string denoting the api_keys edge name in mutations.
 	EdgeAPIKeys = "api_keys"
 	// EdgeRedeemCodes holds the string denoting the redeem_codes edge name in mutations.
@@ -221,6 +223,7 @@ var Columns = []string{
 	FieldBalanceNotifyExtraEmails,
 	FieldTotalRecharged,
 	FieldRpmLimit,
+	FieldEnterprise,
 }
 
 var (
@@ -295,6 +298,8 @@ var (
 	DefaultTotalRecharged float64
 	// DefaultRpmLimit holds the default value on creation for the "rpm_limit" field.
 	DefaultRpmLimit int
+	// DefaultEnterprise holds the default value on creation for the "enterprise" field.
+	DefaultEnterprise bool
 )
 
 // OrderOption defines the ordering options for the User queries.
@@ -428,6 +433,11 @@ func ByTotalRecharged(opts ...sql.OrderTermOption) OrderOption {
 // ByRpmLimit orders the results by the rpm_limit field.
 func ByRpmLimit(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRpmLimit, opts...).ToFunc()
+}
+
+// ByEnterprise orders the results by the enterprise field.
+func ByEnterprise(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEnterprise, opts...).ToFunc()
 }
 
 // ByAPIKeysCount orders the results by api_keys count.

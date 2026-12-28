@@ -23,6 +23,7 @@ func WithGatewayGroupAccess(ctx context.Context, apiKey *APIKey) context.Context
 			ID:                   apiKey.User.ID,
 			Status:               apiKey.User.Status,
 			AllowedGroups:        append([]int64(nil), apiKey.User.AllowedGroups...),
+			Enterprise:           apiKey.User.Enterprise,
 			RestrictPublicGroups: apiKey.User.RestrictPublicGroups,
 		}
 	}
@@ -41,6 +42,9 @@ func CanUseGatewayFallbackGroup(ctx context.Context, group *Group) bool {
 		return false
 	}
 	access, ok := ctx.Value(gatewayGroupAccessKey{}).(gatewayGroupAccess)
+	if ok && access.user.Enterprise {
+		return access.user.EnterpriseGroupAllowed(group)
+	}
 	return ok && access.user.ID > 0 && access.user.IsActive() &&
 		access.user.CanBindGroup(group.ID, group.IsExclusive)
 }

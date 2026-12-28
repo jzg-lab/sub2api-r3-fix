@@ -163,6 +163,7 @@ docs/*
 !docs/deployment-state.md
 !docs/merge-deploy-guide.md
 !docs/PROMPT_AUDIT.md
+!docs/ENTERPRISE_API.md
 !docs/CHANNEL_MONITOR.md
 !docs/legal/
 !docs/legal/*.md

@@ -26,6 +26,7 @@
 | --- | --- |
 | [活动中心与邀请奖励](activity-center.md) | 元旦活动分步实施、验证和上线边界 |
 | [支付配置](PAYMENT_CN.md) / [English](PAYMENT.md) | 内置支付配置 |
+| [企业合作数据接口](ENTERPRISE_API.md) | 企业只读密钥、实时价格、消费与充值同步、客户订单关联 |
 | [外部支付集成 API](ADMIN_PAYMENT_INTEGRATION_API.md) | 外部充值系统对接 |
 | [异步图片任务](ASYNC_IMAGE_TASKS.md) | 异步提交和查询 |
 | [批量图片](BATCH_IMAGE_MVP.md) | Gemini / Vertex 批量图片接口 |

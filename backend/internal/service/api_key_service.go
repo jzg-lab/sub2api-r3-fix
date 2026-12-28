@@ -463,6 +463,9 @@ func (s *APIKeyService) GenerateKey() (string, error) {
 
 // ValidateCustomKey 验证自定义API Key格式
 func (s *APIKeyService) ValidateCustomKey(key string) error {
+	if strings.HasPrefix(key, enterpriseTokenPrefix) {
+		return infraerrors.BadRequest("API_KEY_RESERVED", "Reserved data key prefix")
+	}
 	// 检查长度
 	if len(key) < 16 {
 		return ErrAPIKeyTooShort
@@ -641,6 +644,9 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		apiKey.BillingSource = *req.BillingSource
 	}
 
+	if user.Enterprise && apiKey.BillingSource != APIKeyBillingBalance {
+		return nil, ErrEnterpriseBalanceOnly
+	}
 	if err := s.validateBillingSubscription(ctx, userID, apiKey.BillingSource, req.BillingSubscriptionID); err != nil {
 		return nil, err
 	}
@@ -922,6 +928,9 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 		if req.BillingSource != nil {
 			source = *req.BillingSource
 		}
+		if apiKey.User != nil && apiKey.User.Enterprise && source != APIKeyBillingBalance {
+			return nil, ErrEnterpriseBalanceOnly
+		}
 		id := req.BillingSubscriptionID
 		if source == APIKeyBillingSubscription && id == nil && apiKey.EffectiveBillingSource() == source {
 			// Older clients repeat the source on unrelated edits. Keep the existing binding.
@@ -1176,14 +1185,14 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 		return nil, fmt.Errorf("list active groups: %w", err)
 	}
 
-	// 获取用户的所有有效订阅
-	activeSubscriptions, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
-	if err != nil {
-		return nil, fmt.Errorf("list active subscriptions: %w", err)
+	var subscribedGroupIDs map[int64]bool
+	if !user.Enterprise {
+		activeSubscriptions, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("list active subscriptions: %w", err)
+		}
+		subscribedGroupIDs = activeSubscriptionGroups(activeSubscriptions, userID, time.Now())
 	}
-
-	// 构建订阅分组 ID 集合
-	subscribedGroupIDs := activeSubscriptionGroups(activeSubscriptions, userID, time.Now())
 
 	// 过滤出用户有权限的分组
 	availableGroups := make([]Group, 0)
@@ -1198,6 +1207,9 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 
 // canUserBindGroupInternal 内部方法，检查用户是否可以绑定分组（使用预加载的订阅数据）
 func (s *APIKeyService) canUserBindGroupInternal(user *User, group *Group, subscribedGroupIDs map[int64]bool) bool {
+	if user.Enterprise {
+		return user.EnterpriseGroupAllowed(group)
+	}
 	if group.IsSubscriptionTemplate() {
 		return false
 	}
@@ -1229,6 +1241,9 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 	allowed := make(map[int64]struct{}, len(user.AllowedGroups))
 	for _, id := range user.AllowedGroups {
 		allowed[id] = struct{}{}
+	}
+	if user.Enterprise {
+		return allowed, true, nil
 	}
 	subscriptions, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
 	if err != nil {

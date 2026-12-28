@@ -318,6 +318,10 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		RequestPayloadHash: strings.TrimSpace(p.RequestPayloadHash),
 	}
 	if usageLog != nil {
+		if p.User.Enterprise || (p.APIKey.User != nil && p.APIKey.User.Enterprise) {
+			usageLog.EnterpriseRefs = p.APIKey.EnterpriseRefs
+			cmd.EnterpriseUsage = usageLog
+		}
 		cmd.Model = usageLog.Model
 		cmd.BillingType = usageLog.BillingType
 		cmd.InputTokens = usageLog.InputTokens
@@ -384,7 +388,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
-		if p.APIKey.IsTeam() || p.APIKey.IsActivity() {
+		if p.APIKey.IsTeam() || p.APIKey.IsActivity() || (p.User != nil && p.User.Enterprise) {
 			return false, ErrBillingServiceUnavailable
 		}
 		if p.SimpleModeKeyRateLimitOnly {

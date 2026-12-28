@@ -45,7 +45,7 @@ import MemberSurface from './MemberSurface.vue'
 defineProps<{ immersive?: boolean }>()
 const { t } = useI18n()
 const route = useRoute()
-const showActivities = computed(() => !!authStore.user && !route.meta.requiresAdmin && !route.path.startsWith('/admin/'))
+const showActivities = computed(() => !!authStore.user && !authStore.user.enterprise && !route.meta.requiresAdmin && !route.path.startsWith('/admin/'))
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)

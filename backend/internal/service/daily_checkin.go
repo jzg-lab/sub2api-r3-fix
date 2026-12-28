@@ -192,7 +192,7 @@ func (s *RedeemService) claimCheckin(ctx context.Context, uid int64, day, today 
 	}
 	defer func() { _ = tx.Rollback() }()
 	// Serialize overlapping claims across instances before reading the current streak.
-	if _, err = tx.User.Query().Where(user.IDEQ(uid)).ForUpdate().OnlyID(ctx); err != nil {
+	if _, err = tx.User.Query().Where(user.IDEQ(uid), user.Enterprise(false)).ForUpdate().OnlyID(ctx); err != nil {
 		return nil, err
 	}
 	now := time.Now()

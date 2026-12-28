@@ -117,7 +117,7 @@
         <div v-for="section in userSections" :key="section.group" class="sidebar-section">
           <div class="sidebar-section-title" :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed">
             <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">
-              {{ t(isAdmin && section.group === 'work' ? 'nav.myAccount' : 'membership.' + section.group) }}
+              {{ t(section.group === 'enterprise' ? 'enterprise.title' : isAdmin && section.group === 'work' ? 'nav.myAccount' : 'membership.' + section.group) }}
             </span>
           </div>
           <template v-for="item in section.items" :key="item.path">
@@ -697,9 +697,23 @@ const userIcons: Record<string, unknown> = {
 const userItems = computed(() => userMenu(appStore.cachedPublicSettings, authStore.isSimpleMode, t)
   .map(item => ({ ...item, icon: userIcons[item.path] ?? (item.group === 'billing' ? TicketIcon : ChartIcon) })))
 
+const EnterpriseMark = () => h(Icon, { name: 'shield' })
 const userSections = computed(() => {
   if (isAdmin.value) return groupMenu(userItems.value.filter(item => item.path !== '/dashboard'))
-  return groupMenu(userItems.value, membership.summary?.config.menu)
+  if (!authStore.user?.enterprise) return groupMenu(userItems.value, membership.summary?.config.menu)
+  const items = userItems.value.filter(item => item.group !== 'benefits' && !['/teams', '/subscriptions'].includes(item.path))
+    .map(item => {
+      if (item.path === '/purchase') return { ...item, label: t('nav.recharge') }
+      return item
+    })
+  return [...groupMenu(items), {
+    group: 'enterprise' as const,
+    items: [
+      { path: '/enterprise', label: t('enterprise.overview'), icon: EnterpriseMark },
+      { path: '/enterprise/api', label: t('enterprise.api'), icon: KeyIcon },
+      { path: '/enterprise/billing', label: t('enterprise.billing'), icon: ChartIcon }
+    ] as NavItem[]
+  }]
 })
 // Live debits update the current object in place. Only a full profile can signal a membership change.
 watch(() => authStore.user, (user, previous) => {
@@ -720,6 +734,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/teams', label: t('teams.adminTitle'), icon: UsersIcon, hideInSimpleMode: true },
+    { path: '/admin/enterprises', label: t('enterprise.title'), icon: EnterpriseMark, hideInSimpleMode: true },
     { path: '/admin/membership', label: t('membership.admin'), icon: MemberMark },
     { path: '/admin/activities', label: t('activities.admin'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groupsAndSubscriptions'), icon: FolderIcon, hideInSimpleMode: true },
@@ -838,7 +853,7 @@ function handleMenuItemClick(itemPath: string) {
 
 function isActive(path: string): boolean {
   if (path === '/activities' && route.path === '/activities/checkin') return false
-  return route.path === path || route.path.startsWith(path + '/')
+  return route.path === path || (path !== '/enterprise' && route.path.startsWith(path + '/'))
 }
 
 function isGroupActive(item: NavItem): boolean {

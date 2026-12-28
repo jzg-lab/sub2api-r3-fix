@@ -1,3 +1,4 @@
+import enterprise from './enterprise'
 import teams from './teams'
 import activities from './activities'
 import callRisk from './callRisk'
@@ -14,6 +15,7 @@ import admin from './admin'
 import misc from './misc'
 
 export default {
+  enterprise,
   activities,
   callRisk,
   teams,

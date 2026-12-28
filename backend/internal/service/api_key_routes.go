@@ -80,6 +80,9 @@ func (s *APIKeyService) validateAPIKeyGroupRoutes(ctx context.Context, user *Use
 	if err != nil {
 		return nil, nil, err
 	}
+	if user.Enterprise && primary == nil {
+		return nil, nil, ErrGroupNotAllowed
+	}
 	var primaryGroup *Group
 	for _, id := range ids {
 		group, err := s.groupRepo.GetByID(ctx, id)
@@ -120,6 +123,9 @@ func (s *APIKeyService) APIKeyForRoute(ctx context.Context, key *APIKey, groupID
 		return nil, err
 	}
 	if group == nil || !IsGroupContextValid(group) || !group.IsActive() {
+		return nil, ErrGroupNotAllowed
+	}
+	if key.User.Enterprise && (!key.User.EnterpriseGroupAllowed(group) || key.EffectiveBillingSource() != APIKeyBillingBalance) {
 		return nil, ErrGroupNotAllowed
 	}
 	if !group.UsesSubscriptionGroupAccess() && !key.User.CanBindGroup(group.ID, group.IsExclusive) {

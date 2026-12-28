@@ -224,6 +224,9 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 		return nil, err
 	}
 
+	if user.Enterprise && (input.GroupRates != nil || input.AllowedGroups != nil || input.RestrictPublicGroups != nil || input.Role == RoleAdmin) {
+		return nil, infraerrors.Forbidden("ENTERPRISE_MANAGED", "Manage enterprise access from Enterprise partners")
+	}
 	// Protect admin users: cannot disable admin accounts
 	if user.Role == "admin" && input.Status == "disabled" {
 		return nil, infraerrors.BadRequest("ADMIN_DISABLE_FORBIDDEN", "cannot disable admin user; change the role to user first")

@@ -293,7 +293,7 @@ func toModelPlazaOfficialPricing(p *service.PlazaOfficialPricing) *modelPlazaOff
 
 // Revalidate the authorized, localized response, including timed prices and recharge
 // conversion. No shared cache can reuse one user's rates or group visibility.
-func writeModelPlazaResponse(c *gin.Context, payload modelPlazaResponse) {
+func writeModelPlazaResponse(c *gin.Context, payload any) {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		response.ErrorFrom(c, err)

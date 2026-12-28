@@ -211,6 +211,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/enterprise/:section(api|billing)?',
+    name: 'Enterprise',
+    component: () => import('@/views/user/EnterpriseView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'enterprise.title', title: 'Enterprise' }
+  },
+  {
     path: '/vip',
     name: 'Membership',
     component: () => import('@/views/user/MembershipView.vue'),
@@ -537,6 +543,12 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'admin.audit.title',
       descriptionKey: 'admin.audit.description'
     }
+  },
+  {
+    path: '/admin/enterprises',
+    name: 'AdminEnterprises',
+    component: () => import('@/views/admin/EnterprisesView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'enterprise.title', title: 'Enterprise partners' }
   },
   {
     path: '/admin/membership',
@@ -1021,6 +1033,13 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
+  if ((to.name === 'Enterprise' && !authStore.user?.enterprise) ||
+      (authStore.user?.enterprise && ['/vip', '/activities', '/affiliate', '/subscriptions', '/teams']
+        .some(path => to.path === path || to.path.startsWith(path + '/')))) {
+    next('/dashboard')
+    return
+  }
+
   // Check admin requirement
   if (requiresAdmin && !authStore.isAdmin) {
     // User is authenticated but not admin, redirect to user dashboard
@@ -1087,7 +1106,7 @@ router.beforeEach(async (to, _from, next) => {
   // 简易模式下限制访问某些页面
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
-      '/teams', '/admin/teams',
+      '/teams', '/admin/teams', '/enterprise', '/admin/enterprises',
       '/admin/groups/subscriptions',
       '/admin/redeem',
       '/subscriptions',

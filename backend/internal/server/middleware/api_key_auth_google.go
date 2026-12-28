@@ -139,6 +139,16 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			abortWithGoogleError(c, 403, "API Key 所属专属分组不再允许当前用户使用")
 			return
 		}
+		if apiKey.User.Enterprise {
+			if cfg.RunMode == config.RunModeSimple {
+				abortWithGoogleError(c, 403, "Enterprise accounts require balance billing")
+				return
+			}
+			apiKey = enterpriseRequestKey(c, apiKey)
+			if apiKey == nil {
+				return
+			}
+		}
 		setGatewayAccessContext(c, apiKey)
 
 		if apiKey.IsActivity() && (cfg.RunMode == config.RunModeSimple || !apiKey.ActivityGroupAllowed() || apiKey.Activity.Remaining <= 0) {

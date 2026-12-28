@@ -72,7 +72,7 @@ function onAdminComplianceRequired(event: Event) {
 }
 
 // 订阅功能开关（opt-out）。关闭后不再预加载/轮询订阅接口；开关在登录后才到达时补启动，反向则清空。
-const subscriptionFeatureEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
+const subscriptionFeatureEnabled = computed(() => !authStore.user?.enterprise && isFeatureFlagEnabled(FeatureFlags.subscription))
 
 function startSubscriptionSync() {
   subscriptionStore.fetchActiveSubscriptions().catch((error) => {
@@ -168,7 +168,7 @@ onMounted(async () => {
   <Toast />
   <AnnouncementPopup />
   <ActivityFreezePopup
-    v-if="authStore.user && authStore.isAuthenticated && !authStore.isSimpleMode && route.meta.requiresAuth && !route.meta.requiresAdmin"
+    v-if="authStore.user && !authStore.user.enterprise && authStore.isAuthenticated && !authStore.isSimpleMode && route.meta.requiresAuth && !route.meta.requiresAdmin"
     :key="authStore.user.id"
     :defer="!!announcementStore.currentPopup || adminComplianceStore.shouldShow"
   />

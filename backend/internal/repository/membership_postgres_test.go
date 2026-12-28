@@ -19,7 +19,7 @@ func TestMembershipPostgres(t *testing.T) {
 	db := scopedAdminKeyTestDB(t)
 	ctx := t.Context()
 	exec := func(q string) { t.Helper(); _, err := db.ExecContext(ctx, q); require.NoError(t, err) }
-	exec(`ALTER TABLE users ADD COLUMN email text DEFAULT 'user@example.org',ADD COLUMN deleted_at timestamptz, ADD COLUMN balance numeric DEFAULT 0,ADD COLUMN updated_at timestamptz;
+	exec(`ALTER TABLE users ADD COLUMN enterprise boolean NOT NULL DEFAULT false,ADD COLUMN email text DEFAULT 'user@example.org',ADD COLUMN deleted_at timestamptz, ADD COLUMN balance numeric DEFAULT 0,ADD COLUMN updated_at timestamptz;
  INSERT INTO users(id) VALUES(1),(2),(3);
  CREATE TABLE redeem_codes(code text,used_by bigint,used_at timestamptz,type text,value numeric,validity_days int,group_id bigint);
  CREATE TABLE payment_orders(id bigserial,user_id bigint,recharge_code text,paid_at timestamptz,completed_at timestamptz,order_type text,status text,amount numeric,pay_amount numeric,bonus_amount numeric,refund_amount numeric);

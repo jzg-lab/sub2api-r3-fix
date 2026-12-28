@@ -5,6 +5,7 @@ import "github.com/gin-gonic/gin"
 // AuthSubject is the minimal authenticated identity stored in gin context.
 // Decision: {UserID int64, Concurrency int}
 type AuthSubject struct {
+	Enterprise  bool
 	UserID      int64
 	Concurrency int
 }

@@ -1474,6 +1474,9 @@ func (s *adminServiceImpl) AdminUpdateAPIKeyGroupID(ctx context.Context, keyID i
 	if apiKey.IsTeam() {
 		return nil, ErrTeamForbidden
 	}
+	if apiKey.User != nil && apiKey.User.Enterprise && groupID != nil {
+		return nil, ErrGroupNotAllowed
+	}
 	if apiKey.IsActivity() && groupID != nil {
 		return nil, ErrActivityForbidden
 	}
@@ -1608,6 +1611,13 @@ func (s *adminServiceImpl) ReplaceUserGroup(ctx context.Context, userID, oldGrou
 		return nil, infraerrors.BadRequest("SAME_GROUP", "old and new group must be different")
 	}
 
+	owner, err := s.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if owner.Enterprise {
+		return nil, ErrGroupNotAllowed
+	}
 	// 验证新分组存在且为活跃的专属标准分组
 	newGroup, err := s.groupRepo.GetByID(ctx, newGroupID)
 	if err != nil {

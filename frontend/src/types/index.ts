@@ -64,6 +64,7 @@ export interface UserProfileSourceContext {
 }
 
 export interface User {
+  enterprise?: boolean
   id: number
   username: string
   email: string

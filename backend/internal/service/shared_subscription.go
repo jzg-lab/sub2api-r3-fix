@@ -25,6 +25,9 @@ func canBindSubscriptionGroup(user *User, group *Group, subscribedGroups map[int
 // A route grant is sufficient for either funding source. Only consult subscriptions
 // when a private legacy route may have been granted by a previous purchase.
 func canBindAPIKeyGroup(ctx context.Context, repo UserSubscriptionRepository, user *User, group *Group) (bool, error) {
+	if user.Enterprise {
+		return user.EnterpriseGroupAllowed(group), nil
+	}
 	if group.IsSubscriptionTemplate() {
 		return false, nil
 	}
@@ -93,6 +96,15 @@ func (s *SubscriptionService) resolveSharedSubscription(ctx context.Context, key
 		return nil, ErrBillingServiceUnavailable
 	}
 	user, requestGroup := key.User, key.Group
+	if user.Enterprise {
+		if key.IsTeam() || key.EffectiveBillingSource() != APIKeyBillingBalance {
+			return nil, ErrEnterpriseBalanceOnly
+		}
+		if !user.EnterpriseGroupAllowed(requestGroup) {
+			return nil, ErrGroupNotAllowed
+		}
+		return nil, nil
+	}
 	if key.IsActivity() {
 		if !key.ActivityGroupAllowed() {
 			return nil, ErrGroupNotAllowed

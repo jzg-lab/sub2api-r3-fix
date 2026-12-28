@@ -47,6 +47,15 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
+	if user.Enterprise {
+		if req.OrderType != payment.OrderTypeBalance {
+			return nil, ErrEnterpriseBalanceOnly
+		}
+		cfg, err = s.configService.EnterpriseCheckout(ctx, req.UserID, cfg)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if user.Status != payment.EntityStatusActive {
 		return nil, infraerrors.Forbidden("USER_INACTIVE", "user account is disabled")
 	}

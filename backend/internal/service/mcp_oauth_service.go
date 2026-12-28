@@ -114,6 +114,7 @@ type MCPOAuthGrant struct {
 }
 
 type MCPPrincipal struct {
+	Enterprise  bool
 	GrantID     string
 	UserID      int64
 	Role        string
@@ -644,7 +645,7 @@ func (s *MCPOAuthService) Authenticate(ctx context.Context, raw string) (*MCPPri
 			return nil, err
 		}
 	}
-	return &MCPPrincipal{GrantID: grant.ID, UserID: user.ID, Role: user.Role, Scope: grant.Scope,
+	return &MCPPrincipal{Enterprise: user.Enterprise, GrantID: grant.ID, UserID: user.ID, Role: user.Role, Scope: grant.Scope,
 		ReadOnly: grant.ReadOnly, Concurrency: user.Concurrency, Email: user.Email, Resource: grant.Resource}, nil
 }
 
