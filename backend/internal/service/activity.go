@@ -79,7 +79,7 @@ func ActivityTemplate() ActivityConfig {
 		ActivitySettings: ActivitySettings{
 			Title: "元旦算力盛典", Theme: "midnight", Description: "邀请好友，解锁限时专属算力。邀请奖励逐档累加，到账后限时使用。",
 			Rules:    NewYearInvitationRules(),
-			Metering: &ActivityTokenRates{Input: tokenRateBase, Output: tokenRateBase, CacheWrite: tokenRateBase, CacheRead: tokenRateBase / 2},
+			Metering: &ActivityTokenRates{CacheThreshold: 8000, BelowRate: 2 * tokenRateBase, HitRate: tokenRateBase},
 		},
 	}
 }

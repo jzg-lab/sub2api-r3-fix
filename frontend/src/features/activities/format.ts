@@ -30,14 +30,19 @@ export function total(steps: Step[]) {
   return steps.reduce((sum, step) => sum + Number(step.tokens), 0)
 }
 
-export const baseRates: ActivityTokenRates = { input: 10000, output: 10000, cache_write: 10000, cache_read: 10000 }
+export const baseRates = { input: 10000, output: 10000, cache_write: 10000, cache_read: 10000 }
 type Translate = (key: string, values: Record<string, number | string>) => string
-function readDiscount(r: ActivityTokenRates) {
+function readDiscount(r: typeof baseRates) {
   return r.input === 10000 && r.output === 10000 && r.cache_write === 10000 && r.cache_read > 0 && r.cache_read < 10000
 }
 
 export function meteringText(rates: ActivityTokenRates | null | undefined, t: Translate) {
   const r = rates ?? baseRates
+  if ('cache_threshold' in r) {
+    return t('activities.meter.thresholdRule', {
+      percent: r.cache_threshold / 100, below: r.below_rate / 10000, hit: r.hit_rate / 10000
+    })
+  }
   if (readDiscount(r)) {
     return t(r.cache_read === 5000 ? 'activities.meter.half' : 'activities.meter.cache', { percent: r.cache_read / 100 })
   }
@@ -47,9 +52,10 @@ export function meteringText(rates: ActivityTokenRates | null | undefined, t: Tr
   })
 }
 
-// The limit assumes every token is a cache read. Omit it for mixed rules.
+// Only the per-counter cache discount has an all-cache theoretical limit.
 export function benefitOffer(item: ActivityConfig, locale: string, t: Translate) {
   const rates = item.metering
+  if (rates && 'cache_threshold' in rates) return meteringText(rates, t)
   if (!rates || !readDiscount(rates) || !Number.isSafeInteger(rates.cache_read)) return ''
   const amount = total(item.rules.inviter)
   if (!Number.isSafeInteger(amount) || amount <= 0) return ''

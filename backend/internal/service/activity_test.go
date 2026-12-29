@@ -63,6 +63,9 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 	for _, mutate := range []func(*ActivityConfig){
 		func(c *ActivityConfig) { c.Title += "!" },
 		func(c *ActivityConfig) { c.Metering = nil },
+		func(c *ActivityConfig) { c.Metering.CacheThreshold++ },
+		func(c *ActivityConfig) { c.Metering.HitRate-- },
+		func(c *ActivityConfig) { c.Metering.BelowRate++ },
 		func(c *ActivityConfig) { c.Description += "!" },
 		func(c *ActivityConfig) { c.Theme = "jade" },
 		func(c *ActivityConfig) { c.Budget-- },
@@ -73,6 +76,7 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 		func(c *ActivityConfig) { c.Rules.Newcomer.Hours++ },
 	} {
 		changed := cfg
+		changed.Metering = ActivityTemplate().Metering
 		changed.Rules = NewYearInvitationRules()
 		mutate(&changed)
 		require.ErrorIs(t, a.apply(ActivityChange{Revision: 2, Action: "save", Config: changed}, now), ErrActivityLocked)
@@ -97,11 +101,11 @@ func TestActivityDailyLimitOptionalAndLocked(t *testing.T) {
 	require.Zero(t, c.DailyBudget)
 	now := time.Now()
 	c.GroupID, c.StartsAt, c.EndsAt = 1, now, now.Add(time.Hour)
-	for _, limit := range []int64{-1, 29_999_999, c.Budget + 1} {
+	for _, limit := range []int64{-1, 59_999_999, c.Budget + 1} {
 		c.DailyBudget = limit
 		require.ErrorIs(t, c.validate(), ErrActivityInvalid)
 	}
-	c.DailyBudget = 30_000_000
+	c.DailyBudget = 60_000_000
 	a := Activity{State: "draft"}
 	require.NoError(t, a.apply(ActivityChange{Action: "publish", Config: c}, now))
 	c.DailyBudget = 0
@@ -183,7 +187,7 @@ func TestActivityRejectsUnusableSettings(t *testing.T) {
 		func(c *ActivityConfig) { c.Title = "  " },
 		func(c *ActivityConfig) { c.Theme = "custom" },
 		func(c *ActivityConfig) { c.StartsAt = c.EndsAt },
-		func(c *ActivityConfig) { c.Budget = 29_999_999 },
+		func(c *ActivityConfig) { c.Budget = 59_999_999 },
 		func(c *ActivityConfig) { c.Budget = 1 << 53 },
 		func(c *ActivityConfig) { c.Rules.Inviter = nil },
 	} {

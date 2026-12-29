@@ -507,3 +507,37 @@ func TestActivityLegacyAndInconsistentUsage(t *testing.T) {
 	require.Zero(t, m.SavedTokens)
 	require.Zero(t, m.ShortfallTokens)
 }
+
+func TestActivityThresholdDebitsFixedPack(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	settings, err := json.Marshal(service.ActivityTemplate().ActivitySettings)
+	require.NoError(t, err)
+	_, err = integrationDB.Exec("UPDATE activity_campaigns SET settings=$2::jsonb WHERE id=$1", f.id, string(settings))
+	require.NoError(t, err)
+	uid := f.earn(2)
+	key := f.create(uid)
+	require.Equal(t, int64(20_000_000), key.Activity.Remaining)
+	require.Equal(t, service.ActivityTemplate().Metering, key.Activity.Metering)
+	for _, tt := range []struct {
+		read int
+		due  int64
+	}{{79, 240}, {80, 120}} {
+		cmd := activityCmd(key, 100-tt.read)
+		cmd.CacheReadTokens, cmd.OutputTokens = tt.read, 20
+		cmd.Activity.Metering = nil // Settlement uses the published campaign, never a caller's rates.
+		result, err := f.usage.Apply(ctx, cmd)
+		require.NoError(t, err)
+		require.Equal(t, tt.due, result.ActivityTokensDebited)
+		_, err = f.usage.Apply(ctx, cmd)
+		require.NoError(t, err)
+		var rates service.ActivityTokenRates
+		var raw, due int64
+		require.NoError(t, integrationDB.QueryRow("SELECT rates,raw,due FROM activity_token_charges WHERE api_key_id=$1 AND request_id=$2", key.ID, cmd.RequestID).Scan(&rates, &raw, &due))
+		require.Equal(t, *service.ActivityTemplate().Metering, rates)
+		require.Equal(t, int64(120), raw)
+		require.Equal(t, tt.due, due)
+	}
+	require.Equal(t, int64(20_000_000-360), f.summary(uid).Usable)
+	require.Equal(t, int64(20_000_000), f.summary(f.inviter).Usable)
+}

@@ -9,21 +9,31 @@ const tokenRateBase = 10_000
 
 // Nil is the original, unweighted rule, including all already-issued campaigns.
 type ActivityTokenRates struct {
-	Input      int64 `json:"input"`
-	Output     int64 `json:"output"`
-	CacheWrite int64 `json:"cache_write"`
-	CacheRead  int64 `json:"cache_read"`
+	Input      int64 `json:"input,omitempty"`
+	Output     int64 `json:"output,omitempty"`
+	CacheWrite int64 `json:"cache_write,omitempty"`
+	CacheRead  int64 `json:"cache_read,omitempty"`
+
+	// Mutually exclusive with per-counter weights. All three fields use basis points.
+	CacheThreshold int64 `json:"cache_threshold,omitempty"`
+	BelowRate      int64 `json:"below_rate,omitempty"`
+	HitRate        int64 `json:"hit_rate,omitempty"`
 }
 
 func (r *ActivityTokenRates) Effective() ActivityTokenRates {
 	if r == nil {
-		return ActivityTokenRates{tokenRateBase, tokenRateBase, tokenRateBase, tokenRateBase}
+		return ActivityTokenRates{Input: tokenRateBase, Output: tokenRateBase, CacheWrite: tokenRateBase, CacheRead: tokenRateBase}
 	}
 	return *r
 }
 
 func (r *ActivityTokenRates) valid() bool {
 	v := r.Effective()
+	if v.CacheThreshold != 0 || v.BelowRate != 0 || v.HitRate != 0 {
+		return v.CacheThreshold > 0 && v.CacheThreshold <= tokenRateBase &&
+			v.HitRate > 0 && v.HitRate <= v.BelowRate && v.BelowRate <= 100*tokenRateBase &&
+			v.Input == 0 && v.Output == 0 && v.CacheWrite == 0 && v.CacheRead == 0
+	}
 	for _, rate := range [...]int64{v.Input, v.Output, v.CacheWrite, v.CacheRead} {
 		if rate < 1 || rate > 100*tokenRateBase {
 			return false
@@ -37,12 +47,14 @@ func (r *ActivityTokenRates) Scan(src any) error {
 	if !ok {
 		return ErrActivityInvalid
 	}
-	if err := json.Unmarshal(data, r); err != nil {
+	var rates ActivityTokenRates
+	if err := json.Unmarshal(data, &rates); err != nil {
 		return err
 	}
-	if !r.valid() {
+	if !rates.valid() {
 		return ErrActivityInvalid
 	}
+	*r = rates
 	return nil
 }
 
@@ -63,13 +75,29 @@ func (r *ActivityTokenRates) Charge(cmd *UsageBillingCommand) (ActivityTokenChar
 	}
 	amounts := [...]int{cmd.InputTokens, cmd.OutputTokens, cmd.CacheCreationTokens, cmd.CacheReadTokens}
 	rates := [...]int64{c.Rates.Input, c.Rates.Output, c.Rates.CacheWrite, c.Rates.CacheRead}
-	var fraction int64
-	for i, value := range amounts {
-		n, rate := int64(value), rates[i]
-		if n < 0 || n > math.MaxInt64-c.Raw || n/tokenRateBase > (math.MaxInt64-c.Due)/rate {
+	for _, value := range amounts {
+		n := int64(value)
+		if n < 0 || n > math.MaxInt64-c.Raw {
 			return c, ErrUsageBillingRequestConflict
 		}
 		c.Raw += n
+	}
+	if threshold := c.Rates.CacheThreshold; threshold > 0 {
+		// Use the unrounded input-side hit ratio. Split before multiplying to avoid overflow.
+		contextTokens := c.Raw - int64(cmd.OutputTokens)
+		minRead := contextTokens/tokenRateBase*threshold + (contextTokens%tokenRateBase*threshold+tokenRateBase-1)/tokenRateBase
+		rate := c.Rates.BelowRate
+		if contextTokens > 0 && int64(cmd.CacheReadTokens) >= minRead {
+			rate = c.Rates.HitRate
+		}
+		rates = [4]int64{rate, rate, rate, rate}
+	}
+	var fraction int64
+	for i, value := range amounts {
+		n, rate := int64(value), rates[i]
+		if n/tokenRateBase > (math.MaxInt64-c.Due)/rate {
+			return c, ErrUsageBillingRequestConflict
+		}
 		c.Due += n / tokenRateBase * rate
 		fraction += n % tokenRateBase * rate
 	}

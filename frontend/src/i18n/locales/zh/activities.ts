@@ -1,5 +1,10 @@
 export default {
   meter: {
+    extra: '额外扣量', threshold: '按缓存命中率扣量', cache_threshold: '命中率门槛 (%)', below_rate: '未达标倍率', hit_rate: '达标倍率',
+    thresholdRule: '单次缓存命中率 ≥ {percent}% 整笔扣 {hit} 倍，低于门槛扣 {below} 倍',
+    ratio: '命中率 = 缓存读取 ÷（普通输入 + 缓存写入 + 缓存读取）。按每次请求的原始比例判断，输出只计入扣量。没有输入时按未达标计算。',
+    thresholdPreview: '每次实际使用 10,000 Token，达标扣 {hit}，未达标扣 {below}。只扣本期福利。',
+    thresholdHint: '1 倍按实际用量扣除，0.5 倍为五折。达标倍率不能超过未达标倍率。',
     title: '福利扣量规则', raw: '按实际 Token 扣量', weighted: '按倍率扣量', half: '缓存读取享五折',
     cache: '缓存读取按 {percent}% 扣量', rule: '输入 ×{input} · 输出 ×{output} · 缓存写入 ×{write} · 读取 ×{read}',
     input: '输入', output: '输出', cache_write: '缓存写入', cache_read: '缓存读取',

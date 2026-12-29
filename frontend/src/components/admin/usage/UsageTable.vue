@@ -233,7 +233,8 @@
                   <details>
                     <summary class="cursor-pointer text-gray-500 dark:text-dark-300">
                       {{ t('activities.meter.actual') }} {{ row.activity_charge.raw.toLocaleString() }}
-                      · {{ t('activities.meter.saved') }} {{ Math.max(0, row.activity_charge.raw - row.activity_charge.due).toLocaleString() }}
+                      · {{ t(row.activity_charge.due > row.activity_charge.raw ? 'activities.meter.extra' : 'activities.meter.saved') }}
+                      {{ Math.abs(row.activity_charge.raw - row.activity_charge.due).toLocaleString() }}
                     </summary>
                     <p class="mt-1 max-w-56 whitespace-normal">{{ meteringText(row.activity_charge.rates, t) }}</p>
                     <p>{{ t('activities.meter.due') }} {{ row.activity_charge.due.toLocaleString() }}</p>
@@ -801,6 +802,10 @@ const formatCacheHitRate = (row: AdminUsageLog): string => {
   if (!Number.isSafeInteger(total) || total === 0) return '—'
   const rate = row.cache_read_tokens / total * 100
   const rounded = rate.toFixed(2)
+  const rule = row.activity_charge?.rates
+  // Don't show a rounded-up threshold as reached on a below-threshold debit.
+  if (rule && 'cache_threshold' in rule && Number(rounded) === rule.cache_threshold / 100 &&
+    BigInt(row.cache_read_tokens) * 10000n < BigInt(total) * BigInt(rule.cache_threshold)) return `<${rounded}%`
   if (rate > 0 && rounded === '0.00') return '<0.01%'
   if (rate < 100 && rounded === '100.00') return '>99.99%'
   return `${rounded}%`

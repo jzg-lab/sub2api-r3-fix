@@ -13,31 +13,31 @@ import (
 func TestActivityInvitationNewYearLadder(t *testing.T) {
 	rules := NewYearInvitationRules()
 	const million = 1_000_000
-	totals := []int64{10, 25, 40, 50, 60, 70, 80, 100}
+	totals := []int64{20, 50, 80, 100, 120, 140, 160, 200}
 	hours := []int{24, 32, 40, 48, 54, 60, 66, 72}
 	var earned int64
-	pool := int64(980 * million)
+	pool := int64(1960 * million)
 	for i, total := range totals {
 		q, err := rules.Quote(i, pool)
 		require.NoError(t, err)
-		require.Equal(t, ActivityInvitationStep{Tokens: 10 * million, Hours: 24}, q.Newcomer)
+		require.Equal(t, ActivityInvitationStep{Tokens: 20 * million, Hours: 24}, q.Newcomer)
 		require.Equal(t, hours[i], q.Inviter.Hours)
 		earned += q.Inviter.Tokens
 		require.Equal(t, total*million, earned)
 		pool -= q.Inviter.Tokens + q.Newcomer.Tokens
 	}
-	require.Equal(t, int64(100*million), earned)
+	require.Equal(t, int64(200*million), earned)
 	require.Len(t, rules.Inviter, 48)
 	for i := 8; i < 48; i++ {
 		q, err := rules.Quote(i, pool)
 		require.NoError(t, err)
-		require.Equal(t, ActivityInvitationStep{Tokens: 10 * million, Hours: 72}, q.Inviter)
+		require.Equal(t, ActivityInvitationStep{Tokens: 20 * million, Hours: 72}, q.Inviter)
 		earned += q.Inviter.Tokens
 		pool -= q.Inviter.Tokens + q.Newcomer.Tokens
 	}
 	require.Zero(t, pool)
-	require.Equal(t, int64(500*million), earned)
-	q, err := rules.Quote(48, 10*million)
+	require.Equal(t, int64(1000*million), earned)
+	q, err := rules.Quote(48, 20*million)
 	require.NoError(t, err)
 	require.Zero(t, q.Inviter)
 	require.Equal(t, rules.Newcomer, q.Newcomer)
@@ -48,7 +48,7 @@ func TestActivityInvitationPoolAllOrNothing(t *testing.T) {
 	for _, tt := range []struct {
 		before int
 		need   int64
-	}{{0, 20_000_000}, {1, 25_000_000}, {7, 30_000_000}, {8, 20_000_000}, {47, 20_000_000}, {48, 10_000_000}} {
+	}{{0, 40_000_000}, {1, 50_000_000}, {7, 60_000_000}, {8, 40_000_000}, {47, 40_000_000}, {48, 20_000_000}} {
 		q, err := rules.Quote(tt.before, tt.need-1)
 		require.ErrorIs(t, err, ErrActivityPoolInsufficient)
 		require.Zero(t, q)

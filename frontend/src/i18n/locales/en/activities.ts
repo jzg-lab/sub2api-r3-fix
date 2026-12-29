@@ -1,5 +1,10 @@
 export default {
   meter: {
+    extra: 'Extra debit', threshold: 'By cache hit rate', cache_threshold: 'Hit rate threshold (%)', below_rate: 'Below threshold', hit_rate: 'At or above threshold',
+    thresholdRule: 'Per request, cache hits ≥ {percent}% cost {hit}×, otherwise {below}×',
+    ratio: 'Hit rate = cache reads ÷ (uncached input + cache writes + cache reads). Each request uses the unrounded ratio. Output counts toward the debit only. No input counts as below threshold.',
+    thresholdPreview: 'For 10,000 tokens, the pack pays {hit} at or above the threshold and {below} below it. No other funds are charged.',
+    thresholdHint: '1× charges actual usage. 0.5× charges half. The qualifying rate cannot exceed the rate below the threshold.',
     title: 'Token accounting', raw: 'Actual tokens', weighted: 'Weighted tokens', half: '50% off cache reads',
     cache: 'Cache reads charged at {percent}%', rule: 'Input ×{input} · Output ×{output} · Cache writes ×{write} · Reads ×{read}',
     input: 'Input', output: 'Output', cache_write: 'Cache write', cache_read: 'Cache read',
