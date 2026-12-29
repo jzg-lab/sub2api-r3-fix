@@ -81,6 +81,18 @@ const {
 
 const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
 
+vi.mock("@/api/admin/adminAccessKeys", () => ({
+  list: vi.fn().mockResolvedValue({ items: [], permissions: [] }),
+}));
+vi.mock("@/api/admin/groups", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/api/admin/groups")>(),
+  getAllIncludingInactive: getGroups,
+}));
+vi.mock("@/api/admin/affiliates", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/api/admin/affiliates")>(),
+  affiliatesAPI: { listUsers: vi.fn().mockResolvedValue({ items: [], total: 0 }) },
+}));
+
 vi.mock("@/api", () => ({
   adminAPI: {
     settings: {

@@ -71,7 +71,7 @@ func TestScopedAccountProxySelectionPermissionsAndRollback(t *testing.T) {
 	require.NoError(t, err)
 	repo := &scopedSelectionAccountRepo{&scopedAdminWriteTestRepo{login: login}}
 	proxy := &scopedSelectionProxyRepo{id: 7}
-	s := &adminServiceImpl{accountRepo: repo, proxyRepo: proxy, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	s := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: scopedAccountWriter{repo}, proxyRepo: proxy, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
 	principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.create", "accounts.credentials"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}}}}}
 	ctx := adminaccess.WithPrincipal(context.Background(), principal)
 	for _, field := range []string{`"proxy_id":7`, `"proxy_mode":"random"`, `"random_proxy":true`, `"proxy_mode":"least_used"`, `"proxy_mode":"direct"`} {
@@ -103,7 +103,7 @@ func TestScopedAccountProxySelectionPermissionsAndRollback(t *testing.T) {
 		require.EqualValues(t, 7, *a.ProxyID)
 		repo.failBind = true
 		_, err = s.ScopedAdminCreateCodex(ctx, input)
-		require.Error(t, err)
+		require.ErrorContains(t, err, "模拟绑定失败")
 		repo.failBind = false
 	}
 	_, err = db.Exec(`INSERT INTO accounts(id,name,platform,type,proxy_id) VALUES(1001,'可管理','openai','oauth',7),(1002,'组外','openai','oauth',7),(1003,'类型外','openai','apikey',7); INSERT INTO account_groups VALUES(1001,1),(1002,2),(1003,1);`)

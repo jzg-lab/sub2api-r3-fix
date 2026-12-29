@@ -68,7 +68,7 @@ func TestScopedCodexWriteAuthorizationAndTransactions(t *testing.T) {
  INSERT INTO account_groups VALUES(101,1),(101,2),(102,2),(103,1),(104,1);`)
 	require.NoError(t, err)
 	repo := &scopedCodexTestRepo{&scopedAdminWriteTestRepo{login: login}}
-	admin := &adminServiceImpl{accountRepo: repo, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	admin := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: scopedAccountWriter{repo}, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
 	ctxFor := func(permissions ...string) context.Context {
 		return adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: permissions, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}, Platforms: []string{"openai"}}}}})
 	}
@@ -115,7 +115,7 @@ func TestScopedCodexWriteAuthorizationAndTransactions(t *testing.T) {
 	require.Equal(t, 403, infraerrors.Code(err))
 	repo.failBind = true
 	_, err = admin.ScopedAdminCreateCodex(ctx, input())
-	require.Error(t, err)
+	require.ErrorContains(t, err, "模拟绑定失败")
 	var count int
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM accounts WHERE name='导入创建'`).Scan(&count))
 	require.Zero(t, count)

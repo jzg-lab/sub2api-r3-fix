@@ -58,18 +58,45 @@ npm install -g pnpm
 
 ### 本地测试命令
 
+日常先验证改动和受影响的调用链，避免每次编辑都跑整仓。下列命令从仓库根目录分别执行。
+
+| 变更范围 | 推荐入口 |
+|---|---|
+| 单个前端功能 | `pnpm --dir frontend test:run modelPlaza` 按测试文件名筛选，替换为对应模块或文件路径 |
+| 不确定哪些测试引用该文件 | `pnpm --dir frontend exec vitest related --run src/api/modelPlaza.ts` 按静态依赖选取，公共入口可能选中大量文件，动态加载和源码读取需另查 |
+| 单个后端功能 | `(cd backend && go test -tags=unit -run '^TestGrokCredential' ./internal/service ./internal/handler)`，按实际名称和调用方调整，并核对没有误选空集 |
+| 计费、权限、订阅、迁移 | 补跑相关隔离数据库用例，验证并发、回滚、重复结算及权限边界。网关和调度另查流式、换号和超时 |
+| 跨模块或公共依赖 | `pnpm --dir frontend test:run` 或 `make -C backend test-unit`，后端单测后可用 `make -C backend test-integration-fast` 补跑含集成用例的包 |
+
+根目录 `make test` 包含后端单测、前后端 lint、前端类型检查和固定快测。固定快测不能代替改动专项或前端全量。
+PR 和开发分支 CI 在完整单测后按 `//go:build integration` 自动选包，包内测试全部执行。新集成用例使用这个标签。
+`main` 保留 `make -C backend test-integration` 整仓检查。合并和发布前仍须完成全量回归、构建与安全检查。
+
+**只使用可丢弃的测试实例。** CI 给单测分配独立 PostgreSQL 和 Redis。本地单测缺少以下配置时，对应专项会跳过。
+
+| 专项 | 配置 |
+|---|---|
+| 受限管理员、签到、会员、排行榜等 | `SCOPED_ADMIN_TEST_DSN`，libpq 键值格式，需要建 schema 权限 |
+| 企业 | `ENTERPRISE_TEST_DSN`，libpq 键值格式，需要建库权限 |
+| 探测、账号状态和迁移等 | `SUB2API_PROBE_TEST_SOCKET` 为名为 `probe-pg-sock` 的绝对目录，`SUB2API_PROBE_TEST_PORT` 指定端口，需要建库权限 |
+| 提示词审计 | `PROMPT_AUDIT_TEST_POSTGRES_DSN` 和 `PROMPT_AUDIT_TEST_REDIS_ADDR`，**审计测试会清表，必须单独建库** |
+
+集成测试使用 Docker，或同时指定 `SUB2API_TEST_POSTGRES_SOCKET`
+和 `SUB2API_TEST_REDIS_SOCKET` 的绝对路径。前者是 Unix 套接字目录，需预建 `sub2api_test` 并允许建库，
+后者是隔离 Redis 的套接字文件。其他可选环境用例用 `go test -v` 查看跳过原因。
+
 ```bash
 # 后端单元测试
-cd backend && go test -tags=unit ./...
+make -C backend test-unit
 
 # 后端集成测试
-cd backend && go test -tags=integration ./...
+make -C backend test-integration
 
 # 代码质量检查
-cd backend && golangci-lint run ./...
+(cd backend && golangci-lint run ./...)
 
 # 前端依赖安装（必须用 pnpm）
-cd frontend && pnpm install
+pnpm --dir frontend install --frozen-lockfile
 ```
 
 ## 四、常见坑点 & 解决方案
@@ -191,7 +218,7 @@ grep -r "type.*Mock.*struct" internal/
 go test -tags=unit ./...
 
 # 代替 make test-integration
-go test -tags=integration ./...
+go test -count=1 -tags=integration ./...
 ```
 
 ---
@@ -237,7 +264,7 @@ git add ent/       # 生成的文件也要提交
 提交 PR 前务必本地验证：
 
 - [ ] `go test -tags=unit ./...` 通过
-- [ ] `go test -tags=integration ./...` 通过
+- [ ] `go test -count=1 -tags=integration ./...` 通过
 - [ ] `golangci-lint run ./...` 无新增问题
 - [ ] `pnpm-lock.yaml` 已同步（如果改了 package.json）
 - [ ] 所有 test stub 补全新接口方法（如果改了 interface）
@@ -304,7 +331,7 @@ go generate ./ent
 
 # 运行测试
 go test -tags=unit ./...
-go test -tags=integration ./...
+go test -count=1 -tags=integration ./...
 
 # Lint 检查
 golangci-lint run ./...

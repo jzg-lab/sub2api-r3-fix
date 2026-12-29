@@ -91,6 +91,10 @@ func TestScopedAdminWriteModelMappingEnforcesScopeAndPreservesCredentials(t *tes
 		require.Equal(t, "https://example.com", a.Credentials["base_url"])
 		var want any
 		require.NoError(t, json.Unmarshal([]byte(mapping), &want))
+		if models, ok := want.(map[string]any); ok && len(models) > 0 {
+			models["gpt-6-astra"] = "gpt-6-astra"
+			models["gpt-6.1-sol"] = "gpt-6.1-sol"
+		}
 		require.Equal(t, want, a.Credentials["model_mapping"])
 		require.Equal(t, []int64{1, 2}, a.GroupIDs)
 	}
@@ -173,6 +177,27 @@ func (r *scopedAdminWriteTestRepo) BindGroups(ctx context.Context, id int64, gro
 	return nil
 }
 
+// 复用各用例的写入逻辑，让创建和分组绑定都走受限管理员的外层事务。
+type scopedAccountWriter struct{ AccountRepository }
+
+func (r scopedAccountWriter) CreateWithAccountGroups(ctx context.Context, a *Account, groups []AccountGroup) error {
+	if dbent.TxFromContext(ctx) == nil {
+		return errors.New("创建与绑定必须在同一事务中")
+	}
+	if err := r.Create(ctx, a); err != nil {
+		return err
+	}
+	ids := make([]int64, len(groups))
+	for i, group := range groups {
+		ids[i] = group.GroupID
+	}
+	if err := r.BindGroups(ctx, a.ID, ids); err != nil {
+		return err
+	}
+	a.GroupIDs = ids
+	return nil
+}
+
 type scopedAdminWriteTestGroups struct{ GroupRepository }
 
 func (*scopedAdminWriteTestGroups) GetByID(_ context.Context, id int64) (*Group, error) {
@@ -186,7 +211,7 @@ func TestScopedAdminWriteEnforcesScopeAndAtomicCreate(t *testing.T) {
 	INSERT INTO account_groups VALUES(101,1),(101,2),(102,1),(103,2);`)
 	require.NoError(t, err)
 	repo := &scopedAdminWriteTestRepo{login: login}
-	admin := &adminServiceImpl{accountRepo: repo, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	admin := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: scopedAccountWriter{repo}, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
 	principal := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.groups", "accounts.update", "accounts.create", "accounts.credentials"}, GroupIDs: []int64{1}, AccountTypes: []string{"oauth"}}}}}
 	ctx := adminaccess.WithPrincipal(context.Background(), principal)
 	fields := func(body string) map[string]json.RawMessage {
@@ -310,7 +335,7 @@ func TestScopedAdminCreateWithCredentialWriteDoesNotRequireRead(t *testing.T) {
 	_, err := db.Exec(`CREATE TABLE account_groups(account_id BIGINT,group_id BIGINT)`)
 	require.NoError(t, err)
 	repo := &scopedAdminWriteTestRepo{login: login}
-	s := &adminServiceImpl{accountRepo: repo, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+	s := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: scopedAccountWriter{repo}, groupRepo: &scopedAdminWriteTestGroups{}, entClient: dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
 	p := &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.create", "accounts.credentials"}, GroupIDs: []int64{2}, AccountTypes: []string{"oauth"}}}}}
 	ctx := adminaccess.WithPrincipal(context.Background(), p)
 	var fields map[string]json.RawMessage
@@ -319,7 +344,7 @@ func TestScopedAdminCreateWithCredentialWriteDoesNotRequireRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Positive(t, account.ID)
 	var count int
-	require.NoError(t, db.QueryRow(`SELECT count(*) FROM accounts WHERE id=$1`, account.ID).Scan(&count))
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM accounts a JOIN account_groups g ON g.account_id=a.id WHERE a.id=$1 AND g.group_id=2`, account.ID).Scan(&count))
 	require.Equal(t, 1, count)
 	require.False(t, p.Policy.AllowsAccount("accounts.read", scopedAccountResource(account)))
 }

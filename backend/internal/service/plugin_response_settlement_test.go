@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pluginv1 "github.com/Wei-Shaw/sub2api/pkg/pluginapi/v1"
@@ -131,29 +132,33 @@ func TestPluginResponseSettlementCancellation(t *testing.T) {
 }
 
 func TestPluginResponseSettlementHasDeadline(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	stream := &settlingPluginStream{
-		lifecycleStream: lifecycleStream{ctx: ctx, frames: []*pluginv1.ForwardResponse{
-			{Frame: &pluginv1.ForwardResponse_End{End: &pluginv1.ForwardResponseEnd{}}},
-		}},
-		endSent: make(chan struct{}), settled: make(chan struct{}),
-	}
-	reader, writer := io.Pipe()
-	defer reader.Close()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		receivePluginResponseBody(stream, writer, nil, cancel)
-	}()
-	_, err := io.ReadAll(reader)
-	var failure *PluginTransportError
-	require.ErrorAs(t, err, &failure)
-	require.Equal(t, "PLUGIN_SETTLEMENT_TIMEOUT", failure.Code)
-	require.True(t, failure.RequestSent)
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("settlement timeout leaked the receiver")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stream := &settlingPluginStream{
+			lifecycleStream: lifecycleStream{ctx: ctx, frames: []*pluginv1.ForwardResponse{
+				{Frame: &pluginv1.ForwardResponse_End{End: &pluginv1.ForwardResponseEnd{}}},
+			}},
+			endSent: make(chan struct{}), settled: make(chan struct{}),
+		}
+		reader, writer := io.Pipe()
+		defer reader.Close()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			receivePluginResponseBody(stream, writer, nil, cancel)
+		}()
+		_, err := io.ReadAll(reader)
+		var failure *PluginTransportError
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, "PLUGIN_SETTLEMENT_TIMEOUT", failure.Code)
+		require.Equal(t, pluginResponseSettlementTimeout, time.Since(started))
+		require.True(t, failure.RequestSent)
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("settlement timeout leaked the receiver")
+		}
+	})
 }

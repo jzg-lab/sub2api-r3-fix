@@ -56,13 +56,7 @@ func TestMain(m *testing.M) {
 	}
 
 	if !dockerIsAvailable(ctx) {
-		// In CI we expect Docker to be available so integration tests should fail loudly.
-		if os.Getenv("CI") != "" {
-			log.Printf("docker is not available (CI=true); failing integration tests")
-			os.Exit(1)
-		}
-		log.Printf("docker is not available; skipping integration tests (start Docker to enable)")
-		os.Exit(0)
+		log.Fatal("integration tests require Docker or both SUB2API_TEST_POSTGRES_SOCKET and SUB2API_TEST_REDIS_SOCKET")
 	}
 
 	postgresImage := selectDockerImage(ctx, postgresImageTag)

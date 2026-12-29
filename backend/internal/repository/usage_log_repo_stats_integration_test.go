@@ -60,6 +60,14 @@ func TestUsageLog_UpstreamModelMismatchFilterAndPartialIndex(t *testing.T) {
 	require.Len(t, trend, 1)
 	require.Equal(t, int64(1), trend[0].Requests)
 
+	// 同一时间窗内只有两条目标记录时，优化器可能更偏向时间索引，补充其他模型的样本再检查执行计划。
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO usage_logs (user_id, api_key_id, account_id, model, created_at)
+		SELECT $1, $2, $3, 'other-model', $4::timestamptz - n * interval '1 second'
+		FROM generate_series(1, 1000) AS n`, user.ID, apiKey.ID, account.ID, now)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(ctx, "ANALYZE usage_logs")
+	require.NoError(t, err)
 	_, err = tx.ExecContext(ctx, "SET LOCAL enable_seqscan = off")
 	require.NoError(t, err)
 	assertPlanUsesIndex := func(query, indexName string, args ...any) {

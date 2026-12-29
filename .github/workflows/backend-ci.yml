@@ -86,6 +86,20 @@ jobs:
     needs: freeze
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18.1-alpine3.23
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: audit_test
+        volumes:
+          - /tmp/probe-pg-sock:/var/run/postgresql
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:8.4-alpine
+        ports:
+          - 6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -101,9 +115,17 @@ jobs:
       - name: Verify Go version
         run: |
           go version | grep -q 'go1.27.5'
-      - name: Unit tests
+      - name: Unit tests including PostgreSQL and Redis regressions
         working-directory: backend
-        run: make test-unit
+        env:
+          GOFLAGS: ${{ env.GOFLAGS }} -count=1
+          PGUSER: postgres
+          SUB2API_PROBE_TEST_SOCKET: /tmp/probe-pg-sock
+          SUB2API_PROBE_TEST_PORT: '5432'
+          SCOPED_ADMIN_TEST_DSN: host=/tmp/probe-pg-sock dbname=postgres sslmode=disable
+          PROMPT_AUDIT_TEST_POSTGRES_DSN: host=/tmp/probe-pg-sock dbname=audit_test sslmode=disable
+          PROMPT_AUDIT_TEST_REDIS_ADDR: 127.0.0.1:${{ job.services.redis.ports['6379'] }}
+        run: ENTERPRISE_TEST_DSN="$SCOPED_ADMIN_TEST_DSN" make test-unit
       - name: Real Nginx handoff with long-lived SSE and WebSocket
         working-directory: backend
         run: |
@@ -113,7 +135,12 @@ jobs:
           go test -race -v ./internal/server -run '^TestLiveHandoffThroughNginx$' -count=1
       - name: Integration tests
         working-directory: backend
-        run: make test-integration
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            make test-integration
+          else
+            make test-integration-fast
+          fi
 
   frontend:
     needs: freeze
