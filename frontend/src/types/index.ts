@@ -765,7 +765,11 @@ export interface CompositeRouteDecision {
   reason?: string
 }
 
-export interface ActivityTokenRates {
+export type ActivityTokenRates = {
+  cache_threshold: number
+  below_rate: number
+  hit_rate: number
+} | {
   input: number
   output: number
   cache_write: number

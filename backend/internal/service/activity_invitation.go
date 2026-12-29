@@ -19,20 +19,20 @@ type ActivityInvitationRules struct {
 
 func NewYearInvitationRules() ActivityInvitationRules {
 	rules := ActivityInvitationRules{
-		Newcomer: ActivityInvitationStep{Tokens: 10_000_000, Hours: 24},
+		Newcomer: ActivityInvitationStep{Tokens: 20_000_000, Hours: 24},
 		Inviter: []ActivityInvitationStep{
-			{Tokens: 10_000_000, Hours: 24},
-			{Tokens: 15_000_000, Hours: 32},
-			{Tokens: 15_000_000, Hours: 40},
-			{Tokens: 10_000_000, Hours: 48},
-			{Tokens: 10_000_000, Hours: 54},
-			{Tokens: 10_000_000, Hours: 60},
-			{Tokens: 10_000_000, Hours: 66},
-			{Tokens: 20_000_000, Hours: 72},
+			{Tokens: 20_000_000, Hours: 24},
+			{Tokens: 30_000_000, Hours: 32},
+			{Tokens: 30_000_000, Hours: 40},
+			{Tokens: 20_000_000, Hours: 48},
+			{Tokens: 20_000_000, Hours: 54},
+			{Tokens: 20_000_000, Hours: 60},
+			{Tokens: 20_000_000, Hours: 66},
+			{Tokens: 40_000_000, Hours: 72},
 		},
 	}
 	for len(rules.Inviter) < 48 {
-		rules.Inviter = append(rules.Inviter, ActivityInvitationStep{Tokens: 10_000_000, Hours: 72})
+		rules.Inviter = append(rules.Inviter, ActivityInvitationStep{Tokens: 20_000_000, Hours: 72})
 	}
 	return rules
 }

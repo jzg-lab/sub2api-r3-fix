@@ -49,6 +49,13 @@ func newBudgetFixture(t *testing.T, paid bool, budget, daily int64) *activityFix
 	}
 	f.group = mustCreateGroup(t, testEntClient(t), &service.Group{Name: uuid.NewString(), RateMultiplier: 1, IsExclusive: true}).ID
 	c := service.ActivityTemplate()
+	// Keep the original published ladder and cache-read discount for legacy campaign regressions.
+	c.Metering = &service.ActivityTokenRates{Input: 10000, Output: 10000, CacheWrite: 10000, CacheRead: 5000}
+	c.Rules.Newcomer.Tokens = 10_000_000
+	for i := range c.Rules.Inviter {
+		c.Rules.Inviter[i].Tokens = 10_000_000
+	}
+	c.Rules.Inviter[1].Tokens, c.Rules.Inviter[2].Tokens, c.Rules.Inviter[7].Tokens = 15_000_000, 15_000_000, 20_000_000
 	c.DailyBudget = daily
 	if budget > 0 {
 		c.Budget = budget

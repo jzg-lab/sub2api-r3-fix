@@ -547,7 +547,8 @@ it('uses the current invitation cap and the cache rate for a qualified theoretic
   expect(wrapper.text()).not.toContain('理论最高')
   await wrapper.setProps({ mode: 'discover' })
   const copy = copySettings(config)
-  copy.metering!.cache_read = 8000
+  if (!copy.metering || !('cache_read' in copy.metering)) throw new Error('expected weighted rates')
+  copy.metering.cache_read = 8000
   expect(config.metering.cache_read).toBe(5000)
   await wrapper.setProps({ item: { ...config, ...copy } })
   expect(wrapper.text()).toContain('6.25 亿 Token')
@@ -555,6 +556,34 @@ it('uses the current invitation cap and the cache rate for a qualified theoretic
   expect(wrapper.text()).not.toContain('理论最高')
   await wrapper.setProps({ item })
   expect(wrapper.text()).not.toContain('五折')
+  wrapper.unmount()
+})
+
+it('previews and saves whole-request cache thresholds without repricing a published campaign', async () => {
+  const config = { ...item, metering: { cache_threshold: 8000, below_rate: 20000, hit_rate: 10000 },
+    rules: { ...item.rules, inviter: [{ tokens: 1_000_000_000, hours: 72 }] } }
+  vi.mocked(activityAPI.admin).mockResolvedValue({ items: [config], template: copySettings(config), now })
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '续期与加预算')!.trigger('click')
+  expect(wrapper.get('[data-rate="cache_threshold"]').element.closest('fieldset')?.disabled).toBe(true)
+  await wrapper.findAll('button').find(b => b.text() === activities.back)!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === activities.create)!.trigger('click')
+  expect(wrapper.text()).toContain('最高免费领 10 亿 Token')
+  expect(wrapper.text()).toContain('单次缓存命中率 ≥ 80% 整笔扣 1 倍，低于门槛扣 2 倍')
+  expect(wrapper.text()).not.toContain('理论最高')
+  const field = (name: string) => wrapper.get<HTMLInputElement>(`[data-rate="${name}"]`)
+  await field('cache_threshold').setValue('101')
+  expect(field('cache_threshold').element.validity.valid).toBe(false)
+  await field('cache_threshold').setValue('75.25')
+  await field('below_rate').setValue('1.5')
+  await field('hit_rate').setValue('0.75')
+  expect(wrapper.text()).toContain('达标扣 7,500，未达标扣 15,000')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(change.mock.calls[0][3]?.metering).toEqual({ cache_threshold: 7525, below_rate: 15000, hit_rate: 7500 })
+  expect(config.metering.cache_threshold).toBe(8000)
   wrapper.unmount()
 })
 
@@ -577,7 +606,7 @@ it('previews the exact debit, saves basis points and locks the published rule', 
   expect(wrapper.text()).toContain('福利扣除 72,000 Token')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(change.mock.calls[0][3]?.metering?.cache_read).toBe(7500)
+  expect(change.mock.calls[0][3]?.metering).toMatchObject({ cache_read: 7500 })
   expect(config.metering.cache_read).toBe(5000)
   wrapper.unmount()
 })

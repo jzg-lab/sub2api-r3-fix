@@ -187,6 +187,8 @@ describe('UsageTable cache metrics', () => {
   it.each([
     { name: 'screenshot example', changes: {}, cache: '96.27%', tps: '48.2 t/s' },
     { name: 'cache creation in denominator', changes: { input_tokens: 3, cache_read_tokens: 176300, cache_creation_tokens: 1400 }, cache: '99.21%' },
+    { name: 'activity just below threshold', changes: { input_tokens: 20001, cache_read_tokens: 79999,
+      activity_charge: { rates: { cache_threshold: 8000, below_rate: 20000, hit_rate: 10000 }, raw: 100255, due: 200510, debited: 200510 } }, cache: '<80.00%' },
     { name: 'no cache reads', changes: { cache_read_tokens: 0 }, cache: '0.00%' },
     { name: 'all cached', changes: { input_tokens: 0 }, cache: '100.00%' },
     { name: 'tiny cache share', changes: { input_tokens: 1000000, cache_read_tokens: 1 }, cache: '<0.01%' },

@@ -33,7 +33,7 @@ func TestActivityMeteringUsesProviderCounters(t *testing.T) {
 		require.Equal(t, 80, logs.lastLog.CacheReadTokens)
 		charge, err := ActivityTemplate().Metering.Charge(billing.lastCmd)
 		require.NoError(t, err)
-		require.Equal(t, int64(67), charge.Due)
+		require.Equal(t, int64(214), charge.Due)
 	}
 
 	openai := newOpenAIRecordUsageServiceForTest(logs, nil, nil, nil)
@@ -48,7 +48,7 @@ func TestActivityMeteringUsesProviderCounters(t *testing.T) {
 }
 
 func TestActivityTokenMetering(t *testing.T) {
-	rates := ActivityTemplate().Metering
+	rates := &ActivityTokenRates{Input: 10000, Output: 10000, CacheWrite: 10000, CacheRead: 5000}
 	for _, example := range []struct {
 		input, output, write, read int
 		raw, due                   int64
@@ -70,7 +70,7 @@ func TestActivityTokenMetering(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, example.raw, legacy.Due)
 	}
-	allHalf := &ActivityTokenRates{5000, 5000, 5000, 5000}
+	allHalf := &ActivityTokenRates{Input: 5000, Output: 5000, CacheWrite: 5000, CacheRead: 5000}
 	once, err := allHalf.Charge(&UsageBillingCommand{InputTokens: 1, OutputTokens: 1, CacheReadTokens: 1, CacheCreationTokens: 1})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), once.Due)
@@ -93,8 +93,45 @@ func TestActivityTokenMetering(t *testing.T) {
 		require.Equal(t, int64(1)<<62, large.Due)
 		_, err = rates.Charge(&UsageBillingCommand{InputTokens: math.MaxInt, OutputTokens: 1})
 		require.ErrorIs(t, err, ErrUsageBillingRequestConflict)
-		surcharge := &ActivityTokenRates{20000, 10000, 10000, 10000}
+		surcharge := &ActivityTokenRates{Input: 20000, Output: 10000, CacheWrite: 10000, CacheRead: 10000}
 		_, err = surcharge.Charge(&UsageBillingCommand{InputTokens: math.MaxInt})
 		require.ErrorIs(t, err, ErrUsageBillingRequestConflict)
+	}
+}
+
+func TestActivityCacheThreshold(t *testing.T) {
+	r := ActivityTemplate().Metering
+	require.Equal(t, ActivityTokenRates{CacheThreshold: 8000, BelowRate: 20000, HitRate: 10000}, *r)
+	for _, tt := range []struct{ input, write, read, output, due int }{
+		{20, 0, 80, 100, 200}, {20, 1, 79, 100, 400}, {1, 0, 99, 0, 100},
+		{20001, 0, 79999, 0, 200000}, {0, 0, 0, 1, 2}, {0, 0, 1, 0, 1},
+	} {
+		c, err := r.Charge(&UsageBillingCommand{InputTokens: tt.input, CacheCreationTokens: tt.write, CacheReadTokens: tt.read, OutputTokens: tt.output})
+		require.NoError(t, err)
+		require.Equal(t, int64(tt.due), c.Due)
+		require.Equal(t, *r, c.Rates)
+	}
+	if math.MaxInt == math.MaxInt64 {
+		large, err := r.Charge(&UsageBillingCommand{CacheReadTokens: math.MaxInt})
+		require.NoError(t, err)
+		require.Equal(t, int64(math.MaxInt), large.Due)
+		_, err = r.Charge(&UsageBillingCommand{InputTokens: math.MaxInt})
+		require.ErrorIs(t, err, ErrUsageBillingRequestConflict)
+	}
+	r.CacheThreshold, r.HitRate, r.BelowRate = 7500, 5000, 12500
+	c, err := r.Charge(&UsageBillingCommand{InputTokens: 1, CacheReadTokens: 3, OutputTokens: 1})
+	require.NoError(t, err)
+	require.Equal(t, int64(3), c.Due)
+	c, err = r.Charge(&UsageBillingCommand{InputTokens: 1, CacheReadTokens: 2, OutputTokens: 1})
+	require.NoError(t, err)
+	require.Equal(t, int64(5), c.Due)
+	for _, bad := range []ActivityTokenRates{
+		{CacheThreshold: 10001, BelowRate: 20000, HitRate: 10000},
+		{CacheThreshold: 8000, BelowRate: 10000, HitRate: 0},
+		{BelowRate: 20000, HitRate: 10000},
+		{CacheThreshold: 8000, BelowRate: 5000, HitRate: 10000},
+		{CacheThreshold: 8000, BelowRate: 20000, HitRate: 10000, Input: 1},
+	} {
+		require.False(t, bad.valid())
 	}
 }
