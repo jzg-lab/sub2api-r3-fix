@@ -1294,3 +1294,14 @@ Wire 保留浏览器依赖和网关代理校验，不再启动降智探针和救
 - 个人和管理端的使用记录均可按「活动福利」筛选。独立的 `/key-usage` 查询页将本期共享余量显示为 Token，额度为零时显示暂无可用奖励。
 
 回归入口为 `TestActivity*`、`TestCallRisk*`、`TestCallSource*`、`TestPrepareUsageLog*`（service、handler、server/middleware、server/routes 单测及 repository 隔离数据库集成）、`views/admin/__tests__/CallRiskView.spec.ts`、`features/activities/__tests__/{Activities,ActivityFreezePopup}.spec.ts`、`KeysView.spec.ts`、`KeyUsageView.spec.ts`、`views/user/__tests__/UsageView.spec.ts`、`AdminAccessKeysSettings.i18n.spec.ts`、`UsageTable.spec.ts` 和 `Membership.spec.ts`。规则见[产品选择](upstream-integration-policy.md#活动中心与推广奖励)，其余批次见[实施计划](activity-center.md)。
+
+## 自定义欢迎页
+
+`frontend/src/views/HomeView.vue` 沿用管理员设置的 `home_content`。HTTP(S) 网址保留原 iframe，
+完整 HTML 文档及含 script 的片段经 `frontend/src/utils/homeDocument.ts` 生成隔离的 srcdoc。
+脚本使用主文档本次响应的 CSP nonce，只允许内联脚本，禁用外部脚本、API 请求、嵌套页面和表单提交。
+使用内嵌样式、字体及图片，可引用 HTTPS 图片。页内锚点在子页滚动，普通链接经用户点击跳到顶层，
+新窗口链接保留隔离。不要粘贴不可信代码或任何私密信息，首页内容属于公共配置。
+静态片段保留原布局，清空后按原规则显示简洁或默认首页。无数据库迁移。
+回归入口为 `frontend/src/views/__tests__/HomeView.compact.spec.ts`。浏览器验收需使用带 nonce 的主站响应，
+覆盖过场退出、黑洞、锚点及交互，单独打开 HTML 文件不能替代此检查。

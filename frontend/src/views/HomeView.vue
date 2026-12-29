@@ -8,7 +8,16 @@
       class="h-screen w-full border-0"
       allowfullscreen
     ></iframe>
-    <!-- HTML mode - SECURITY: homeContent is admin-only setting, XSS risk is acceptable -->
+    <iframe
+      v-else-if="customDocument"
+      :title="siteName"
+      sandbox="allow-scripts allow-top-navigation-by-user-activation allow-popups"
+      referrerpolicy="no-referrer"
+      class="block h-screen w-full border-0"
+      style="height: 100dvh"
+      :srcdoc="customDocument"
+    ></iframe>
+    <!-- Preserve the original layout for static fragments. -->
     <div v-else v-html="homeContent"></div>
   </div>
 
@@ -487,6 +496,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { homeDocument } from '@/utils/homeDocument'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 
@@ -509,6 +519,12 @@ const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.model
 const isHomeContentUrl = computed(() => {
   const content = homeContent.value.trim()
   return content.startsWith('http://') || content.startsWith('https://')
+})
+
+const customDocument = computed(() => {
+  const source = homeContent.value
+  if (isHomeContentUrl.value || !/<(?:!doctype\s+html|html|script)\b/i.test(source)) return ''
+  return homeDocument(source)
 })
 
 // Theme

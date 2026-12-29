@@ -87,6 +87,45 @@ describe('HomeView compact mode', () => {
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
   })
 
+  it('isolates pasted documents and authorizes their inline scripts under the page CSP', () => {
+    const app = document.createElement('script')
+    app.nonce = 'test-home-nonce'
+    document.head.append(app)
+    try {
+      const wrapper = mountHome({
+        compact_home_enabled: true,
+        home_content: `<!doctype html><html><head><style>body{margin:0}</style></head>
+          <body class="brand-home"><h1>Welcome</h1><script>requestAnimationFrame(start)</script>
+          <a href="#why">Why</a><a href="/keys">Keys</a>
+          <a href="https://example.org" target="_blank">Source</a></body></html>`,
+      })
+      const frame = wrapper.get('iframe')
+      expect(frame.attributes('sandbox')).toBe('allow-scripts allow-top-navigation-by-user-activation allow-popups')
+      expect(frame.attributes('referrerpolicy')).toBe('no-referrer')
+      const html = frame.attributes('srcdoc')
+      expect(html).toContain("script-src 'nonce-test-home-nonce'")
+      expect(html).toContain('<script nonce="test-home-nonce">requestAnimationFrame(start)</script>')
+      expect(html).toContain('<style>body{margin:0}</style>')
+      expect(html).toContain('<body class="brand-home">')
+      expect(html).toContain('href="about:srcdoc#why" target="_self"')
+      expect(html).toContain('href="/keys" target="_top"')
+      expect(html).toContain('rel="noopener noreferrer"')
+      expect(wrapper.find('h1').exists()).toBe(false)
+    } finally {
+      app.remove()
+    }
+  })
+
+  it('keeps script fragments isolated and drops external scripts and nested pages', () => {
+    const wrapper = mountHome({
+      home_content: '<base href="/"><iframe></iframe><script src="/external.js"></script><script>start()</script>',
+    })
+    const html = wrapper.get('iframe').attributes('srcdoc')
+    expect(html).toContain('start()')
+    expect(html).not.toMatch(/external[.]js|<iframe|<base /)
+    expect(html).toContain("default-src 'none'")
+  })
+
   it('renders custom URL content ahead of compact mode', () => {
     const wrapper = mountHome({
       compact_home_enabled: true,
