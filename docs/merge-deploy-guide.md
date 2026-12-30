@@ -34,6 +34,9 @@
   outbox 原子性、revision/CAS 与并发回退；suite 子测试排除使用完整父/子正则，且排除项不计作通过。
 - 仓储集成缺少 Docker 和隔离 PostgreSQL/Redis 套接字时会失败。旧版本可能成功退出并跳过整包。
   按[开发指南](../DEV_GUIDE.md#本地测试命令)核对实际运行的套件和跳过项，分支快测不能代替发布前的全仓集成。
+- 本地 `make test-full` 和 `make test-browser` 用临时构建目录及 Go overlay，保留仓库中的内嵌资源。
+  合并前端变动时另按最终源码构建并同步 `backend/internal/web/dist`，再直接运行内嵌测试。
+  磁盘紧张时串行执行 Go 编译、Vitest 和构建。遇到 `ENOSPC` 要重跑受影响的整组测试，核对文件数和用例数。
 - 分组汇总并发测试会派生带独立 schema 和时区的连接池。派生时用 URL 查询参数保留原 DSN 的
   socket、数据库名和其他参数，设置 `search_path` 与 `TimeZone`，避免子连接落回默认数据库。
 - 历史 SQL/checksum 不覆盖；新增 SQL 先核对本地编号，再验证新装和升级。历史显式 false/空值与新默认分别审查。
