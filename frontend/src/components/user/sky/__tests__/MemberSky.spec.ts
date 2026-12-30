@@ -320,3 +320,28 @@ it('limits the mobile scene, adapts in place and releases the renderer in static
   expect(gpu.create).toHaveBeenCalledTimes(2)
   view.unmount()
 })
+
+it('stops a stalled planet load and allows the next sky to animate again', async () => {
+  const view = render()
+  try {
+    await view.setProps({ index: 1, level: levels[1] })
+    await enter()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    gpu.prepare.mockImplementationOnce(() => new Promise(() => {}))
+    await view.setProps({ index: 2, level: levels[2] })
+    await vi.dynamicImportSettled()
+    const signal = gpu.prepare.mock.calls.at(-1)?.[1] as AbortSignal
+    expect(view.find('.sky-loading').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(signal.aborted).toBe(true)
+    expect(view.get('img').attributes('src')).toContain('planet.webp')
+    vi.useRealTimers()
+    await view.setProps({ index: 1, level: levels[1] })
+    await enter()
+    expect(view.get('.sky-stage').attributes('data-live')).toBe('true')
+    expect(view.find('.sky-loading').exists()).toBe(false)
+  } finally {
+    vi.useRealTimers()
+    view.unmount()
+  }
+})

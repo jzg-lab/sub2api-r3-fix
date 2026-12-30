@@ -16,7 +16,7 @@ https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-glob
 NASA Earth Observatory, Black Marble 2016, Suomi NPP VIIRS.
 https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
 
-以上资料按两档精度缩放、提取通道、调色和压缩，用于实时渲染。行星侧栏按同一东亚投影对齐地表、云层和夜间城市灯光。深色页头用夜间灯光数据绘制城市分布。低轨卫星的运动与反光为示意。地表、云和灯光来自不同时期。光照、视角与自转是艺术演示。
+以上资料按两档精度缩放、提取通道、调色和压缩，用于实时渲染。行星侧栏从 Blue Marble 2004 年 8 月地形图和 Black Marble 2016 灰度夜灯图的 D1 分区提取细节，按同一东亚投影对齐海岸与灯光。云层纹理经过艺术处理。深色页头用夜间灯光数据绘制城市分布。低轨卫星的运动与反光为示意。地表、云和灯光来自不同时期。光照、视角与自转是艺术演示。
 
 词源点 · 卫星皮肤的月球数据
 
