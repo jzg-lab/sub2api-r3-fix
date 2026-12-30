@@ -3,10 +3,28 @@ import { createRenderer } from '../renderer'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-it('drops all pending texture requests when leaving a scene before decode finishes', async () => {
+function context() {
   const canvas = document.createElement('canvas')
-  const gl = { useProgram: vi.fn(), createTexture: vi.fn() }
+  const gl = {
+    getExtension: () => null, createTexture: vi.fn(() => ({})), deleteTexture: vi.fn(), createProgram: () => ({}),
+    createShader: () => ({}), getProgramParameter: () => true, getShaderParameter: () => true,
+    getUniformLocation: () => null, drawArrays: vi.fn(), blendColor: vi.fn(),
+    activeTexture: vi.fn(), bindTexture: vi.fn(), texImage2D: vi.fn(), texParameteri: vi.fn(),
+    generateMipmap: vi.fn(), useProgram: vi.fn(), shaderSource: vi.fn(), compileShader: vi.fn(),
+    attachShader: vi.fn(), deleteShader: vi.fn(), linkProgram: vi.fn(), deleteProgram: vi.fn(),
+    uniform1i: vi.fn(), uniform1f: vi.fn(), uniform2f: vi.fn(), viewport: vi.fn(),
+    disable: vi.fn(), enable: vi.fn(), blendFunc: vi.fn()
+  }
   vi.spyOn(canvas, 'getContext').mockReturnValue(gl as unknown as WebGL2RenderingContext)
+  vi.stubGlobal('Image', function () {
+    return Object.assign(document.createElement('img'), { decode: () => Promise.resolve() })
+  })
+  return { canvas, gl }
+}
+
+it('drops all pending texture requests when leaving a scene before decode finishes', async () => {
+  const { canvas, gl } = context()
+  vi.stubGlobal('createImageBitmap', undefined)
   const images: HTMLImageElement[] = []
   vi.stubGlobal('Image', function () {
     const image = document.createElement('img')
@@ -24,24 +42,11 @@ it('drops all pending texture requests when leaving a scene before decode finish
   await pending
   expect(images.every(image => !image.hasAttribute('src'))).toBe(true)
   expect(gl.createTexture).not.toHaveBeenCalled()
+  expect(gl.deleteProgram).toHaveBeenCalledOnce()
 })
 
 it('shares the dust map across lenses, blends only in transit and releases the departing view', async () => {
-  const canvas = document.createElement('canvas')
-  const gl = {
-    createTexture: vi.fn(() => ({})), deleteTexture: vi.fn(), createProgram: () => ({}),
-    createShader: () => ({}), getProgramParameter: () => true, getShaderParameter: () => true,
-    getUniformLocation: () => null, drawArrays: vi.fn(), blendColor: vi.fn(),
-    activeTexture: vi.fn(), bindTexture: vi.fn(), texImage2D: vi.fn(), texParameteri: vi.fn(),
-    generateMipmap: vi.fn(), useProgram: vi.fn(), shaderSource: vi.fn(), compileShader: vi.fn(),
-    attachShader: vi.fn(), deleteShader: vi.fn(), linkProgram: vi.fn(), deleteProgram: vi.fn(),
-    uniform1i: vi.fn(), uniform1f: vi.fn(), uniform2f: vi.fn(), viewport: vi.fn(),
-    disable: vi.fn(), enable: vi.fn(), blendFunc: vi.fn()
-  }
-  vi.spyOn(canvas, 'getContext').mockReturnValue(gl as unknown as WebGL2RenderingContext)
-  vi.stubGlobal('Image', function () {
-    return Object.assign(document.createElement('img'), { decode: () => Promise.resolve() })
-  })
+  const { canvas, gl } = context()
   const renderer = createRenderer(canvas)
   const lens = (tier: number) => renderer.prepare(tier, new AbortController().signal, {
     maps: { flecks: 'filaments.webp', disk: tier + '.webp' }, shared: '', surface: ''
@@ -63,4 +68,43 @@ it('shares the dust map across lenses, blends only in transit and releases the d
   renderer.clearScene()
   expect(gl.deleteTexture).toHaveBeenCalledTimes(3)
   expect(new Set(gl.deleteTexture.mock.calls.map(([texture]) => texture)).size).toBe(3)
+})
+
+it('reuses the satellite noise map and releases decoded Earth bitmaps after upload', async () => {
+  const { canvas, gl } = context()
+  const renderer = createRenderer(canvas)
+  const bitmap = { close: vi.fn() }
+  const fetch = vi.fn(async () => new Response('texture'))
+  vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('createImageBitmap', async () => bitmap)
+  const signal = new AbortController().signal
+  const scene = { shared: '', surface: '', maps: { noiseMap: 'noise.webp', moonMap: 'moon.webp' } }
+  await renderer.prepare(1, signal, scene)
+  await renderer.prepare(2, signal, { ...scene, maps: { noiseMap: 'noise.webp', oceanMap: 'earth.webp' } })
+  expect(fetch).toHaveBeenCalledWith('earth.webp', { signal })
+  expect(gl.createTexture).toHaveBeenCalledTimes(3)
+  expect(gl.deleteTexture).toHaveBeenCalledOnce()
+  expect(gl.texImage2D.mock.calls.at(-1)?.at(-1)).toBe(bitmap)
+  expect(bitmap.close).toHaveBeenCalledOnce()
+  renderer.clearScene()
+  expect(new Set(gl.deleteTexture.mock.calls.map(([texture]) => texture)).size).toBe(3)
+})
+
+it('discards pending shader programs when switching away during parallel compilation', async () => {
+  const { canvas, gl } = context()
+  const controller = new AbortController()
+  Object.assign(gl, {
+    getExtension: () => ({ COMPLETION_STATUS_KHR: 42 }),
+    getProgramParameter: () => false
+  })
+  vi.stubGlobal('requestAnimationFrame', (next: FrameRequestCallback) => {
+    controller.abort()
+    next(0)
+  })
+  const draw = await createRenderer(canvas).prepare(2, controller.signal, {
+    maps: {}, shared: '', surface: '', points: { vertex: '', fragment: '', count: 1 }
+  })
+  expect(draw).toBeUndefined()
+  expect(gl.deleteProgram).toHaveBeenCalledTimes(2)
+  expect(gl.drawArrays).not.toHaveBeenCalled()
 })

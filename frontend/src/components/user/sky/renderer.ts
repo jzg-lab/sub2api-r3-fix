@@ -37,10 +37,8 @@ function link(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
       gl.compileShader(shader)
       gl.attachShader(program, shader)
       gl.deleteShader(shader)
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'Shader error')
     }
     gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'Link error')
     return program
   } catch (error) {
     gl.deleteProgram(program)
@@ -55,9 +53,11 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
   })
   if (!context) throw new Error('WebGL 2 unavailable')
   const gl = context
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
+  // Every sky starts with the same noise texture. Keep one copy per context.
+  let noise: { url: string; texture: WebGLTexture } | undefined
   const views = new Map<number, {
     draw: (frame: Frame) => void
-    firstMap: string
     textures: WebGLTexture[]
     programs: WebGLProgram[]
   }>()
@@ -71,26 +71,28 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
     pivotX += (frame.x - pivotX) * settle
     pivotY += (frame.y - pivotY) * settle
   }
-  function clearScene(keep?: number) {
+  function clearScene(keep?: number, nextMap?: string) {
     gl.useProgram(null)
     for (const [tier, view] of views) {
       if (tier === keep) continue
       views.delete(tier)
-      const shared = (views.get(5) ?? views.get(6))?.textures[0]
       for (const texture of view.textures) {
-        if (texture !== shared) gl.deleteTexture(texture)
+        if (texture !== noise?.texture) gl.deleteTexture(texture)
       }
       for (const program of view.programs) gl.deleteProgram(program)
     }
+    if (!views.size && noise && noise.url !== nextMap) {
+      gl.deleteTexture(noise.texture)
+      noise = undefined
+    }
   }
 
-  function build(tier: number, scene: SkyScene, images: (HTMLImageElement | WebGLTexture)[]) {
+  function build(tier: number, scene: SkyScene, images: (HTMLImageElement | ImageBitmap | { texture: WebGLTexture })[], programs: WebGLProgram[]) {
     // Wide uses four samplers. Give the incoming close view its own units.
     const unit = tier === 6 ? 4 : 0
     const names = Object.keys(scene.maps)
     const textures: WebGLTexture[] = []
-    const programs: WebGLProgram[] = []
-    views.set(tier, { draw, textures, programs, firstMap: scene.maps[names[0]] })
+    views.set(tier, { draw, textures, programs })
     function bind(texture = gl.createTexture()) {
       if (!texture) throw new Error('Texture unavailable')
       gl.activeTexture(gl.TEXTURE0 + unit + textures.length)
@@ -98,9 +100,7 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
       textures.push(texture)
     }
 
-    function program(vertex: string, fragment: string, names: string[], inner: boolean) {
-      const pg = link(gl, vertex, fragment)
-      programs.push(pg)
+    function program(pg: WebGLProgram) {
       gl.useProgram(pg)
       const uniform = (name: string) => gl.getUniformLocation(pg, name)
       if (panel) gl.uniform1i(uniform('panel'), panel === 'banner' ? 1 : 2)
@@ -133,8 +133,8 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
     }
     const target = gl.TEXTURE_2D
     for (const [slot, image] of images.entries()) {
-      if (!(image instanceof HTMLImageElement)) {
-        bind(image)
+      if ('texture' in image) {
+        bind(image.texture)
         continue
       }
       bind()
@@ -144,6 +144,7 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
       if (tier === 2 && slot !== 0) gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
       gl.generateMipmap(target)
+      if (slot === 0) noise = { url: scene.maps[names[0]], texture: textures[0] }
     }
     if (scene.rays) {
       const table = scene.rays()
@@ -159,10 +160,9 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
     }
 
     const inner = tier < 3
-    const shared = scene.shared.replace(/uniform int (scene|tier);/, 'const int $1 = ' + tier + ';')
-    const sky = program(triangle, shared + scene.surface, names, inner)
+    const sky = program(programs[0])
     const points = scene.points
-    const light = points && program(shared + points.vertex, points.fragment, names, inner)
+    const light = points && program(programs[1])
     let swept = 0, lastWave = -1
     function draw(frame: Frame) {
       let angle = 0
@@ -184,28 +184,61 @@ export function createRenderer(canvas: HTMLCanvasElement, panel?: 'banner' | 'ra
 
   async function prepare(tier: number, signal: AbortSignal, scene: SkyScene) {
     if (signal.aborted) return
+    const urls = Object.values(scene.maps)
     if (tier < 5 || (!views.has(5) && !views.has(6))) {
-      clearScene()
+      clearScene(undefined, urls[0])
       previousTime = -1
     }
     if (!views.has(tier)) {
-      // Both cameras start with filaments.webp. Keep it resident across the handoff.
-      const current = views.get(5) ?? views.get(6)
-      const images = await Promise.all(Object.values(scene.maps).map(async (url, slot) => {
-        if (slot === 0 && current?.firstMap === url) return current.textures[0]
-        const image = new Image()
-        const cancel = () => image.removeAttribute('src')
-        signal.addEventListener('abort', cancel)
-        try {
-          image.src = url
-          await image.decode()
-          return image
-        } finally {
-          signal.removeEventListener('abort', cancel)
+      const shared = scene.shared.replace(/uniform int (scene|tier);/, 'const int $1 = ' + tier + ';')
+      const programs: WebGLProgram[] = []
+      const bitmaps: ImageBitmap[] = []
+      let finished = false
+      try {
+        // Submit both passes before decoding. Checking compile status here would stall the UI.
+        programs.push(link(gl, triangle, shared + scene.surface))
+        const points = scene.points
+        if (points) programs.push(link(gl, shared + points.vertex, points.fragment))
+        const images = await Promise.all(urls.map(async (url, slot) => {
+          if (slot === 0 && noise?.url === url) return noise
+          // Decode Earth maps off the main thread before uploading them to WebGL.
+          if (tier === 2 && slot > 0 && typeof createImageBitmap === 'function') {
+            const response = await fetch(url, { signal })
+            if (!response.ok) throw new Error('Earth texture unavailable: ' + response.status)
+            const bitmap = await createImageBitmap(await response.blob())
+            if (signal.aborted || finished) bitmap.close()
+            else bitmaps.push(bitmap)
+            return bitmap
+          }
+          const image = new Image()
+          const cancel = () => image.removeAttribute('src')
+          signal.addEventListener('abort', cancel)
+          try {
+            image.src = url
+            await image.decode()
+            return image
+          } finally {
+            signal.removeEventListener('abort', cancel)
+          }
+        }))
+        while (!signal.aborted && parallel && programs.some(pg => !gl.getProgramParameter(pg, parallel.COMPLETION_STATUS_KHR))) {
+          await new Promise(requestAnimationFrame)
         }
-      }))
-      if (signal.aborted) return
-      build(tier, scene, images)
+        if (signal.aborted) return
+        for (const pg of programs) {
+          if (!gl.getProgramParameter(pg, gl.LINK_STATUS)) {
+            const errors = gl.getAttachedShaders(pg)?.map(shader => gl.getShaderInfoLog(shader)).join(' ')
+            throw new Error(errors?.trim() || gl.getProgramInfoLog(pg) || 'Link error')
+          }
+        }
+        build(tier, scene, images, programs)
+      } finally {
+        finished = true
+        for (const bitmap of bitmaps) bitmap.close()
+        if (views.get(tier)?.programs !== programs) {
+          for (const pg of programs) gl.deleteProgram(pg)
+        }
+      }
     }
     const view = views.get(tier)!
     return (frame: Frame) => {
