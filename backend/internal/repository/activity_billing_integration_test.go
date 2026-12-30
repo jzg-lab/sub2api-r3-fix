@@ -358,7 +358,7 @@ func TestActivityReportedUsageAndAccountCosts(t *testing.T) {
 	rate, price := 0.5, 0.12
 	log := service.UsageLog{UserID: key.UserID, APIKeyID: key.ID, AccountID: account.ID, RequestID: uuid.NewString(), GroupID: key.GroupID, Model: "model-test",
 		CreatedAt: time.Now(), BillingType: service.BillingTypeActivity, InputTokens: 96, CacheReadTokens: 32, OutputTokens: 16, ReasoningTokens: 4,
-		TotalCost: 1, AccountRateMultiplier: &rate, AccountStatsCost: &price}
+		TotalCost: 1, RateMultiplier: 2, AccountRateMultiplier: &rate, AccountStatsCost: &price}
 	_, err = repo.Create(ctx, &log)
 	require.NoError(t, err)
 	cmd := activityCmd(key, log.InputTokens)
@@ -367,7 +367,7 @@ func TestActivityReportedUsageAndAccountCosts(t *testing.T) {
 	require.NoError(t, err)
 	// A second upstream omitted token counts and the custom account price.
 	_, err = repo.Create(ctx, &service.UsageLog{UserID: key.UserID, APIKeyID: key.ID, AccountID: account.ID, RequestID: uuid.NewString(),
-		GroupID: key.GroupID, Model: "model-test", CreatedAt: time.Now(), BillingType: service.BillingTypeActivity, TotalCost: 0.03})
+		GroupID: key.GroupID, Model: "model-test", CreatedAt: time.Now(), BillingType: service.BillingTypeActivity, TotalCost: 0.03, RateMultiplier: 1})
 	require.NoError(t, err)
 	// Soft deletion cannot erase the campaign's statistics.
 	require.NoError(t, f.keys.Delete(ctx, key.ID, key.UserID))
@@ -391,6 +391,11 @@ func TestActivityReportedUsageAndAccountCosts(t *testing.T) {
 	require.Equal(t, int64(1), m.PriceFallbacks)
 	require.NotNil(t, m.EstimatedCost)
 	require.InDelta(t, 0.09, *m.EstimatedCost, 1e-8)
+	linked, err := f.GroupBenefits(ctx, f.group)
+	require.NoError(t, err)
+	require.Len(t, linked, 1)
+	require.InDelta(t, 2.03, *linked[0].SiteCredits, 1e-8)
+	require.InDelta(t, 0.25, *linked[0].CacheHit, 1e-8)
 }
 
 func TestActivityBenefitKeyForm(t *testing.T) {
@@ -522,7 +527,7 @@ func TestActivityThresholdDebitsFixedPack(t *testing.T) {
 	for _, tt := range []struct {
 		read int
 		due  int64
-	}{{79, 240}, {80, 120}} {
+	}{{89, 240}, {90, 120}} {
 		cmd := activityCmd(key, 100-tt.read)
 		cmd.CacheReadTokens, cmd.OutputTokens = tt.read, 20
 		cmd.Activity.Metering = nil // Settlement uses the published campaign, never a caller's rates.

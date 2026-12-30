@@ -16,6 +16,10 @@
           <RouterLink v-if="auth.isAuthenticated" class="accept" :to="'/activities?campaign=' + item.id">{{ t('activities.seeCenter') }}</RouterLink>
           <RouterLink v-else-if="ready && item.phase === 'active' && invite" class="accept" :to="{ path: '/register', query: { ...invite } }">{{ t('activities.join') }} <Icon name="arrowRight" size="sm" /></RouterLink>
         </ActivityCard>
+        <div v-if="!auth.isAuthenticated && invite && item.phase === 'active'" class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-stone-200 bg-white px-5 py-4 text-sm dark:border-dark-700 dark:bg-dark-800">
+          <span class="inline-flex items-center gap-2 font-semibold"><Icon name="checkCircle" size="sm" class="text-emerald-600" />{{ t('activities.code', { code: invite.activity_code }) }}</span>
+          <span class="text-gray-600 dark:text-dark-300">{{ t('activities.claimSteps') }}</span>
+        </div>
         <section class="card space-y-4 p-5 sm:p-8">
           <h1 class="text-xl font-semibold">{{ t('activities.view') }}</h1>
           <p v-if="auth.isAuthenticated" class="text-sm">{{ t('activities.newOnly') }}</p>

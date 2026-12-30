@@ -86,6 +86,8 @@ export function milestones(steps: Step[]) {
   if (steps.length <= 16) return []
   const bands = rewardBands(steps)
   const last = bands[bands.length - 1]
+  const peaks = bands.filter((band, i) => i + 1 < bands.length && band.tokens > bands[i + 1].tokens)
+  if (peaks.length) return [...peaks.slice(0, 3), last]
   const base = last.from > 1 && last.to > last.from ? bands[bands.length - 2] : undefined
   return base ? [base, last] : [last]
 }
@@ -114,7 +116,7 @@ export function currentPhase(item: Activity, now: number): Phase {
   if (item.state === 'draft') return 'draft'
   if (now >= Date.parse(item.ends_at)) return 'ended'
   if (item.state === 'paused') return 'paused'
-  if (now < Date.parse(item.starts_at)) return 'upcoming'
+  if (!item.early_access && now < Date.parse(item.starts_at)) return 'upcoming'
   if (available(item) < item.rules.newcomer.tokens) return 'exhausted'
   return 'active'
 }
@@ -123,6 +125,8 @@ export function copySettings(item: ActivityConfig): ActivityConfig {
   const { title, description, theme, group_id, starts_at, ends_at, budget, rules } = item
   return {
     title, description, theme, group_id, starts_at, ends_at, budget,
+    ...(item.claim_aliyun && item.preview_user_id ? { preview_user_id: item.preview_user_id } : {}),
+    ...(item.claim_aliyun ? { claim_aliyun: true } : {}),
     ...(item.metering ? { metering: { ...item.metering } } : {}),
     ...(item.daily_budget ? { daily_budget: item.daily_budget } : {}),
     rules: { newcomer: { ...rules.newcomer }, inviter: rules.inviter.map(step => ({ ...step })) }

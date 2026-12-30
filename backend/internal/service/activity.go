@@ -37,12 +37,14 @@ func (s *ActivityService) Enabled() bool {
 }
 
 type ActivitySettings struct {
-	Metering    *ActivityTokenRates     `json:"metering,omitempty"`
-	DailyBudget int64                   `json:"daily_budget,omitempty"`
-	Title       string                  `json:"title"`
-	Description string                  `json:"description"`
-	Theme       string                  `json:"theme"`
-	Rules       ActivityInvitationRules `json:"rules"`
+	PreviewUserID int64                   `json:"preview_user_id,omitempty"`
+	ClaimAliyun   bool                    `json:"claim_aliyun,omitempty"`
+	Metering      *ActivityTokenRates     `json:"metering,omitempty"`
+	DailyBudget   int64                   `json:"daily_budget,omitempty"`
+	Title         string                  `json:"title"`
+	Description   string                  `json:"description"`
+	Theme         string                  `json:"theme"`
+	Rules         ActivityInvitationRules `json:"rules"`
 }
 
 type ActivityConfig struct {
@@ -54,6 +56,7 @@ type ActivityConfig struct {
 }
 
 type Activity struct {
+	EarlyAccess    bool   `json:"early_access,omitempty"`
 	ID             int64  `json:"id"`
 	Revision       int64  `json:"revision"`
 	State          string `json:"state"`
@@ -78,8 +81,9 @@ func ActivityTemplate() ActivityConfig {
 		Budget: 10_000_000_000,
 		ActivitySettings: ActivitySettings{
 			Title: "元旦算力盛典", Theme: "midnight", Description: "邀请好友，解锁限时专属算力。邀请奖励逐档累加，到账后限时使用。",
-			Rules:    NewYearInvitationRules(),
-			Metering: &ActivityTokenRates{CacheThreshold: 8000, BelowRate: 2 * tokenRateBase, HitRate: tokenRateBase},
+			ClaimAliyun: true,
+			Rules:       NewYearInvitationRules(),
+			Metering:    &ActivityTokenRates{CacheThreshold: 9000, BelowRate: 2 * tokenRateBase, HitRate: tokenRateBase},
 		},
 	}
 }
@@ -101,10 +105,21 @@ func (a Activity) phaseAt(now time.Time) string {
 	}
 }
 
+// The public schedule is unchanged. Only the nominated inviter may share
+// and verify early. Signup attribution always uses the public opening time.
+func (a *Activity) forViewer(uid int64) {
+	if uid > 0 && uid == a.PreviewUserID && a.Phase == "upcoming" && !a.Hidden {
+		a.EarlyAccess = true
+		a.Phase = "active"
+	}
+	a.PreviewUserID = 0
+}
+
 func (c ActivityConfig) validate() error {
 	// All amounts are integer token counts, also exact in browser number fields.
 	const maxTokens int64 = 9_007_199_254_740_991
-	if strings.TrimSpace(c.Title) == "" || utf8.RuneCountInString(c.Title) > 60 || utf8.RuneCountInString(c.Description) > 500 ||
+	if c.PreviewUserID < 0 || c.PreviewUserID > maxTokens || (c.PreviewUserID != 0 && !c.ClaimAliyun) ||
+		strings.TrimSpace(c.Title) == "" || utf8.RuneCountInString(c.Title) > 60 || utf8.RuneCountInString(c.Description) > 500 ||
 		!slices.Contains([]string{"midnight", "ruby", "jade"}, c.Theme) ||
 		c.StartsAt.IsZero() || !c.EndsAt.After(c.StartsAt) || c.GroupID < 0 ||
 		c.Budget <= 0 || c.Budget > maxTokens || c.DailyBudget < 0 || c.DailyBudget > c.Budget || len(c.Rules.Inviter) > 100 ||
@@ -123,7 +138,7 @@ func (c ActivityConfig) validate() error {
 }
 
 func (c ActivityConfig) sameCore(prev ActivityConfig) bool {
-	return c.GroupID == prev.GroupID && c.DailyBudget == prev.DailyBudget && c.StartsAt.Equal(prev.StartsAt) && c.Title == prev.Title &&
+	return c.PreviewUserID == prev.PreviewUserID && c.ClaimAliyun == prev.ClaimAliyun && c.GroupID == prev.GroupID && c.DailyBudget == prev.DailyBudget && c.StartsAt.Equal(prev.StartsAt) && c.Title == prev.Title &&
 		c.Description == prev.Description && c.Theme == prev.Theme && c.Rules.Newcomer == prev.Rules.Newcomer &&
 		slices.Equal(c.Rules.Inviter, prev.Rules.Inviter) && c.Metering.Effective() == prev.Metering.Effective()
 }
@@ -297,6 +312,9 @@ func (s *ActivityService) List(ctx context.Context, uid int64, admin bool) (Acti
 		if err != nil {
 			return out, err
 		}
+		if !admin {
+			a.forViewer(uid)
+		}
 		if !admin && summary.State != "none" {
 			out.Rewards = append(out.Rewards, ActivityRewardEntry{
 				ID: a.ID, Title: a.Title, GroupName: a.GroupName, Phase: a.Phase, EndsAt: a.EndsAt, Summary: summary, Metering: a.Metering,
@@ -331,6 +349,15 @@ func (s *ActivityService) Change(ctx context.Context, actor, id int64, change Ac
 	}
 	if err = a.apply(change, time.Now()); err != nil {
 		return a, err
+	}
+	if a.PreviewUserID > 0 && (a.State == "draft" || change.Action == "publish" || change.Action == "publish_hidden") {
+		var active bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL)`, a.PreviewUserID).Scan(&active); err != nil {
+			return a, err
+		}
+		if !active {
+			return a, ErrActivityInvalid
+		}
 	}
 	checkGroup := slices.Contains([]string{"save", "publish", "publish_hidden", "resume", "show"}, change.Action)
 	if a.GroupID != 0 && checkGroup && a.Phase != "ended" {

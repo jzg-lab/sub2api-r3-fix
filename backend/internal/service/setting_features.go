@@ -482,6 +482,7 @@ type TencentCaptchaConfig struct {
 // AliyunCaptchaConfig contains the credentials required by Aliyun Captcha 2.0's
 // server-side verification API. It must never be returned by a public handler.
 type AliyunCaptchaConfig struct {
+	Prefix          string
 	Enabled         bool
 	AccessKeyID     string
 	AccessKeySecret string
@@ -507,6 +508,7 @@ func (s *SettingService) GetCaptchaProviderConfig(ctx context.Context) (CaptchaP
 		SettingKeyTencentCaptchaCloudSecretKey,
 		SettingKeyTencentCaptchaRegion,
 		SettingKeyAliyunCaptchaEnabled,
+		SettingKeyAliyunCaptchaPrefix,
 		SettingKeyAliyunCaptchaAccessKeyID,
 		SettingKeyAliyunCaptchaAccessKeySecret,
 		SettingKeyAliyunCaptchaSceneID,
@@ -527,6 +529,7 @@ func (s *SettingService) GetCaptchaProviderConfig(ctx context.Context) (CaptchaP
 			Region:         normalizeTencentCaptchaRegion(values[SettingKeyTencentCaptchaRegion]),
 		},
 		Aliyun: AliyunCaptchaConfig{
+			Prefix:          values[SettingKeyAliyunCaptchaPrefix],
 			Enabled:         values[SettingKeyAliyunCaptchaEnabled] == "true",
 			AccessKeyID:     values[SettingKeyAliyunCaptchaAccessKeyID],
 			AccessKeySecret: values[SettingKeyAliyunCaptchaAccessKeySecret],

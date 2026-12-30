@@ -1,7 +1,7 @@
 export default {
   meter: {
     extra: '额外扣量', threshold: '按缓存命中率扣量', cache_threshold: '命中率门槛 (%)', below_rate: '未达标倍率', hit_rate: '达标倍率',
-    thresholdRule: '单次缓存命中率 ≥ {percent}% 整笔扣 {hit} 倍，低于门槛扣 {below} 倍',
+    thresholdRule: '单次缓存命中率 ≥ {percent}% 扣 {hit} 倍，否则扣 {below} 倍',
     ratio: '命中率 = 缓存读取 ÷（普通输入 + 缓存写入 + 缓存读取）。按每次请求的原始比例判断，输出只计入扣量。没有输入时按未达标计算。',
     thresholdPreview: '每次实际使用 10,000 Token，达标扣 {hit}，未达标扣 {below}。只扣本期福利。',
     thresholdHint: '1 倍按实际用量扣除，0.5 倍为五折。达标倍率不能超过未达标倍率。',
@@ -26,6 +26,22 @@ export default {
     allStates: '全部状态', find: '查询', linked: '关联福利', holders: '有效持有人', logged_tokens: '实际用量',
     issued: '累计发放', noResults: '未找到符合条件的 Token 包。', name: '活动与限定分组'
   },
+  largeInvites: '大批量邀请观察',
+  largeHint: '本期带来至少 10 人注册的邀请人，按近一小时新增优先显示前 10 位。点击账号查看奖励。网络或设备关联仅供复核，不自动冻结。',
+  inviterAccount: '邀请人',
+  volume: { registrations: '累计注册', recent: '近 1 小时新增', approved: '已通过', in_review: '待复核', related: '网络或设备关联' },
+  claimSetup: '配置活动领奖专用验证 · 阿里云',
+  previewUser: '提前体验用户 ID（选填）',
+  previewHint: '发布后，仅该用户可提前分享和验证身份。其他用户看到待开始，正式开始后才计邀请奖励。',
+  earlyAccess: '提前体验',
+  previewNotice: '可提前分享和验证身份。好友请在 {time}（北京时间）开放后注册，提前注册不计奖。',
+  claimHint: '在系统设置 → 安全与认证 → 人机验证中填写阿里云参数。保持全站开关关闭，只有勾选本项的活动在首次领奖时验证，充值老用户也需验证。',
+  claimOnly: '领取奖励时强制使用阿里云验证码',
+  inviteTarget: '成功邀请 {count} 位好友可领满',
+  claimSteps: '已自动带入邀请码 · 使用 QQ 邮箱注册并验证 → 前往活动中心领取',
+  siteCredits: '站内等值消耗（估算）',
+  cacheShare: '输入缓存命中率',
+  siteCreditsHint: '按已记录的标准费用 × 请求倍率估算，不扣钱包。缓存率按全部输入汇总，非单次达标率。仅含留存日志，每分钟刷新。',
   captchaStatus: {
     checking: '正在检查人机验证设置…', enabled: '已启用人机验证 · {provider}', disabled: '未启用人机验证',
     unknown: '无法确认人机验证设置，请在开放活动前核对。', tencent: '腾讯云', aliyun: '阿里云',

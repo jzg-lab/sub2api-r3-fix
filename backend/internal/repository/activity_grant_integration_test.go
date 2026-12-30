@@ -36,6 +36,25 @@ func newActivityFixture(t *testing.T, paid bool, budget int64) *activityFixture 
 }
 
 func newBudgetFixture(t *testing.T, paid bool, budget, daily int64) *activityFixture {
+	c := service.ActivityTemplate()
+	// Keep the original published ladder and cache-read discount for legacy campaign regressions.
+	c.Metering = &service.ActivityTokenRates{Input: 10000, Output: 10000, CacheWrite: 10000, CacheRead: 5000}
+	c.ClaimAliyun = false
+	c.Rules.Inviter = make([]service.ActivityInvitationStep, 48)
+	c.Rules.Newcomer.Tokens = 10_000_000
+	for i := range c.Rules.Inviter {
+		c.Rules.Inviter[i].Tokens = 10_000_000
+		c.Rules.Inviter[i].Hours = []int{24, 32, 40, 48, 54, 60, 66, 72}[min(i, 7)]
+	}
+	c.Rules.Inviter[1].Tokens, c.Rules.Inviter[2].Tokens, c.Rules.Inviter[7].Tokens = 15_000_000, 15_000_000, 20_000_000
+	c.DailyBudget = daily
+	if budget > 0 {
+		c.Budget = budget
+	}
+	return newCampaignFixture(t, paid, c)
+}
+
+func newCampaignFixture(t *testing.T, paid bool, c service.ActivityConfig) *activityFixture {
 	t.Helper()
 	ctx := t.Context()
 	cfg := &config.Config{}
@@ -48,18 +67,6 @@ func newBudgetFixture(t *testing.T, paid bool, budget, daily int64) *activityFix
 		require.NoError(t, err)
 	}
 	f.group = mustCreateGroup(t, testEntClient(t), &service.Group{Name: uuid.NewString(), RateMultiplier: 1, IsExclusive: true}).ID
-	c := service.ActivityTemplate()
-	// Keep the original published ladder and cache-read discount for legacy campaign regressions.
-	c.Metering = &service.ActivityTokenRates{Input: 10000, Output: 10000, CacheWrite: 10000, CacheRead: 5000}
-	c.Rules.Newcomer.Tokens = 10_000_000
-	for i := range c.Rules.Inviter {
-		c.Rules.Inviter[i].Tokens = 10_000_000
-	}
-	c.Rules.Inviter[1].Tokens, c.Rules.Inviter[2].Tokens, c.Rules.Inviter[7].Tokens = 15_000_000, 15_000_000, 20_000_000
-	c.DailyBudget = daily
-	if budget > 0 {
-		c.Budget = budget
-	}
 	c.StartsAt = time.Now().Add(-time.Hour)
 	c.EndsAt = time.Now().Add(24 * time.Hour)
 	c.GroupID = f.group
@@ -85,7 +92,7 @@ func newBudgetFixture(t *testing.T, paid bool, budget, daily int64) *activityFix
 	require.NoError(t, f.Join(ctx, f.id, f.inviter, activityBrowser(1)))
 	p := f.progress(f.inviter)
 	require.Len(t, p.Code, 12)
-	if paid {
+	if paid && !c.ClaimAliyun {
 		require.Equal(t, "approved", p.State)
 	} else {
 		require.Equal(t, "pending", p.State)
@@ -93,6 +100,75 @@ func newBudgetFixture(t *testing.T, paid bool, budget, daily int64) *activityFix
 	f.code = p.Code
 	return f
 }
+func TestActivityPreviewOnlyDesignatedInviter(t *testing.T) {
+	ctx := t.Context()
+	f := newCampaignFixture(t, false, service.ActivityTemplate())
+	other := f.user(service.User{Email: "@qq.com"})
+	_, err := integrationDB.Exec(`UPDATE activity_campaigns SET starts_at=now()+interval '2 hours',settings=settings || jsonb_build_object('preview_user_id',$2::bigint) WHERE id=$1`, f.id, other)
+	require.NoError(t, err)
+	public, err := f.Public(ctx, f.id)
+	require.NoError(t, err)
+	require.Equal(t, "upcoming", public.Phase)
+	require.Zero(t, public.PreviewUserID)
+	require.False(t, public.EarlyAccess)
+	for _, uid := range []int64{other, f.inviter} {
+		list, err := f.List(ctx, uid, false)
+		require.NoError(t, err)
+		require.Len(t, list.Items, 1)
+		require.Zero(t, list.Items[0].PreviewUserID)
+		require.Equal(t, uid == other, list.Items[0].EarlyAccess)
+	}
+	require.ErrorIs(t, f.Join(ctx, f.id, f.inviter, activityBrowser(1)), service.ErrActivityUnavailable)
+	require.False(t, f.progress(f.inviter).CanUnlock)
+	require.ErrorIs(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), true), service.ErrActivityUnavailable)
+	client := activityBrowser(2)
+	require.NoError(t, f.Join(ctx, f.id, other, client))
+	p := f.progress(other)
+	require.Len(t, p.Code, 12)
+	require.True(t, p.CanUnlock)
+	friend := f.user(service.User{Email: "@qq.com"})
+	require.ErrorIs(t, f.RecordSignup(ctx, service.ActivitySignup{CampaignID: f.id, Code: p.Code, Client: activityBrowser(3)}, friend, true), service.ErrActivityUnavailable)
+	require.ErrorIs(t, f.Unlock(ctx, f.id, other, client, false), service.ErrAliyunCaptchaVerificationFailed)
+	require.NoError(t, f.Unlock(ctx, f.id, other, client, true))
+	require.Equal(t, "approved", f.summary(other).State)
+	require.Empty(t, f.progress(other).Grants)
+	f.budget(0, 0)
+}
+
+func TestActivityAliyunRequiredForBothSides(t *testing.T) {
+	ctx := t.Context()
+	f := newCampaignFixture(t, true, service.ActivityTemplate())
+	p := f.progress(f.inviter)
+	require.True(t, p.ClaimAliyun)
+	require.False(t, p.CanUnlock)
+	uid := f.register(activityBrowser(2))
+	require.True(t, f.progress(uid).CanUnlock)
+	require.ErrorIs(t, f.Unlock(ctx, f.id, uid, activityBrowser(2), false), service.ErrAliyunCaptchaVerificationFailed)
+	require.Equal(t, "pending", f.progress(uid).State)
+	require.NoError(t, f.Unlock(ctx, f.id, uid, activityBrowser(2), true))
+	require.True(t, f.summary(f.inviter).CanUnlock)
+	require.Equal(t, int64(20_000_000), f.summary(uid).Usable)
+	require.ErrorIs(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), false), service.ErrAliyunCaptchaVerificationFailed)
+	require.Zero(t, f.summary(f.inviter).Usable)
+	require.NoError(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), true))
+	require.Equal(t, int64(20_000_000), f.summary(f.inviter).Usable)
+	for n := 2; n <= 41; n++ {
+		client := activityBrowser(n + 1)
+		friend := f.register(client)
+		require.NoError(t, f.Unlock(ctx, f.id, friend, client, true))
+		if n%10 == 0 {
+			want := []int64{340, 560, 780, 1000}[n/10-1] * 1_000_000
+			require.Equal(t, want, f.summary(f.inviter).Usable)
+			f.budget(want+int64(n)*20_000_000, 0)
+		}
+		if n == 41 {
+			require.Equal(t, int64(20_000_000), f.summary(friend).Usable)
+			require.Len(t, f.progress(f.inviter).Grants, 40)
+			f.budget(1_820_000_000, 0)
+		}
+	}
+}
+
 func activityBrowser(n int) service.ActivityClient {
 	return service.ActivityClient{IP: fmt.Sprintf("192.0.2.%d", n), Device: fmt.Sprintf("browser-%d", n)}
 }
@@ -340,6 +416,9 @@ func TestActivityConcurrentUnlockAndCap(t *testing.T) {
 		require.NoError(t, err)
 	}
 	f.budget(990_000_000, 0)
+	report, err := f.Report(ctx, f.id, 1, "", 0)
+	require.NoError(t, err)
+	require.JSONEq(t, fmt.Sprintf(`[{"inviter_id":%d,"registrations":49,"approved":49,"recent":49,"in_review":0,"related":0}]`, f.inviter), string(report.LargeInvites))
 	p := f.progress(f.inviter)
 	require.Equal(t, 49, p.Invited)
 	require.Len(t, p.Grants, 48)

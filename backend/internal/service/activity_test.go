@@ -29,18 +29,42 @@ func TestActivityCampaignScopedEvidence(t *testing.T) {
 	require.Empty(t, s.evidence(1, ActivityClient{IP: "invalid"}, "").ip)
 }
 
+func TestActivityAliyunOnly(t *testing.T) {
+	ctx := t.Context()
+	settings := aliyunEnabledSettings()
+	settings[SettingKeyAliyunCaptchaEnabled] = "false"
+	spy := &aliyunVerifierSpy{}
+	svc := newAliyunAuthServiceForTest(&config.Config{}, settings, spy)
+	require.NoError(t, svc.VerifyCaptcha(ctx, CaptchaProof{}, "192.0.2.1"))
+	passed, err := svc.VerifyActivityCaptcha(ctx, CaptchaProof{}, "192.0.2.1", true)
+	require.ErrorIs(t, err, ErrAliyunCaptchaVerificationFailed)
+	require.False(t, passed)
+	require.Zero(t, spy.called)
+	proof := CaptchaProof{TurnstileToken: "test-proof"}
+	passed, err = svc.VerifyActivityCaptcha(ctx, proof, "192.0.2.1", true)
+	require.NoError(t, err)
+	require.True(t, passed)
+	require.Equal(t, 1, spy.called)
+	require.Equal(t, "scene-1", spy.lastCred.SceneID)
+	delete(settings, SettingKeyAliyunCaptchaAccessKeySecret)
+	passed, err = svc.VerifyActivityCaptcha(ctx, proof, "192.0.2.1", true)
+	require.ErrorIs(t, err, ErrAliyunCaptchaNotConfigured)
+	require.False(t, passed)
+	require.Equal(t, 1, spy.called)
+}
+
 func TestActivityChallengePolicy(t *testing.T) {
 	ctx := t.Context()
 	s := newAuthServiceForCaptchaTest(map[string]string{}, false, nil, nil)
-	passed, err := s.VerifyActivityCaptcha(ctx, CaptchaProof{}, "192.0.2.1")
+	passed, err := s.VerifyActivityCaptcha(ctx, CaptchaProof{}, "192.0.2.1", false)
 	require.NoError(t, err)
 	require.False(t, passed)
 	verifier := &tencentCaptchaVerifierStub{response: &TencentCaptchaVerifyResponse{CaptchaCode: 1}}
 	s = newAuthServiceForCaptchaTest(tencentCaptchaSettings(), false, nil, verifier)
-	passed, err = s.VerifyActivityCaptcha(ctx, CaptchaProof{}, "192.0.2.1")
+	passed, err = s.VerifyActivityCaptcha(ctx, CaptchaProof{}, "192.0.2.1", false)
 	require.Error(t, err)
 	require.False(t, passed)
-	passed, err = s.VerifyActivityCaptcha(ctx, CaptchaProof{TencentTicket: "ticket", TencentRandstr: "rand"}, "192.0.2.1")
+	passed, err = s.VerifyActivityCaptcha(ctx, CaptchaProof{TencentTicket: "ticket", TencentRandstr: "rand"}, "192.0.2.1", false)
 	require.NoError(t, err)
 	require.True(t, passed)
 	require.Equal(t, 1, verifier.calls)
@@ -62,6 +86,7 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 	require.ErrorIs(t, a.apply(ActivityChange{Action: "pause"}, now), ErrActivityStale)
 	for _, mutate := range []func(*ActivityConfig){
 		func(c *ActivityConfig) { c.Title += "!" },
+		func(c *ActivityConfig) { c.ClaimAliyun = false },
 		func(c *ActivityConfig) { c.Metering = nil },
 		func(c *ActivityConfig) { c.Metering.CacheThreshold++ },
 		func(c *ActivityConfig) { c.Metering.HitRate-- },
@@ -101,11 +126,11 @@ func TestActivityDailyLimitOptionalAndLocked(t *testing.T) {
 	require.Zero(t, c.DailyBudget)
 	now := time.Now()
 	c.GroupID, c.StartsAt, c.EndsAt = 1, now, now.Add(time.Hour)
-	for _, limit := range []int64{-1, 59_999_999, c.Budget + 1} {
+	for _, limit := range []int64{-1, 79_999_999, c.Budget + 1} {
 		c.DailyBudget = limit
 		require.ErrorIs(t, c.validate(), ErrActivityInvalid)
 	}
-	c.DailyBudget = 60_000_000
+	c.DailyBudget = 80_000_000
 	a := Activity{State: "draft"}
 	require.NoError(t, a.apply(ActivityChange{Action: "publish", Config: c}, now))
 	c.DailyBudget = 0

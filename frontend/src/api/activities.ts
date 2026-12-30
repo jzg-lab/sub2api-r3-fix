@@ -4,6 +4,8 @@ import type { ActionCaptchaRequestProof, ActivityTokenRates } from '@/types'
 export type Phase = 'draft' | 'upcoming' | 'active' | 'paused' | 'ended' | 'exhausted'
 export interface Step { tokens: number; hours: number }
 export interface ActivityConfig {
+  preview_user_id?: number
+  claim_aliyun?: boolean
   metering?: ActivityTokenRates
   title: string
   description: string
@@ -16,6 +18,7 @@ export interface ActivityConfig {
   rules: { newcomer: Step; inviter: Step[] }
 }
 export interface Activity extends ActivityConfig {
+  early_access?: boolean
   id: number
   revision: number
   phase: Phase
@@ -56,6 +59,8 @@ export interface ActivityKeyOptions {
 }
 export interface ActivityGroupBenefit extends Pick<ActivityBenefit, 'campaign_id' | 'group_id' | 'title' | 'used' | 'metering'> {
   issued: number
+  site_credits?: number | null
+  cache_hit?: number | null
   holders: number
   logged_tokens: number
   estimated_cost_usd: number | null
@@ -96,6 +101,7 @@ export interface ActivityRewardSummary extends ActivityParticipation {
   next_expiry: string | null
 }
 export interface ActivityProgress extends ActivityParticipation {
+  claim_aliyun?: boolean
   code?: string
   key_count?: number
   grants: ActivityLot[]
@@ -124,6 +130,7 @@ export interface Review {
   reason: string
 }
 export interface ActivityReport {
+  large_invites?: { inviter_id: number; registrations: number; approved: number; recent: number; in_review: number; related: number }[]
   total: number
   metrics: {
     members: number; registrations: number; converted: number; in_review: number

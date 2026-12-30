@@ -66,7 +66,9 @@ func (s *ActivityService) Public(ctx context.Context, id int64) (Activity, error
 	if !s.Enabled() || id <= 0 {
 		return Activity{}, ErrActivityMissing
 	}
-	return readActivity(s.db.QueryRowContext(ctx, activitySelect+` WHERE c.id=$1 AND c.state<>'draft' AND NOT c.hidden`, id), time.Now())
+	a, err := readActivity(s.db.QueryRowContext(ctx, activitySelect+` WHERE c.id=$1 AND c.state<>'draft' AND NOT c.hidden`, id), time.Now())
+	a.forViewer(0)
+	return a, err
 }
 
 // The campaign row serializes eligibility decisions, changes to the available
@@ -177,6 +179,7 @@ func (s *ActivityService) RecordSignup(ctx context.Context, signup ActivitySignu
 // Sharing is open even when the member still needs to unlock their rewards.
 func (s *ActivityService) Join(ctx context.Context, id, uid int64, client ActivityClient) error {
 	return s.withCampaign(ctx, id, func(tx *activityTx) error {
+		tx.forViewer(uid)
 		if err := tx.open(); err != nil {
 			return err
 		}
@@ -191,7 +194,7 @@ func (s *ActivityService) Join(ctx context.Context, id, uid int64, client Activi
 		if err != nil {
 			return err
 		}
-		if ev.ip == "" || ev.device == "" {
+		if tx.ClaimAliyun || ev.ip == "" || ev.device == "" {
 			paid = false
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO activity_members(campaign_id,user_id,ip_tag,device_tag,state,method,verified_at)
@@ -231,10 +234,14 @@ func (s *ActivityService) Unlock(ctx context.Context, id, uid int64, client Acti
 		if m.state == "approved" || m.state == "review" {
 			return nil
 		}
+		if tx.ClaimAliyun && !passed {
+			return ErrAliyunCaptchaVerificationFailed
+		}
 		if m.state != "pending" {
 			return ErrActivityReview
 		}
-		if tx.now.Before(tx.StartsAt) || (tx.now.Before(tx.EndsAt) && tx.State != "published") {
+		tx.forViewer(uid)
+		if (tx.now.Before(tx.StartsAt) && !tx.EarlyAccess) || (tx.now.Before(tx.EndsAt) && tx.State != "published") {
 			return ErrActivityUnavailable
 		}
 		if !tx.now.Before(tx.EndsAt) {

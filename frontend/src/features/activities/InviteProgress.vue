@@ -19,7 +19,7 @@
         </template>
         <span v-else><i class="earned" :style="{ width: tier / steps.length * 100 + '%' }" /></span>
       </div>
-      <div v-if="steps.length > 16" class="flex flex-wrap justify-between gap-x-2 text-xs tabular-nums">
+      <div v-if="steps.length > 16" class="milestones flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs tabular-nums">
         <span v-for="point in milestones(steps)" :key="point.to" :class="tier >= point.to ? 'text-emerald-700 dark:text-emerald-300' : 'muted'">
           {{ t('activities.milestone', { count: point.to, amount: tokens(point.sum, locale) }) }}
         </span>
@@ -51,6 +51,11 @@ const next = computed(() => steps.value[tier.value])
 </script>
 
 <style scoped>
+.invite-progress { container-type: inline-size; }
+@container (max-width: 450px) {
+  .milestones:has(> :nth-child(4)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .milestones:has(> :nth-child(4)) > :nth-child(even) { text-align: right; }
+}
 .muted { @apply text-gray-600 dark:text-dark-300; }
 .track { display: flex; gap: .3rem; margin: .6rem 0 .45rem; }
 .track span { @apply h-2 flex-1 rounded-full bg-gray-200 dark:bg-dark-600; }

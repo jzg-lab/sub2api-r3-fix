@@ -67,6 +67,8 @@ type ActivityBenefits struct {
 }
 
 type ActivityGroupBenefit struct {
+	SiteCredits   *float64            `json:"site_credits"`
+	CacheHit      *float64            `json:"cache_hit"`
 	Metering      *ActivityTokenRates `json:"metering,omitempty"`
 	CampaignID    int64               `json:"campaign_id"`
 	GroupID       int64               `json:"group_id"`
@@ -94,7 +96,7 @@ func (s *ActivityService) GroupBenefits(ctx context.Context, groupID int64) ([]A
 		return nil, ErrActivityInvalid
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.group_id,c.settings->>'title',c.issued,c.settings->'metering',
- COALESCE(l.used,0),COALESCE(l.holders,0),COALESCE(u.tokens,0),u.cost
+ COALESCE(l.used,0),COALESCE(l.holders,0),COALESCE(u.tokens,0),u.cost,u.site_credits,u.cache_hit
  FROM activity_campaigns c
  LEFT JOIN LATERAL (
  SELECT sum(g.used) used,count(DISTINCT g.user_id) FILTER (WHERE `+activityUsableGrant+`) holders
@@ -102,7 +104,9 @@ func (s *ActivityService) GroupBenefits(ctx context.Context, groupID int64) ([]A
  ) l ON true
  LEFT JOIN LATERAL (
  SELECT sum(ul.input_tokens::bigint+ul.output_tokens+ul.cache_creation_tokens+ul.cache_read_tokens) tokens,
- sum(COALESCE(ul.account_stats_cost,ul.total_cost)*COALESCE(ul.account_rate_multiplier,1)) cost
+ sum(COALESCE(ul.account_stats_cost,ul.total_cost)*COALESCE(ul.account_rate_multiplier,1)) cost,
+ sum(ul.total_cost * ul.rate_multiplier) site_credits,
+ sum(ul.cache_read_tokens)::float8/nullif(sum(ul.input_tokens::bigint+ul.cache_creation_tokens+ul.cache_read_tokens),0) cache_hit
  FROM api_keys k JOIN usage_logs ul ON ul.api_key_id=k.id AND ul.user_id=k.user_id
  WHERE k.activity_campaign_id=c.id AND ul.billing_type=$2 AND ul.created_at>=c.starts_at
  ) u ON true
@@ -114,7 +118,7 @@ func (s *ActivityService) GroupBenefits(ctx context.Context, groupID int64) ([]A
 	out := []ActivityGroupBenefit{}
 	for rows.Next() {
 		var r ActivityGroupBenefit
-		if err := rows.Scan(&r.CampaignID, &r.GroupID, &r.Title, &r.Issued, &r.Metering, &r.Used, &r.Holders, &r.LoggedTokens, &r.EstimatedCost); err != nil {
+		if err := rows.Scan(&r.CampaignID, &r.GroupID, &r.Title, &r.Issued, &r.Metering, &r.Used, &r.Holders, &r.LoggedTokens, &r.EstimatedCost, &r.SiteCredits, &r.CacheHit); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

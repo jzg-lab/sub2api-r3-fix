@@ -4,16 +4,18 @@
       <div class="sky">
         <div class="copy">
           <div class="heading">
-            <span class="status">{{ t('activities.phase.' + item.phase) }}</span>
+            <span class="status">{{ t(item.early_access ? 'activities.earlyAccess' : 'activities.phase.' + item.phase) }}</span>
             <h2>{{ item.title }}</h2>
           </div>
           <p v-if="full || item.phase === 'active' || item.phase === 'upcoming'" class="headline">{{ t(offer ? 'activities.meter.headline' : 'activities.upTo', { amount: tokens(total(item.rules.inviter), locale) }) }}</p>
-          <p v-if="offer && full" class="reward">{{ offer }}</p>
+          <p v-if="full" class="reward">{{ t('activities.inviteTarget', { count: item.rules.inviter.length }) }}</p>
           <p v-if="full" class="brief">{{ item.description }}</p>
           <p v-if="full" class="reward">{{ t('activities.newcomerLine', { amount: tokens(item.rules.newcomer.tokens, locale), hours: item.rules.newcomer.hours }) }}</p>
           <p v-if="!full && item.phase !== 'upcoming'" class="group-name">{{ item.group_name }}</p>
+          <p v-if="offer && full" class="brief">{{ offer }}</p>
           <p v-if="offer && mode === 'member'" class="reward text-sm">{{ meteringText(item.metering, t) }}</p>
           <p v-if="!full" class="timing"><Icon name="clock" size="sm" />{{ timeLabel }}</p>
+          <p v-if="item.early_access" class="reward">{{ t('activities.previewNotice', { time: displayTime(item.starts_at) }) }}</p>
           <slot v-if="mode !== 'row'" />
         </div>
         <slot v-if="mode === 'row'" />
@@ -86,7 +88,7 @@ footer span { display: inline-flex; align-items: center; gap: .5rem; }
   .copy { width: 100%; padding: 22px; }
   .heading { width: calc(100% - 115px); align-items: flex-start; flex-direction: column; gap: 8px; }
   .headline { margin-top: 2.8rem; font-size: clamp(1.5rem, 7.3cqw, 2.375rem); }
-  .brief,.reward { font-size: .85rem; }
+  .brief,.reward { font-size: .85rem; text-wrap: balance; }
   footer { padding: 14px 22px; }
 }
 

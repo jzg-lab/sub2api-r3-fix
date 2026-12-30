@@ -39,7 +39,7 @@
         @verify="token = $event" @expire="token = ''" @error="challengeError"
       />
       <button class="btn btn-primary" :disabled="busy || !settings || (settings.turnstile_enabled && !token)" @click="unlock">
-        <Icon name="gift" size="sm" />{{ t('activities.' + (hasCaptcha ? 'unlock' : 'apply')) }}
+        <Icon name="gift" size="sm" />{{ t('activities.' + ('early_access' in item && item.early_access ? 'verifyNow' : progress.claim_aliyun || hasCaptcha ? 'unlock' : 'apply')) }}
       </button>
       <p class="text-xs leading-relaxed text-gray-500 dark:text-dark-300">{{ t('activities.claimUntil', { time: displayTime(progress.deadline) }) }}</p>
       <p v-if="problem" role="alert" class="text-red-600 dark:text-red-300">{{ problem }}</p>
@@ -70,7 +70,12 @@ const props = defineProps<{ item: Activity | ActivityRewardEntry; progress: Acti
 const emit = defineEmits<{ updated: [data: ActivityProgress] }>()
 const { t, locale } = useI18n()
 const app = useAppStore()
-const settings = ref<PublicSettings | null>(null)
+const site = ref<PublicSettings | null>(null)
+const settings = computed(() => {
+  if (!site.value || !props.progress.claim_aliyun) return site.value
+  if (!site.value.aliyun_captcha_scene_id?.trim() || !site.value.aliyun_captcha_prefix?.trim()) return null
+  return { ...site.value, turnstile_enabled: false, tencent_captcha_enabled: false, aliyun_captcha_enabled: true }
+})
 const captcha = ref<InstanceType<typeof CaptchaChallenge>>()
 const token = ref('')
 const busy = ref(false)
@@ -92,7 +97,7 @@ function challengeError() {
 }
 watch(() => props.progress.can_unlock, async canUnlock => {
   if (!canUnlock || settings.value) return
-  try { settings.value = await app.fetchPublicSettings() } catch { challengeError() }
+  try { site.value = await app.fetchPublicSettings(!!props.progress.claim_aliyun) } catch { challengeError() }
   if (!settings.value) challengeError()
 }, { immediate: true })
 async function unlock() {

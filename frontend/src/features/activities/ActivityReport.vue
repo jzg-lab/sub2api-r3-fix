@@ -48,6 +48,25 @@
           </div>
         </template>
       </section>
+      <section v-if="report.large_invites?.length" class="card space-y-3 p-5">
+        <h2 class="font-semibold">{{ t('activities.largeInvites') }}</h2>
+        <p class="text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t('activities.largeHint') }}</p>
+        <div class="overflow-x-auto">
+          <table class="w-full whitespace-nowrap text-right text-sm tabular-nums">
+            <thead class="text-xs text-gray-500 dark:text-dark-300">
+              <tr><th scope="col" class="text-left">{{ t('activities.inviterAccount') }}</th>
+                <th v-for="field in inviteFields" :key="field" class="px-2 py-2" scope="col">{{ t('activities.volume.' + field) }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in report.large_invites" :key="row.inviter_id" class="border-t border-gray-100 dark:border-dark-700">
+                <th scope="row" class="text-left"><button class="font-semibold text-primary-600 hover:underline dark:text-primary-400" :disabled="busy" @click="lookup(row.inviter_id)">#{{ row.inviter_id }}</button></th>
+                <td v-for="field in inviteFields" :key="field" class="px-2 py-2" :class="{ 'font-semibold text-amber-600 dark:text-amber-400': (field === 'related' || field === 'in_review') && row[field] }">{{ row[field] }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
       <div v-if="report.metrics.risks.length" class="flex flex-wrap gap-2 text-xs">
         <div v-for="r of report.metrics.risks" :key="r.risk" class="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
           {{ t('activities.risk.' + r.risk) }} · {{ t('activities.riskCounts', { ...r }) }}
@@ -152,6 +171,7 @@ import { displayTime, tokens } from './format'
 const props = defineProps<{ item: Activity; initialUser?: number }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, locale } = useI18n()
+const inviteFields = ['registrations', 'recent', 'approved', 'in_review', 'related'] as const
 const metrics = ['registrations', 'converted', 'in_review', 'frozen', 'issued', 'reserved', 'available', 'used'] as const
 const settlement = ['settled_tokens', 'saved_tokens', 'due_tokens', 'debited_tokens', 'shortfall_tokens'] as const
 const excess = computed(() => {

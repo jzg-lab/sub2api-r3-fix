@@ -2025,13 +2025,16 @@
                 />
               </div>
 
-              <!-- Provider fields - Only show when enabled -->
+              <button v-if="!captchaMasterEnabled" type="button" class="text-sm font-medium text-primary-600 dark:text-primary-400"
+                :aria-expanded="showClaimCaptcha" data-testid="claim-captcha-settings" @click="showClaimCaptcha = !showClaimCaptcha">
+                {{ t("activities.claimSetup") }}
+              </button>
               <div
-                v-if="captchaMasterEnabled"
+                v-if="captchaMasterEnabled || showClaimCaptcha"
                 class="border-t border-gray-100 pt-4 dark:border-dark-700"
               >
-                <!-- Provider Selector -->
-                <div class="mb-6">
+                <p v-if="!captchaMasterEnabled" class="mb-4 text-sm text-gray-500 dark:text-dark-300">{{ t("activities.claimHint") }}</p>
+                <div v-else class="mb-6">
                   <label
                     class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300"
                   >
@@ -2084,7 +2087,7 @@
 
                 <!-- Cloudflare Turnstile fields -->
                 <div
-                  v-if="captchaProviderSelection === 'turnstile'"
+                  v-if="captchaMasterEnabled && captchaProviderSelection === 'turnstile'"
                   class="grid grid-cols-1 gap-6"
                 >
                   <div>
@@ -2136,7 +2139,7 @@
                 </div>
 
                 <!-- Tencent Captcha fields -->
-                <div v-else-if="captchaProviderSelection === 'tencent'">
+                <div v-else-if="captchaMasterEnabled && captchaProviderSelection === 'tencent'">
                   <div class="mb-6 max-w-sm">
                     <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                       {{ t("admin.settings.tencentCaptcha.region") }}
@@ -10081,6 +10084,7 @@ const form = reactive<SettingsForm>({
 // enabled 键（与上游一致），由下面的映射保证同一时间至多一家启用。
 type CaptchaProviderSelection = "turnstile" | "tencent" | "aliyun";
 
+const showClaimCaptcha = ref(false);
 const captchaProviderSelection = ref<CaptchaProviderSelection>("turnstile");
 
 function applyCaptchaSelection(provider: CaptchaProviderSelection | null): void {

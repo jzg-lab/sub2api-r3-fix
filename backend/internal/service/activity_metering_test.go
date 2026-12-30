@@ -101,10 +101,10 @@ func TestActivityTokenMetering(t *testing.T) {
 
 func TestActivityCacheThreshold(t *testing.T) {
 	r := ActivityTemplate().Metering
-	require.Equal(t, ActivityTokenRates{CacheThreshold: 8000, BelowRate: 20000, HitRate: 10000}, *r)
+	require.Equal(t, ActivityTokenRates{CacheThreshold: 9000, BelowRate: 20000, HitRate: 10000}, *r)
 	for _, tt := range []struct{ input, write, read, output, due int }{
-		{20, 0, 80, 100, 200}, {20, 1, 79, 100, 400}, {1, 0, 99, 0, 100},
-		{20001, 0, 79999, 0, 200000}, {0, 0, 0, 1, 2}, {0, 0, 1, 0, 1},
+		{10, 0, 90, 100, 200}, {10, 1, 89, 100, 400}, {1, 0, 99, 0, 100},
+		{10001, 0, 89999, 0, 200000}, {9999, 0, 90001, 0, 100000}, {0, 0, 0, 1, 2}, {0, 0, 1, 0, 1},
 	} {
 		c, err := r.Charge(&UsageBillingCommand{InputTokens: tt.input, CacheCreationTokens: tt.write, CacheReadTokens: tt.read, OutputTokens: tt.output})
 		require.NoError(t, err)

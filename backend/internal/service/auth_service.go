@@ -449,9 +449,32 @@ func (s *AuthService) VerifyCaptcha(ctx context.Context, proof CaptchaProof, rem
 	return s.verifyCaptchaProvider(ctx, providerConfig, proof, remoteIP, required)
 }
 
-// Missing providers are a review outcome for campaigns. Read the enabled
+// The activity uses saved credentials independently of the login switch.
+func (s *AuthService) ActivityAliyunConfig(ctx context.Context) (AliyunCaptchaConfig, error) {
+	if s == nil || s.settingService == nil || s.aliyunCaptchaService == nil {
+		return AliyunCaptchaConfig{}, ErrAliyunCaptchaNotConfigured
+	}
+	cfg, err := s.settingService.GetCaptchaProviderConfig(ctx)
+	if err != nil {
+		return AliyunCaptchaConfig{}, ErrServiceUnavailable
+	}
+	if _, ok := aliyunCaptchaCredentials(cfg.Aliyun); !ok || strings.TrimSpace(cfg.Aliyun.Prefix) == "" {
+		return AliyunCaptchaConfig{}, ErrAliyunCaptchaNotConfigured
+	}
+	return cfg.Aliyun, nil
+}
+
+// Missing providers are a review outcome for legacy campaigns. Read the enabled
 // provider and its verifier settings once, so a config change cannot skip it.
-func (s *AuthService) VerifyActivityCaptcha(ctx context.Context, proof CaptchaProof, remoteIP string) (bool, error) {
+func (s *AuthService) VerifyActivityCaptcha(ctx context.Context, proof CaptchaProof, remoteIP string, claimAliyun bool) (bool, error) {
+	if claimAliyun {
+		cfg, err := s.ActivityAliyunConfig(ctx)
+		if err != nil {
+			return false, err
+		}
+		err = s.aliyunCaptchaService.VerifyParamWithConfig(ctx, cfg, proof.TurnstileToken)
+		return err == nil, err
+	}
 	if s == nil || s.settingService == nil {
 		return false, ErrServiceUnavailable
 	}

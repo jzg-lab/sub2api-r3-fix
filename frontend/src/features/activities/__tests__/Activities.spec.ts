@@ -24,8 +24,9 @@ import ActivityCaptchaStatus from '../ActivityCaptchaStatus.vue'
 import { activityInvite, available, beijing, copySettings, currentPhase, fromBeijing, inviteURL, tokens, total } from '../format'
 
 vi.mock('@/api/client', () => ({ apiClient: {} }))
+const claimSettings = vi.hoisted(() => ({ prefix: '' }))
 vi.mock('@/stores', () => ({
-  useAppStore: () => ({ fetchPublicSettings: async () => ({ registration_enabled: true, email_verify_enabled: true }) }),
+  useAppStore: () => ({ fetchPublicSettings: async () => ({ registration_enabled: true, email_verify_enabled: true, aliyun_captcha_enabled: false, aliyun_captcha_prefix: claimSettings.prefix, aliyun_captcha_scene_id: "claim" }) }),
   useAuthStore: () => ({ isAuthenticated: false })
 }))
 const route = reactive({ query: {} as Record<string, string>, params: { id: '11', code: '123456ABCDEF' } })
@@ -79,6 +80,12 @@ it('keeps Beijing times and exact counts across locales and state boundaries', (
   expect(fromBeijing('2027-01-08T00:00')).toBe(item.ends_at)
   expect(tokens(total(item.rules.inviter), 'zh')).toBe('1 亿')
   expect(tokens(10_000_001, 'en')).toBe('10,000,001')
+  const before = Date.parse(item.starts_at) - 1
+  expect(currentPhase(item, before)).toBe('upcoming')
+  expect(currentPhase({ ...item, early_access: true }, before)).toBe('active')
+  expect(currentPhase({ ...item, early_access: true, state: 'paused' }, before)).toBe('paused')
+  expect(copySettings({ ...item, claim_aliyun: true, preview_user_id: 14 }).preview_user_id).toBe(14)
+  expect(copySettings({ ...item, preview_user_id: 14 }).preview_user_id).toBeUndefined()
   expect(currentPhase(item, Date.parse(item.starts_at))).toBe('active')
   expect(currentPhase(item, Date.parse(item.ends_at))).toBe('ended')
   expect(currentPhase({ ...item, state: 'paused' }, Date.parse(now))).toBe('paused')
@@ -571,7 +578,7 @@ it('previews and saves whole-request cache thresholds without repricing a publis
   await wrapper.findAll('button').find(b => b.text() === activities.back)!.trigger('click')
   await wrapper.findAll('button').find(b => b.text() === activities.create)!.trigger('click')
   expect(wrapper.text()).toContain('最高免费领 10 亿 Token')
-  expect(wrapper.text()).toContain('单次缓存命中率 ≥ 80% 整笔扣 1 倍，低于门槛扣 2 倍')
+  expect(wrapper.text()).toContain('单次缓存命中率 ≥ 80% 扣 1 倍，否则扣 2 倍')
   expect(wrapper.text()).not.toContain('理论最高')
   const field = (name: string) => wrapper.get<HTMLInputElement>(`[data-rate="${name}"]`)
   await field('cache_threshold').setValue('101')
@@ -654,14 +661,25 @@ it('keeps campaign rows out of ordinary subscription mutations and filters by ow
 })
 
 it('shows both actual and debited token totals only in linked group details', async () => {
-  vi.spyOn(activityAPI, 'benefitGroups').mockResolvedValue([{ ...pack, used: 52000, holders: 3, issued: 50000000, logged_tokens: 92000, estimated_cost_usd: 0.06 }])
+  vi.spyOn(activityAPI, 'benefitGroups').mockResolvedValue([{ ...pack, used: 52000, holders: 3, issued: 50000000, logged_tokens: 92000, estimated_cost_usd: 0.06, site_credits: 12.34, cache_hit: 0.857 }])
   const wrapper = mount(BenefitGroupDialog, { props: { group: { id: 21, name: '活动组' } }, global })
   await flushPromises()
   expect(wrapper.text()).toContain('92,000')
   expect(wrapper.text()).toContain('52,000')
   expect(wrapper.text()).toContain('缓存读取享五折')
   expect(wrapper.text()).toContain('0.06')
+  expect(wrapper.text()).toContain('12.34')
+  expect(wrapper.text()).toContain('85.7%')
   wrapper.unmount()
+})
+
+it('shows the four milestones and separates bonus steps from the regular reward', () => {
+  const steps = Array.from({ length: 40 }, (_, i) => ({
+    tokens: ([20, 20, 20, 30, 30, 40, 40, 40, 40, 60][i] ?? ((i + 1) % 10 === 0 ? 40 : 20)) * 1_000_000,
+    hours: [24, 32, 40, 48, 54, 60, 66][i] ?? 72
+  }))
+  expect(milestones(steps).map(p => [p.to, p.sum / 1e6])).toEqual([[10, 340], [20, 560], [30, 780], [40, 1000]])
+  expect(rewardBands(steps).slice(-2).map(p => [p.from, p.to])).toEqual([[31, 39], [40, 40]])
 })
 
 it('edits a long invitation ladder by range without changing published rewards or enabling the daily cap', async () => {
@@ -940,4 +958,44 @@ it('creates a group key once, reuses the retry ID and links to the existing keys
     expect(inactive.find(selector).exists()).toBe(false)
     inactive.unmount()
   }
+})
+
+it('requires an Aliyun proof for claims while ordinary verification stays disabled', async () => {
+  const progress: ActivityProgress = { claim_aliyun: true, state: 'pending', newcomer: true, invited: 0, pending: 0, deadline: item.ends_at, can_unlock: true, grants: [] }
+  const unlock = vi.spyOn(activityAPI, 'unlock').mockResolvedValue({ ...progress, state: 'approved', can_unlock: false })
+  const missing = mount(RewardProgress, { props: { item, progress }, global })
+  await flushPromises()
+  expect(missing.text()).not.toContain('申请人工核验')
+  expect(missing.get('button').attributes('disabled')).toBeDefined()
+  missing.unmount()
+  claimSettings.prefix = 'prefix'
+  const wrapper = mount(RewardProgress, { props: { item, progress }, global: { ...global, stubs: {
+    ...global.stubs, CaptchaChallenge: { props: ['aliyunEnabled'], template: '<span v-if="aliyunEnabled">Aliyun</span>',
+      methods: { verifyAction: () => ({ token: 'proof' }), reset: () => {} } }
+  } } })
+  try {
+    await flushPromises()
+    expect(wrapper.text()).toContain('Aliyun')
+    expect(unlock).not.toHaveBeenCalled()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(unlock).toHaveBeenCalledWith(item.id, { turnstile_token: 'proof' })
+    expect(copySettings({ ...item, claim_aliyun: true }).claim_aliyun).toBe(true)
+  } finally { claimSettings.prefix = ''; wrapper.unmount() }
+})
+
+it('surfaces high-volume inviters in the admin report for manual review', async () => {
+  const report = { total: 0, members: [], reviews: [], metrics: {
+    requests: 0, logged_tokens: 0, zero_token_requests: 0, estimated_cost_usd: null, price_fallbacks: 0, members: 19, rejected: 0, budget: 100, held: 0, oldest_review: null,
+    registrations: 18, converted: 12, in_review: 2, frozen: 0, issued: 0, reserved: 0, available: 0, used: 0, risks: []
+  }, large_invites: [{ inviter_id: 326, registrations: 18, recent: 11, approved: 12, related: 3, in_review: 2 }] }
+  const fetch = vi.spyOn(activityAPI, 'report').mockResolvedValue(report)
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === activities.report)!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain(activities.largeInvites)
+  await wrapper.findAll('button').find(b => b.text() === '#326')!.trigger('click')
+  expect(fetch).toHaveBeenLastCalledWith(item.id, 1, '', 326)
+  wrapper.unmount()
 })

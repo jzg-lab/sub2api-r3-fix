@@ -964,15 +964,18 @@ describe("admin SettingsView payment visible method controls", () => {
     );
   });
 
-  it("人机验证切换到阿里云并保存配置", async () => {
+  it.each([true, false])("保存阿里云参数并保留全站验证范围 %s", async (siteWide) => {
     const wrapper = mountView();
     await flushPromises();
     await openSecurityTab(wrapper);
 
     const masterToggle = wrapper.get('[data-testid="captcha-enabled-toggle"]');
-    await masterToggle.setValue(true);
-
-    await wrapper.get('[data-testid="captcha-provider-aliyun"]').trigger("click");
+    if (siteWide) {
+      await masterToggle.setValue(true);
+      await wrapper.get('[data-testid="captcha-provider-aliyun"]').trigger("click");
+    } else {
+      await wrapper.get('[data-testid="claim-captcha-settings"]').trigger("click");
+    }
     await flushPromises();
 
     const card = wrapper
@@ -994,7 +997,7 @@ describe("admin SettingsView payment visible method controls", () => {
       expect.objectContaining({
         turnstile_enabled: false,
         tencent_captcha_enabled: false,
-        aliyun_captcha_enabled: true,
+        aliyun_captcha_enabled: siteWide,
         aliyun_captcha_prefix: "prefix-1",
         aliyun_captcha_scene_id: "scene-1",
         aliyun_captcha_access_key_id: "ak-id",

@@ -22,17 +22,23 @@ func NewYearInvitationRules() ActivityInvitationRules {
 		Newcomer: ActivityInvitationStep{Tokens: 20_000_000, Hours: 24},
 		Inviter: []ActivityInvitationStep{
 			{Tokens: 20_000_000, Hours: 24},
-			{Tokens: 30_000_000, Hours: 32},
-			{Tokens: 30_000_000, Hours: 40},
-			{Tokens: 20_000_000, Hours: 48},
-			{Tokens: 20_000_000, Hours: 54},
-			{Tokens: 20_000_000, Hours: 60},
-			{Tokens: 20_000_000, Hours: 66},
+			{Tokens: 20_000_000, Hours: 32},
+			{Tokens: 20_000_000, Hours: 40},
+			{Tokens: 30_000_000, Hours: 48},
+			{Tokens: 30_000_000, Hours: 54},
+			{Tokens: 40_000_000, Hours: 60},
+			{Tokens: 40_000_000, Hours: 66},
 			{Tokens: 40_000_000, Hours: 72},
+			{Tokens: 40_000_000, Hours: 72},
+			{Tokens: 60_000_000, Hours: 72},
 		},
 	}
-	for len(rules.Inviter) < 48 {
-		rules.Inviter = append(rules.Inviter, ActivityInvitationStep{Tokens: 20_000_000, Hours: 72})
+	for n := 11; n <= 40; n++ {
+		tokens := int64(20_000_000)
+		if n%10 == 0 {
+			tokens = 40_000_000
+		}
+		rules.Inviter = append(rules.Inviter, ActivityInvitationStep{Tokens: tokens, Hours: 72})
 	}
 	return rules
 }

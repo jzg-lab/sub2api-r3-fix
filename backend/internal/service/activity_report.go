@@ -31,15 +31,22 @@ const activityInviteCounts = ` CROSS JOIN LATERAL (
 
 const activityParticipationColumns = `COALESCE(m.state,'none'),m.inviter_id IS NOT NULL,COALESCE(m.newcomer_applied,false),
  friends.invited,friends.pending,c.ends_at+interval '48 hours',
- COALESCE(m.state='pending' AND ((c.state='published' AND now()>=c.starts_at AND now()<c.ends_at)
- OR (now()>=c.ends_at AND now()<c.ends_at+interval '48 hours' AND
-  (friends.pending>0 OR EXISTS(SELECT 1 FROM activity_grants WHERE campaign_id=m.campaign_id AND user_id=m.user_id AND state='waiting')))),false)`
+ COALESCE(m.state='pending' AND CASE
+ WHEN now()<c.starts_at THEN c.state='published' AND NOT c.hidden AND m.inviter_id IS NULL
+  AND m.user_id=(c.settings->>'preview_user_id')::bigint
+ WHEN now()<c.ends_at THEN c.state='published' AND (
+  NOT COALESCE((c.settings->>'claim_aliyun')::boolean,false) OR m.inviter_id IS NOT NULL
+  OR EXISTS(SELECT 1 FROM activity_grants WHERE campaign_id=m.campaign_id AND user_id=m.user_id AND state='waiting'))
+ ELSE now()<c.ends_at+interval '48 hours' AND
+  (friends.pending>0 OR EXISTS(SELECT 1 FROM activity_grants WHERE campaign_id=m.campaign_id AND user_id=m.user_id AND state='waiting'))
+ END,false)`
 
 func (p *ActivityParticipation) fields() []any {
 	return []any{&p.State, &p.Newcomer, &p.NewcomerApplied, &p.Invited, &p.Pending, &p.Deadline, &p.CanUnlock}
 }
 
 type ActivityProgress struct {
+	ClaimAliyun bool `json:"claim_aliyun,omitempty"`
 	ActivityParticipation
 	Code     string        `json:"code,omitempty"`
 	KeyCount int           `json:"key_count"`
@@ -76,12 +83,13 @@ func (s *ActivityService) Progress(ctx context.Context, id, uid int64) (Activity
 	}
 	var raw []byte
 	err := s.db.QueryRowContext(ctx, `SELECT `+activityParticipationColumns+`,
+ COALESCE((c.settings->>'claim_aliyun')::boolean,false),
  CASE WHEN c.hidden THEN '' ELSE COALESCE(m.invite_code,'') END,
  (SELECT count(*) FROM api_keys WHERE activity_campaign_id=$1 AND user_id=$2 AND deleted_at IS NULL),
  COALESCE((SELECT json_agg(lot) FROM (`+activityLotSelect+`) lot),'[]')
  FROM activity_campaigns c LEFT JOIN activity_members m ON c.id=m.campaign_id AND m.user_id=$2`+activityInviteCounts+`
  WHERE c.id=$1 AND c.state<>'draft' AND (NOT c.hidden OR m.user_id IS NOT NULL)`, id, uid).
-		Scan(append(p.fields(), &p.Code, &p.KeyCount, &raw)...)
+		Scan(append(p.fields(), &p.ClaimAliyun, &p.Code, &p.KeyCount, &raw)...)
 	if err == sql.ErrNoRows {
 		return p, ErrActivityMissing
 	}
@@ -223,10 +231,11 @@ func activityMetrics(ctx context.Context, tx *sql.Tx, id int64) (ActivityMetrics
 }
 
 type ActivityReport struct {
-	Metrics ActivityMetrics `json:"metrics"`
-	Total   int             `json:"total"`
-	Members json.RawMessage `json:"members"`
-	Reviews json.RawMessage `json:"reviews"`
+	LargeInvites json.RawMessage `json:"large_invites"`
+	Metrics      ActivityMetrics `json:"metrics"`
+	Total        int             `json:"total"`
+	Members      json.RawMessage `json:"members"`
+	Reviews      json.RawMessage `json:"reviews"`
 }
 
 // Associations are counts computed inside the database. Even the interactive
@@ -254,6 +263,20 @@ func (s *ActivityService) Report(ctx context.Context, id int64, page int, state 
 	if err != nil {
 		return out, err
 	}
+	// Keep inviter identities in the interactive admin report, never in Monitor.
+	var large []byte
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(json_agg(r),'[]') FROM (
+ SELECT inviter_id, count(*) AS registrations, count(ordinal) AS approved,
+ count(*) FILTER (WHERE joined_at >= now()-interval '1 hour') AS recent,
+ count(*) FILTER (WHERE state='review') AS in_review,
+ count(*) FILTER (WHERE risk IN ('inviter_network','inviter_device','duplicate_network','duplicate_device')) AS related
+ FROM activity_members WHERE campaign_id=$1 AND inviter_id IS NOT NULL
+ GROUP BY inviter_id HAVING count(*)>=10
+ ORDER BY recent DESC,related DESC,registrations DESC,inviter_id LIMIT 10) r`, id).Scan(&large)
+	if err != nil {
+		return out, err
+	}
+	out.LargeInvites = large
 	var members, reviews []byte
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(json_agg(r),'[]') FROM (
  SELECT m.user_id,m.inviter_id,m.state,m.risk,m.method,m.joined_at,m.applied_at,m.verified_at,m.ordinal,

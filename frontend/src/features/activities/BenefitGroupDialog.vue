@@ -16,6 +16,14 @@
             <dd class="mt-1 break-words font-medium tabular-nums">{{ item[field].toLocaleString(locale) }}</dd>
           </div>
           <div>
+            <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.siteCredits') }}</dt>
+            <dd class="mt-1 font-semibold tabular-nums">{{ item.site_credits?.toLocaleString(locale, { maximumFractionDigits: 4 }) ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.cacheShare') }}</dt>
+            <dd class="mt-1 tabular-nums">{{ item.cache_hit?.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 2 }) ?? '—' }}</dd>
+          </div>
+          <div>
             <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t('activities.benefit.holders') }}</dt>
             <dd class="mt-1 tabular-nums">{{ item.holders.toLocaleString(locale) }}</dd>
           </div>
@@ -24,13 +32,14 @@
             <dd class="mt-1 tabular-nums">{{ item.estimated_cost_usd?.toLocaleString(locale, { maximumFractionDigits: 8 }) ?? '—' }}</dd>
           </div>
         </dl>
+        <p class="text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t('activities.siteCreditsHint') }}</p>
       </article>
     </div>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { activityAPI, type ActivityGroupBenefit } from '@/api/activities'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -42,13 +51,23 @@ const counts = ['issued', 'logged_tokens', 'used'] as const
 const items = ref<ActivityGroupBenefit[]>([])
 const loading = ref(true)
 const failed = ref(false)
-onMounted(async () => {
+let timer: ReturnType<typeof setInterval>
+let updating = false
+async function load() {
+  if (updating) return
+  updating = true
   try {
     items.value = await activityAPI.benefitGroups(props.group.id)
+    failed.value = false
   } catch {
     failed.value = true
   } finally {
-    loading.value = false
+    loading.value = updating = false
   }
+}
+onMounted(() => {
+  void load()
+  timer = setInterval(() => { if (!document.hidden) void load() }, 60_000)
 })
+onUnmounted(() => clearInterval(timer))
 </script>

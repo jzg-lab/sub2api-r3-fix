@@ -8,7 +8,7 @@
       {{ t('activities.captchaStatus.' + state, { provider }) }}
     </strong>
     <p v-if="state === 'disabled'">{{ t('activities.captchaStatus.manual') }}</p>
-    <p v-if="state !== 'checking' && state !== 'enabled'">{{ t('activities.captchaStatus.path') }}</p>
+    <p v-if="state !== 'checking' && state !== 'enabled'">{{ t(claimAliyun ? 'activities.claimHint' : 'activities.captchaStatus.path') }}</p>
   </div>
 </template>
 
@@ -18,6 +18,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { getPublicSettings } from '@/api/auth'
 
+const props = defineProps<{ claimAliyun?: boolean }>()
 const { t } = useI18n()
 const state = ref<'checking' | 'enabled' | 'disabled' | 'unknown'>('checking')
 const provider = ref('')
@@ -25,6 +26,11 @@ const provider = ref('')
 onMounted(async () => {
   try {
     const s = await getPublicSettings()
+    if (props.claimAliyun) {
+      provider.value = t('activities.captchaStatus.aliyun')
+      state.value = s.aliyun_captcha_scene_id?.trim() && s.aliyun_captcha_prefix?.trim() ? 'enabled' : 'unknown'
+      return
+    }
     const providers = [
       s.turnstile_enabled && 'Turnstile',
       s.tencent_captcha_enabled && t('activities.captchaStatus.tencent'),

@@ -75,7 +75,7 @@
         </BaseDialog>
         <BaseDialog :show="!!visibilityItem" :title="t('activities.' + (visibilityItem?.hidden ? 'show' : 'hide'))" width="narrow" @close="visibilityItem = undefined">
           <p v-if="visibilityItem" class="text-sm leading-6">{{ t('activities.' + (visibilityItem.hidden ? 'showConfirm' : 'hideConfirm'), { title: visibilityItem.title }) }}</p>
-          <ActivityCaptchaStatus v-if="visibilityItem?.hidden && visibilityItem.phase !== 'ended'" />
+          <ActivityCaptchaStatus :claim-aliyun="visibilityItem?.claim_aliyun" v-if="visibilityItem?.hidden && visibilityItem.phase !== 'ended'" />
           <template #footer>
             <button type="button" class="btn btn-secondary" @click="visibilityItem = undefined">{{ t('activities.back') }}</button>
             <button v-if="visibilityItem" type="button" class="btn btn-primary" :disabled="busy" @click="changeVisibility(visibilityItem)">{{ t('activities.' + (visibilityItem.hidden ? 'show' : 'hide')) }}</button>
@@ -103,6 +103,15 @@
               <label>{{ t('activities.start') }}<input type="datetime-local" class="input" required :disabled="locked" :value="beijing(draft.starts_at)" @input="draft.starts_at = fromBeijing(($event.target as HTMLInputElement).value)" /></label>
               <label>{{ t('activities.end') }}<input type="datetime-local" class="input" required :min="beijing(locked && source ? source.ends_at : draft.starts_at)" :value="beijing(draft.ends_at)" @input="draft.ends_at = fromBeijing(($event.target as HTMLInputElement).value)" /></label>
             </div>
+            <label class="space-x-2">
+              <input v-model="draft.claim_aliyun" type="checkbox" :disabled="locked" data-testid="claim-aliyun" />
+              <span>{{ t('activities.claimOnly') }}</span>
+            </label>
+            <p v-if="draft.claim_aliyun" class="text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t('activities.claimHint') }}</p>
+            <label v-if="draft.claim_aliyun">{{ t('activities.previewUser') }}
+              <input v-model.number="draft.preview_user_id" type="number" min="1" step="1" :max="Number.MAX_SAFE_INTEGER" class="input" :disabled="locked" />
+              <span class="text-xs font-normal leading-5 text-gray-500 dark:text-dark-300">{{ t('activities.previewHint') }}</span>
+            </label>
             <label>{{ t('activities.budget') }}
               <input v-model.number="draft.budget" required class="input" type="number" step="1" :min="locked ? source?.budget : 1" :max="Number.MAX_SAFE_INTEGER" />
               <span class="font-normal text-gray-500 dark:text-dark-300">{{ tokens(Number(draft.budget), locale) }} Token</span>
@@ -180,7 +189,7 @@
             </div>
             <p class="rounded-lg bg-gray-50 p-3 leading-6 dark:bg-dark-800">{{ t('activities.' + (publishHidden ? 'hiddenHint' : 'visibleHint')) }}</p>
           </fieldset>
-          <ActivityCaptchaStatus v-if="publishing" />
+          <ActivityCaptchaStatus v-if="publishing" :claim-aliyun="draft.claim_aliyun" />
           <p class="mt-2 text-sm leading-6">{{ t('activities.locked') }}</p>
           <template #footer>
             <button type="button" class="btn btn-secondary" @click="publishing = false">{{ t('activities.back') }}</button>
@@ -325,6 +334,7 @@ function open(item?: Activity, copy = false) {
   draft.value = copySettings(base)
   dailyEnabled.value = !!base.daily_budget
   if (!source.value) {
+    delete draft.value.preview_user_id
     const start = Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000
     draft.value.starts_at = new Date(start).toISOString()
     draft.value.ends_at = new Date(start + 7 * 86400_000).toISOString()

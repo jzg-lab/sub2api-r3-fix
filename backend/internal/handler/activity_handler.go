@@ -129,6 +129,11 @@ func (h *ActivityHandler) Change(c *gin.Context) {
 		response.ErrorFrom(c, service.ErrActivityInvalid)
 		return
 	}
+	if change.Config.ClaimAliyun && (change.Action == "publish" || change.Action == "publish_hidden") {
+		if _, err := h.auth.ActivityAliyunConfig(c.Request.Context()); response.ErrorFrom(c, err) {
+			return
+		}
+	}
 	result, err := h.activities.Change(c.Request.Context(), actor, id, change)
 	if !response.ErrorFrom(c, err) {
 		response.Success(c, result)
@@ -283,7 +288,16 @@ func (h *ActivityHandler) Unlock(c *gin.Context) {
 	}
 	client := activityClient(c, h.cfg, false)
 	ctx := c.Request.Context()
-	passed, err := h.auth.VerifyActivityCaptcha(ctx, captchaProof(req.TurnstileToken, req.TencentTicket, req.TencentRandstr), client.IP)
+	// Do not send paid verification requests for visitors or already processed claims.
+	progress, err := h.activities.Progress(ctx, id, uid)
+	if response.ErrorFrom(c, err) {
+		return
+	}
+	if !progress.CanUnlock {
+		response.Success(c, progress)
+		return
+	}
+	passed, err := h.auth.VerifyActivityCaptcha(ctx, captchaProof(req.TurnstileToken, req.TencentTicket, req.TencentRandstr), client.IP, progress.ClaimAliyun)
 	if response.ErrorFrom(c, err) || response.ErrorFrom(c, h.activities.Unlock(ctx, id, uid, client, passed)) {
 		return
 	}
