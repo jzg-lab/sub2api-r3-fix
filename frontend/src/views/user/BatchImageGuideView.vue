@@ -494,7 +494,7 @@
 	            {{ t('batchImage.actions.cancelJob') }}
 	          </button>
 	          <button
-	            v-if="currentJob && currentDisplayJob && canRetry(currentDisplayJob)"
+	            v-if="currentJob && canRetry(currentJob)"
 	            type="button"
 	            class="btn btn-secondary inline-flex min-w-[116px] items-center justify-center"
 	            :disabled="retryingBatchId === currentJob.id"
@@ -1651,17 +1651,17 @@ function validateForm(): boolean {
 }
 
 // A lost response can follow a successful hold. Preserve generated names, item IDs and key until the outcome is known.
-const attempts = new Map<string, { time: number; id: string }>()
+const attempts = new Map<string, { payload: BatchImageSubmitRequest; id: string }>()
 watch([form, parsedItems], () => attempts.delete('draft'), { flush: 'sync' })
 
-async function sendBatch(key: ApiKey, operation: string, payload: (time: number) => BatchImageSubmitRequest) {
+async function sendBatch(key: ApiKey, operation: string, payload: BatchImageSubmitRequest) {
   const attempt = attempts.get(operation) || {
-    time: Date.now(),
+    payload,
     id: `sub2api-ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
   }
   attempts.set(operation, attempt)
   try {
-    const job = await submitBatchImageJob(key.key, payload(attempt.time), attempt.id)
+    const job = await submitBatchImageJob(key.key, attempt.payload, attempt.id)
     attempts.delete(operation)
     return job
   } catch (error: any) {
@@ -1681,13 +1681,13 @@ async function submitJob() {
   if (!key) return
   submitting.value = true
   try {
-    const job = await sendBatch(key, 'draft', time => ({
+    const job = await sendBatch(key, 'draft', {
       model: form.model,
-      task_name: form.taskName.trim() || defaultTaskName(time / 1000),
+      task_name: form.taskName.trim() || defaultTaskName(),
       image_size: '1K',
       response_mime_type: form.responseMimeType,
       items: parsedItems.value,
-    }))
+    })
     currentJob.value = job
     selectedBatchId.value = job.id
     selectedBatchApiKeyId.value = key.id
@@ -1780,8 +1780,8 @@ function canDownload(job: Pick<BatchImageJob, 'status' | 'success_count'>) {
   return job.status === 'completed' && job.success_count > 0
 }
 
-function canRetry(job: Pick<BatchImageJob, 'status' | 'fail_count'>) {
-  const display = 'id' in job ? displayJob(job as BatchImageJob) : job
+function canRetry(job: BatchImageJobRow | BatchImageJob) {
+  const display = displayJob(job)
   return TERMINAL_STATUSES.has(display.status) && display.fail_count > 0
 }
 
@@ -1862,24 +1862,10 @@ async function retryFailedJob(job: BatchImageJobRow | BatchImageJob) {
   if (!key) return
   retryingBatchId.value = job.id
   try {
-    const sourceItems = await ensureItemsForRetry(key.key, job.id)
-    const failedItems = sourceItems
-      .filter(item => item.status === 'failed')
-      .map(item => ({ custom_id: item.custom_id, prompt: String(item.prompt_preview || '').trim() }))
-      .filter(item => item.prompt)
-    if (failedItems.length === 0) {
-      appStore.showError(batchImageText('retryMissingPrompts'))
-      return
-    }
-    const retryJob = await sendBatch(key, `retry:${job.id}`, time => ({
-      model: job.model,
-      task_name: `${job.task_name || defaultTaskName(time / 1000)} ${t('batchImage.messages.retryTaskNameSuffix')}`,
-      parent_batch_id: rootBatchIdForRetry(job),
-      provider: job.provider,
-      image_size: '1K',
-      response_mime_type: form.responseMimeType,
-      items: failedItems.map(item => ({ ...item, custom_id: retryCustomID(item.custom_id, time) })),
-    }))
+    const operation = `retry:${job.id}`
+    const payload = attempts.get(operation)?.payload || await retryPayload(key.key, job)
+    if (!payload) return
+    const retryJob = await sendBatch(key, operation, payload)
     currentJob.value = retryJob
     selectedBatchId.value = retryJob.id
     selectedBatchApiKeyId.value = key.id
@@ -1898,21 +1884,56 @@ async function retryFailedJob(job: BatchImageJobRow | BatchImageJob) {
   }
 }
 
-async function ensureItemsForRetry(apiKey: string, batchId: string) {
-  if (selectedBatchId.value === batchId && items.value.length > 0) {
-    return items.value
+async function retryPayload(apiKey: string, job: BatchImageJobRow | BatchImageJob): Promise<BatchImageSubmitRequest | null> {
+  const parentBatchId = job.parent_batch_id || job.id
+  const cached = items.value.filter(item => item.batch_id === job.id && item.status === 'failed')
+  const failed = cached.length === job.fail_count ? cached : (await listBatchImageItems(apiKey, job.id, 'failed')).data
+  if (failed.length !== job.fail_count || failed.some(item => item.status !== 'failed')) {
+    throw new Error(batchImageText('loadItemsFailed'))
   }
-  const result = await listBatchImageItems(apiKey, batchId)
-  return result.data || []
+  // A detail can contain several attempts, and the current list can omit siblings on other pages.
+  const seen = new Set<string>()
+  const covered = new Set<string>()
+  for (;;) {
+    const page = await listBatchImageJobs(apiKey, { parentBatchId, limit: 100, cursor: String(seen.size) })
+    if (page.has_more && !page.data.length) throw new Error(batchImageText('loadJobsFailed'))
+    for (const child of page.data) {
+      if (child.parent_batch_id !== parentBatchId || seen.has(child.id)) throw new Error(batchImageText('loadJobsFailed'))
+      seen.add(child.id)
+      const pending = !TERMINAL_STATUSES.has(child.status)
+      if (child.id === job.id || (!pending && child.success_count === 0)) continue
+      const { data } = await listBatchImageItems(apiKey, child.id, pending ? '' : 'succeeded')
+      if (data.length !== (pending ? child.item_count : child.success_count) || (!pending && !data.every(isSuccessfulImageItem))) {
+        throw new Error(batchImageText('loadItemsFailed'))
+      }
+      for (const item of data) covered.add(retrySourceCustomID(item.custom_id))
+    }
+    if (!page.has_more) break
+  }
+  const time = Date.now()
+  const remaining = failed.filter(item => !covered.has(retrySourceCustomID(item.custom_id)))
+  const prompts = remaining.map(item => ({
+    custom_id: retryCustomID(item.custom_id, time),
+    prompt: (item.prompt_preview || '').trim(),
+  }))
+  if (!prompts.length || prompts.some(item => !item.prompt)) {
+    appStore.showError(batchImageText(remaining.length ? 'retryMissingPrompts' : 'retryUnavailable'))
+    return null
+  }
+  return {
+    model: job.model,
+    task_name: `${job.task_name || defaultTaskName()} ${t('batchImage.messages.retryTaskNameSuffix')}`,
+    parent_batch_id: parentBatchId,
+    provider: job.provider,
+    image_size: '1K',
+    response_mime_type: form.responseMimeType,
+    items: prompts,
+  }
 }
 
 function retryCustomID(customID: string, time: number) {
   const base = String(customID || 'item').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'item'
   return `${base}_retry_${time.toString(36)}`
-}
-
-function rootBatchIdForRetry(job: BatchImageJobRow | BatchImageJob) {
-  return job.parent_batch_id || job.id
 }
 
 async function downloadJob(job: (BatchImageJobRow | Pick<BatchImageJob, 'id'>)) {
@@ -2477,6 +2498,7 @@ type BatchImageTextKey =
 	  | 'downloadFailed'
 	  | 'retrySubmitted'
 	  | 'retryFailed'
+	  | 'retryUnavailable'
 	  | 'retryMissingPrompts'
   | 'deleteConfirm'
   | 'deleteSelectedConfirm'

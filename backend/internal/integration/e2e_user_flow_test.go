@@ -98,6 +98,7 @@ func TestApplication(t *testing.T) {
 	t.Run("funding sources stay separate", app.walletFlow)
 	t.Run("admin write retries and redemption", app.adminWriteFlow)
 	t.Run("OpenAI and Gemini metering", app.providerFlow)
+	t.Run("batch image retry history", app.imageRetryHistory)
 }
 
 func (app *application) userFlow(t *testing.T, failover bool) {

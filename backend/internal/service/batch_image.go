@@ -269,6 +269,7 @@ type BatchImageItemFilter struct {
 }
 
 type BatchImageJobFilter struct {
+	ParentBatchID  string
 	Status         string
 	TaskNameLike   string
 	Downloaded     *bool

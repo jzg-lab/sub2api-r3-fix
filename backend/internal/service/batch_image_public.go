@@ -171,13 +171,14 @@ type BatchImagePublicModelsResponse struct {
 }
 
 type BatchImageJobsQuery struct {
-	Status     string
-	TaskName   string
-	Downloaded string
-	From       string
-	To         string
-	Limit      int
-	Cursor     string
+	ParentBatchID string
+	Status        string
+	TaskName      string
+	Downloaded    string
+	From          string
+	To            string
+	Limit         int
+	Cursor        string
 }
 
 type BatchImageItemsQuery struct {
@@ -590,6 +591,7 @@ func (s *BatchImagePublicService) Get(ctx context.Context, owner BatchImageOwner
 
 func (s *BatchImagePublicService) List(ctx context.Context, owner BatchImageOwner, query BatchImageJobsQuery) (*BatchImagePublicListResponse, error) {
 	filter := BatchImageJobFilter{Limit: query.Limit, Offset: parseBatchImageCursor(query.Cursor), ExcludeDeleted: true}
+	filter.ParentBatchID = strings.TrimSpace(query.ParentBatchID)
 	filter.TaskNameLike = strings.TrimSpace(query.TaskName)
 	switch strings.TrimSpace(query.Status) {
 	case "", "all":

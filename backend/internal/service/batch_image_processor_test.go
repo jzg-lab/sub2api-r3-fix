@@ -472,6 +472,9 @@ func (r *fakeBatchImageRepository) ListBatchImageJobsForOwner(_ context.Context,
 		if job.UserID != userID || job.APIKeyID == nil || *job.APIKeyID != apiKeyID {
 			continue
 		}
+		if filter.ParentBatchID != "" && batchImageDerefString(job.ParentBatchID) != filter.ParentBatchID {
+			continue
+		}
 		if filter.Status != "" && job.Status != filter.Status {
 			continue
 		}

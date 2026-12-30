@@ -100,6 +100,7 @@ export interface BatchImageModelsResponse {
 }
 
 export interface BatchImageJobsListOptions {
+  parentBatchId?: string
   limit?: number
   cursor?: string
   status?: string
@@ -165,6 +166,7 @@ export async function listBatchImageJobs(apiKey: string, options: number | Batch
     params.set('limit', String(options))
   } else {
     params.set('limit', String(options.limit || 20))
+    if (options.parentBatchId) params.set('parent_batch_id', options.parentBatchId)
     if (options.cursor) params.set('cursor', options.cursor)
     if (options.status) params.set('status', options.status)
     if (options.taskName) params.set('task_name', options.taskName)

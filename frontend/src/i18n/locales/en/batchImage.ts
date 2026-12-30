@@ -163,6 +163,7 @@ export default {
       downloadFailed: 'Failed to download the result.',
       retrySubmitted: 'Retry job submitted for failed items.',
       retryFailed: 'Failed to retry failed items.',
+      retryUnavailable: 'These items have already succeeded or are being retried. No new job was submitted.',
       retryMissingPrompts: 'This job does not have saved prompts for failed items, so it cannot be retried automatically. Recreate it with the original prompt.',
       retryTaskNameSuffix: 'Retry failed items',
       deleteConfirm: 'This hides the job from your list while keeping billing records. Delete it?',

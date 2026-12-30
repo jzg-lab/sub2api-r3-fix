@@ -91,6 +91,10 @@ func (r *batchImageRepository) ListBatchImageJobsForOwner(ctx context.Context, u
 	if filter.ExcludeDeleted {
 		query += " AND user_deleted_at IS NULL"
 	}
+	if filter.ParentBatchID != "" {
+		query += " AND parent_batch_id = $" + strconv.Itoa(len(args)+1)
+		args = append(args, filter.ParentBatchID)
+	}
 	if filter.Status != "" {
 		query += " AND status = $" + strconv.Itoa(len(args)+1)
 		args = append(args, filter.Status)

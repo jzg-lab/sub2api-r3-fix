@@ -114,13 +114,14 @@ func (h *BatchImageHandler) List(c *gin.Context) {
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	got, err := h.service.List(c.Request.Context(), owner, service.BatchImageJobsQuery{
-		Status:     c.Query("status"),
-		TaskName:   c.Query("task_name"),
-		Downloaded: c.Query("downloaded"),
-		From:       c.Query("from"),
-		To:         c.Query("to"),
-		Limit:      limit,
-		Cursor:     c.Query("cursor"),
+		ParentBatchID: c.Query("parent_batch_id"),
+		Status:        c.Query("status"),
+		TaskName:      c.Query("task_name"),
+		Downloaded:    c.Query("downloaded"),
+		From:          c.Query("from"),
+		To:            c.Query("to"),
+		Limit:         limit,
+		Cursor:        c.Query("cursor"),
 	})
 	if err != nil {
 		batchImageError(c, err)

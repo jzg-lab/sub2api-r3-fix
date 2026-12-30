@@ -16,6 +16,36 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func (app *application) imageRetryHistory(t *testing.T) {
+	user := app.createCustomer(t, "image-retries@example.com", 1)
+	group := app.group(t, "batch images", "gemini")
+	createKey := func(name string) gjson.Result {
+		return app.api(t, "POST", "/keys", user.token, map[string]any{"name": name, "group_id": group, "billing_source": "balance"})
+	}
+	key, other := createKey("images"), createKey("unrelated")
+	_, err := app.db.ExecContext(t.Context(), `
+		INSERT INTO batch_image_jobs
+			(batch_id, parent_batch_id, user_id, api_key_id, provider, model, status, item_count, user_deleted_at)
+		VALUES ('original', NULL, $1, $2, 'gemini_api', 'image', 'completed', 2, NULL),
+		       ('first', 'original', $1, $2, 'gemini_api', 'image', 'completed', 2, NULL),
+		       ('second', 'original', $1, $2, 'gemini_api', 'image', 'completed', 1, NULL),
+		       ('hidden', 'original', $1, $2, 'gemini_api', 'image', 'completed', 1, NOW()),
+		       ('unrelated', 'elsewhere', $1, $2, 'gemini_api', 'image', 'completed', 1, NULL)`,
+		user.id, key.Get("id").Int())
+	require.NoError(t, err)
+	list := func(k gjson.Result, cursor string) gjson.Result {
+		data := app.request(t, "GET", "/v1/images/batches?parent_batch_id=original&limit=1&cursor="+cursor, k.Get("key").String(), nil, 200)
+		return gjson.ParseBytes(data)
+	}
+	first, second := list(key, "0"), list(key, "1")
+	require.Equal(t, "second", first.Get("data.0.id").String())
+	require.True(t, first.Get("has_more").Bool())
+	require.Equal(t, "first", second.Get("data.0.id").String())
+	require.Equal(t, "false", second.Get("has_more").Raw)
+	require.Equal(t, "[]", list(other, "0").Get("data").Raw)
+	require.Equal(t, 1.0, app.balance(t, user))
+}
+
 func (app *application) providerFlow(t *testing.T) {
 	for _, tc := range []struct {
 		name, platform, model, path, header, credential string

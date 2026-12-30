@@ -36,7 +36,7 @@ async function open(models = vi.fn().mockResolvedValue(['gemini-pro-image', 'gem
   const global = viewGlobals()
   const page = mount(BatchImageGuideView, { global: { ...global, stubs: {
     ...global.stubs, Select: true, SearchInput: true, teleport: true,
-    DataTable: { inheritAttrs: false, props: ['data'], template: '<div v-for="row in data" :key="row.id" :data-job="row.id"><slot name="cell-id" :row="row"/></div>' }
+    DataTable: { inheritAttrs: false, props: ['data'], template: '<div v-for="row in data" :key="row.id" :data-job="row.id"><slot name="cell-id" :row="row"/><slot name="cell-actions" :row="row"/></div>' }
   } } })
   const button = (text: string) => page.findAll('button').find(b => b.text() === text)!
   await flushPromises()
@@ -510,11 +510,104 @@ it('shows and retries a failed item after one hundred successful items without r
   expect(JSON.parse(String(posts[1][1].body)).items).toEqual([{ custom_id: expect.stringMatching(/^last_retry_/), prompt: 'retry sunset' }])
 })
 
+it.each([true, false])('submits only unresolved originals once after a partial retry (child on page: %s)', async visible => {
+  const { page, button, gateway } = await open(undefined, false)
+  const root = { ...queued, status: 'completed', fail_count: 2 }
+  const child = { ...root, id: 'child', parent_batch_id: root.id, success_count: 1, fail_count: 1 }
+  const failed = (id: string) => ({ custom_id: id, status: 'failed', prompt_preview: id })
+  const recovered = { custom_id: 'sun_retry_abc', status: 'succeeded', image_count: 1 }
+  gateway.mockImplementation(async (path, init) => {
+    if (init.method === 'POST') return Response.json({ ...queued, id: 'next', parent_batch_id: root.id })
+    const params = new URL(path).searchParams
+    if (path.startsWith(url + '?')) return Response.json({
+      data: params.get('parent_batch_id') ? [child] : visible ? [root, child] : [root]
+    })
+    if (path === url + '/' + root.id) return Response.json(root)
+    if (path.includes('/child/items')) return Response.json({ data: params.has('status') ? [recovered] : [recovered, failed('sky_retry_abc')] })
+    if (path.includes('/test-1/items')) return Response.json({ data: [failed('sun'), failed('sky')] })
+    return Response.json({ data: [] })
+  })
+  page.findAllComponents(Select)[0].vm.$emit('update:modelValue', '1')
+  page.getComponent(SearchInput).vm.$emit('search', '')
+  await flushPromises()
+  await page.get('[data-job=test-1] button:last-child').trigger('click')
+  await flushPromises()
+  expect(page.get('[role=dialog]').text()).toContain('sky')
+  await button(labels.actions.retryFailedItems).trigger('click')
+  await flushPromises()
+  const posts = gateway.mock.calls.filter(([, init]) => init.method === 'POST')
+  expect(posts).toHaveLength(1)
+  expect(JSON.parse(String(posts[0][1].body)).items).toEqual([{ custom_id: expect.stringMatching(/^sky_retry_/), prompt: 'sky' }])
+})
+
+it.each(['failed', 'succeeded', 'missing'])('checks failed items before retrying a subtask from the row menu (%s)', async status => {
+  const { page, button, gateway } = await open(undefined, false)
+  const child = { ...queued, status: 'completed', fail_count: 1, success_count: 1, parent_batch_id: 'original' }
+  gateway.mockResolvedValueOnce(Response.json({ data: [] })).mockResolvedValueOnce(Response.json({ data: [child] }))
+  page.getComponent(SearchInput).vm.$emit('search', '')
+  await flushPromises()
+  await button(zh.common.more).trigger('click')
+  gateway.mockResolvedValueOnce(Response.json({
+    data: status === 'missing' ? [] : [{ status, custom_id: 'sky_retry_abc', prompt_preview: 'sunrise' }]
+  })).mockResolvedValueOnce(Response.json({ data: [child] }))
+  await button(labels.actions.retryFailedItems).trigger('click')
+  await flushPromises()
+  const query = gateway.mock.calls.find(([path]) => path.includes('/items'))!
+  expect(query[0]).toBe(url + '/test-1/items?status=failed')
+  expect(query[1].headers).toMatchObject({ Authorization: 'Bearer fixture-2' })
+  const posts = gateway.mock.calls.filter(([, init]) => init.method === 'POST')
+  if (status !== 'failed') {
+    expect(posts).toHaveLength(0)
+    expect(toast.showError).toHaveBeenCalledOnce()
+    return
+  }
+  expect(posts).toHaveLength(1)
+  expect(posts[0][1].headers).toMatchObject({ Authorization: 'Bearer fixture-2' })
+  expect(JSON.parse(String(posts[0][1].body))).toMatchObject({
+    parent_batch_id: 'original', items: [{ custom_id: expect.stringMatching(/^sky_retry_abc_retry_/), prompt: 'sunrise' }]
+  })
+})
+
+it.each(['pending', 'recovered', 'short history', 'unrelated job', 'duplicate page', 'empty page', 'missing prompt'])(
+  'does not issue another paid request when the retry history indicates %s', async scenario => {
+    const { page, button, gateway } = await open()
+    await page.get('[role=dialog] textarea').setValue('sunrise')
+    const source = { ...queued, status: 'completed', item_count: 1, fail_count: 1 }
+    gateway.mockResolvedValueOnce(Response.json(source)).mockResolvedValueOnce(Response.json({
+      data: [{ status: 'failed', custom_id: 'sun', prompt_preview: scenario === 'missing prompt' ? null : 'sunrise' }]
+    }))
+    await button(labels.actions.submitJob).trigger('click')
+    await flushPromises()
+    const child = { ...source, id: 'child', parent_batch_id: source.id }
+    const pending = scenario === 'pending'
+    const sibling = {
+      ...child, id: 'sibling', parent_batch_id: scenario === 'unrelated job' ? 'other' : source.id,
+      status: pending ? 'running' : 'completed', success_count: pending ? 0 : 1, fail_count: 0
+    }
+    gateway.mockResolvedValueOnce(Response.json({ data: [child], has_more: true }))
+      .mockResolvedValueOnce(Response.json({
+        data: scenario === 'empty page' || scenario === 'missing prompt' ? [] : [scenario === 'duplicate page' ? child : sibling],
+        has_more: scenario === 'empty page'
+      }))
+      .mockResolvedValueOnce(Response.json({ data: scenario === 'short history' ? [] : [{
+        status: pending ? 'pending' : 'succeeded', image_count: pending ? 0 : 1, custom_id: 'sun_retry_ab_retry_cd'
+      }] }))
+    await button(labels.actions.retryFailedItems).trigger('click')
+    await flushPromises()
+    const history = gateway.mock.calls.filter(([path]) => path.includes('parent_batch_id'))
+    expect(history.map(([path]) => new URL(path).searchParams.get('cursor'))).toEqual(['0', '1'])
+    expect(history[1][1].headers).toMatchObject({ Authorization: 'Bearer fixture-1' })
+    expect(gateway.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
+    expect(toast.showError).toHaveBeenCalledOnce()
+    if (pending || scenario === 'recovered') expect(toast.showError).toHaveBeenCalledWith(labels.messages.retryUnavailable)
+    if (scenario === 'missing prompt') expect(toast.showError).toHaveBeenCalledWith(labels.messages.retryMissingPrompts)
+  })
+
 it('retries only the failed items once after an interrupted retry and keeps the original parent', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   const { page, button, gateway } = await open()
   await page.get('[role=dialog] textarea').setValue('sunrise')
-  gateway.mockResolvedValueOnce(Response.json({ ...queued, status: 'completed', success_count: 1, fail_count: 1 }))
+  gateway.mockResolvedValueOnce(Response.json({ ...queued, task_name: '', status: 'completed', success_count: 1, fail_count: 1 }))
     .mockResolvedValueOnce(Response.json({ data: [
       { status: 'succeeded', custom_id: 'ok', prompt_preview: 'paid' },
       { status: 'failed', custom_id: 'fail', prompt_preview: 'retry only' }
@@ -522,7 +615,8 @@ it('retries only the failed items once after an interrupted retry and keeps the 
   await button(labels.actions.submitJob).trigger('click')
   await flushPromises()
   const retry = button(labels.actions.retryFailedItems)
-  gateway.mockRejectedValueOnce(new TypeError('response lost'))
+  gateway.mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockRejectedValueOnce(new TypeError('response lost'))
     .mockResolvedValueOnce(Response.json({ ...queued, id: 'child', parent_batch_id: queued.id }))
   await retry.trigger('click')
   await flushPromises()
@@ -533,6 +627,7 @@ it('retries only the failed items once after an interrupted retry and keeps the 
   expect(posts).toHaveLength(3)
   const payload = JSON.parse(String(posts[1][1].body))
   expect(payload.parent_batch_id).toBe(queued.id)
+  expect(gateway.mock.calls.filter(([path]) => path.includes('parent_batch_id'))).toHaveLength(1)
   expect(payload.items).toEqual([{ custom_id: expect.stringMatching(/^fail_retry_/), prompt: 'retry only' }])
   expect(posts[2][1].body).toBe(posts[1][1].body)
   expect(posts[2][1].headers).toEqual(posts[1][1].headers)

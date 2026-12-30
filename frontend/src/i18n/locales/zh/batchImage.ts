@@ -163,6 +163,7 @@ export default {
       downloadFailed: '下载失败',
       retrySubmitted: '已提交失败项重试任务',
       retryFailed: '重试失败项失败',
+      retryUnavailable: '这些失败项已补成功或正在重试，无需重复提交。',
       retryMissingPrompts: '这个任务没有保存失败项 prompt，无法自动重试。请复制原 prompt 后重新创建任务。',
       retryTaskNameSuffix: '重试失败项',
       deleteConfirm: '删除后这个任务会从你的列表隐藏，但账务记录仍会保留。确定删除吗？',
