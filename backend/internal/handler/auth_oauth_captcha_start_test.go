@@ -176,3 +176,18 @@ func TestOAuthStartGetRemainsCompatibleWhenTencentDisabled(t *testing.T) {
 	require.Equal(t, "https://provider.example/authorize", recorder.Header().Get("Location"))
 	require.Zero(t, verifier.calls)
 }
+
+func TestDingTalkOAuthStart_Disabled(t *testing.T) {
+	handler, verifier := newOAuthCaptchaTestHandler(false)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/dingtalk/start?intent=login", nil)
+
+	handler.DingTalkOAuthStart(c)
+
+	require.Equal(t, http.StatusFound, recorder.Code)
+	require.Equal(t, "/auth/dingtalk/callback#error=dingtalk_not_enabled", recorder.Header().Get("Location"))
+	require.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
+	require.Empty(t, recorder.Header().Values("Set-Cookie"))
+	require.Zero(t, verifier.calls)
+}

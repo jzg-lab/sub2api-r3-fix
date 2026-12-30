@@ -42,7 +42,7 @@
             <template v-else>&nbsp;</template>
           </p>
           <p class="ml-4 flex-shrink-0 text-xs text-gray-500 dark:text-dark-400">
-            {{ t('admin.users.totalRecharged') }}: <span class="font-semibold text-emerald-600 dark:text-emerald-400">${{ totalRecharged.toFixed(2) }}</span>
+            {{ t('admin.users.totalRecharged') }}: <span class="font-semibold text-emerald-600 dark:text-emerald-400">{{ loading || loadFailed ? '—' : '$' + totalRecharged.toFixed(2) }}</span>
           </p>
         </div>
       </div>
@@ -84,6 +84,10 @@
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
         </svg>
       </div>
+
+      <p v-else-if="loadFailed" role="alert" class="py-8 text-center text-sm text-red-600">
+        {{ t('admin.users.failedToLoadBalanceHistory') }}
+      </p>
 
       <!-- Empty state -->
       <div v-else-if="history.length === 0" class="py-8 text-center">
@@ -187,6 +191,7 @@ const { t } = useI18n()
 
 const history = ref<BalanceHistoryItem[]>([])
 const loading = ref(false)
+const loadFailed = ref(false)
 const currentPage = ref(1)
 const total = ref(0)
 const totalRecharged = ref(0)
@@ -209,19 +214,11 @@ const typeOptions = computed(() => [
   { value: 'subscription', label: t('admin.users.typeSubscription') }
 ])
 
-// Watch modal open
-watch(() => props.show, (v) => {
-  requestVersion++
-  if (v && props.user) {
-    typeFilter.value = ''
-    loadHistory(1)
-  }
-})
-
 const loadHistory = async (page: number) => {
   if (!props.user) return
   const version = ++requestVersion
   loading.value = true
+  loadFailed.value = false
   currentPage.value = page
   try {
     const res = await adminAPI.users.getUserBalanceHistory(
@@ -236,11 +233,22 @@ const loadHistory = async (page: number) => {
     totalRecharged.value = res.total_recharged || 0
   } catch (error) {
     if (version !== requestVersion) return
+    loadFailed.value = true
+    history.value = []
+    total.value = 0
     console.error('Failed to load balance history:', error)
   } finally {
     if (version === requestVersion) loading.value = false
   }
 }
+
+watch([() => props.show, () => props.user?.id, () => props.user?.balance], ([show, id]) => {
+  requestVersion++
+  if (show && id) {
+    typeFilter.value = ''
+    void loadHistory(1)
+  }
+}, { immediate: true })
 
 // Helper: check if admin type
 const isAdminType = (type: string) => type === 'admin_balance' || type === 'admin_concurrency'

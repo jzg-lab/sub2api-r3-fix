@@ -84,10 +84,14 @@ func (s *RedeemCodeRepoSuite) TestCreateBatch() {
 	got1, err := s.repo.GetByCode(s.ctx, "BATCH-1")
 	s.Require().NoError(err)
 	s.Require().Equal(float64(10), got1.Value)
+	s.Require().Equal(got1.ID, codes[0].ID)
+	s.Require().WithinDuration(got1.CreatedAt, codes[0].CreatedAt, time.Microsecond)
 
 	got2, err := s.repo.GetByCode(s.ctx, "BATCH-2")
 	s.Require().NoError(err)
 	s.Require().Equal(float64(20), got2.Value)
+	s.Require().Equal(got2.ID, codes[1].ID)
+	s.Require().WithinDuration(got2.CreatedAt, codes[1].CreatedAt, time.Microsecond)
 }
 
 func (s *RedeemCodeRepoSuite) TestGetByID_NotFound() {

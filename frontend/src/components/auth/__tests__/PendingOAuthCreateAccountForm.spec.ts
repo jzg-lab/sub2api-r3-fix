@@ -75,7 +75,7 @@ describe('PendingOAuthCreateAccountForm', () => {
     }
   })
 
-  it('acquires separate proofs for pending OAuth send-code and create-account', async () => {
+  async function mountWithChallenge() {
     getPublicSettings.mockResolvedValue({
       email_verify_enabled: true,
       turnstile_enabled: false,
@@ -83,10 +83,6 @@ describe('PendingOAuthCreateAccountForm', () => {
       tencent_captcha_enabled: true,
       tencent_captcha_app_id: 'tencent-app-id'
     })
-    sendPendingOAuthVerifyCode.mockResolvedValue({ countdown: 0 })
-    verifyAction
-      .mockResolvedValueOnce({ token: 'ticket-1', randstr: '@rand-1' })
-      .mockResolvedValueOnce({ token: 'ticket-2', randstr: '@rand-2' })
     const CaptchaChallengeStub = defineComponent({
       setup(_, { expose }) {
         expose({ verifyAction, reset: turnstileReset })
@@ -108,9 +104,34 @@ describe('PendingOAuthCreateAccountForm', () => {
     await flushPromises()
     await wrapper.get('[data-testid="oidc-create-account-password"]').setValue('secret-123')
     await wrapper.get('[data-testid="oidc-create-account-verify-code"]').setValue('246810')
-    await wrapper.get('[data-testid="oidc-create-account-send-code"]').trigger('click')
+    return wrapper
+  }
+
+  it.each(['send', 'submit'])('ignores a late %s verification after the user leaves the form', async action => {
+    let finish!: (proof: { token: string; randstr: string }) => void
+    verifyAction.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = await mountWithChallenge()
+    if (action === 'send') await wrapper.get('[data-testid=oidc-create-account-send-code]').trigger('click')
+    else await wrapper.get('form').trigger('submit')
+    expect(verifyAction).toHaveBeenCalledOnce()
+    wrapper.unmount()
+    finish({ token: 'late', randstr: 'late' })
     await flushPromises()
-    await wrapper.get('[data-testid="oidc-create-account-submit"]').trigger('click')
+    expect(sendPendingOAuthVerifyCode).not.toHaveBeenCalled()
+    expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  it('acquires separate proofs for pending OAuth send-code and create-account', async () => {
+    sendPendingOAuthVerifyCode.mockResolvedValue({ countdown: 0 })
+    verifyAction
+      .mockResolvedValueOnce({ token: 'ticket-1', randstr: '@rand-1' })
+      .mockResolvedValueOnce({ token: 'ticket-2', randstr: '@rand-2' })
+    const wrapper = await mountWithChallenge()
+    const send = wrapper.get('[data-testid="oidc-create-account-send-code"]')
+    await Promise.all([send.trigger('click'), send.trigger('click')])
+    await flushPromises()
+    const form = wrapper.get('form')
+    await Promise.all([form.trigger('submit'), form.trigger('submit')])
     await flushPromises()
 
     expect(verifyAction).toHaveBeenCalledTimes(2)

@@ -4,15 +4,15 @@
 //
 // 用法：
 //
-//	SOAK_DURATION=10m SOAK_WINDOWS=6 SOAK_PACE_MS=150 \
+//	SOAK_DURATION=10m SOAK_WINDOWS=6 SOAK_PACE_MS=150ms \
 //	SOAK_OUT=/path/report.json go test -tags=soak ./internal/service/ -run TestSoakCanaryCodexSession -timeout 30m -v
 //
 // 观测维度（每 turn 对捕获的上游请求内联校验，只留计数不留样本）：
 //  1. rawLeaks       —— 任何窗口的原始 session/thread/installation 出现在出站头或 body
-//  2. pckMismatch    —— 头 session-id ≠ body prompt_cache_key（需求缺陷 #1）
-//  3. v7Bad          —— 出站 session-id/thread-id/x-client-request-id/prompt_cache_key 非 UUIDv7 形态（缺陷 #2）
-//  4. unstableID     —— 同一窗口跨 turn 的出站 session-id 漂移
-//  5. underscoreHdr  —— 下划线 session_id / conversation_id 出站（缺陷 #3 只改不增）
+//  2. pckMismatch    —— 头 session-id ≠ body prompt_cache_key
+//  3. invalidUUID    —— 出站 session-id/thread-id/x-client-request-id/prompt_cache_key 非 UUIDv4 形态
+//  4. unstableID     —— 同一窗口跨 turn 的 session 或 thread 漂移
+//  5. aliasMismatch —— 两种 session 头不一致
 //  6. latency        —— Forward 耗时分位数；吞吐；内存/GC 快照
 package service
 
@@ -97,29 +97,29 @@ func (u *soakUpstream) capture() (*http.Request, []byte) {
 // --- 灰度窗口 ---
 
 type soakWindow struct {
-	idx         int
-	rawSession  string // 下游真实 session/thread（根窗口两者同值，UUIDv7）
-	rawThread   string
-	windowID    string
-	parent      string // 非空 ⇒ 子 Agent 窗口
-	turns       int64
-	firstOut    string // 该窗口首次观测到的出站 session-id
-	unstable    int64
-	rawLeaks    int64
-	pckMismatch int64
-	v7Bad       int64
-	underHdr    int64
-	errs        int64
+	idx                   int
+	rawSession            string // 下游真实 session/thread（根窗口两者同值，UUIDv7）
+	rawThread             string
+	windowID              string
+	parent                string // 非空 ⇒ 子 Agent 窗口
+	turns                 int64
+	firstOut, firstThread string
+	unstable              int64
+	rawLeaks              int64
+	pckMismatch           int64
+	invalidUUID           int64
+	aliasMismatch         int64
+	errs                  int64
 }
 
 func (w *soakWindow) isSubagent() bool { return w.parent != "" }
 
-func soakV7(id string) bool {
+func soakV4(id string) bool {
 	parsed, err := uuid.Parse(strings.TrimSpace(id))
 	if err != nil {
 		return false
 	}
-	return parsed.Version() == 7 && parsed.Variant() == uuid.RFC4122
+	return parsed.Version() == 4 && parsed.Variant() == uuid.RFC4122
 }
 
 func soakEnvDuration(key string, def time.Duration) time.Duration {
@@ -194,7 +194,7 @@ func soakJSONQuote(s string) string {
 }
 
 // soakAnalyzeTurn 对捕获的出站请求做内联不变量校验，返回本 turn 延迟（含 Forward）。
-func soakAnalyzeTurn(t *testing.T, svc *OpenAIGatewayService, account *Account, w *soakWindow) (time.Duration, error) {
+func soakAnalyzeTurn(svc *OpenAIGatewayService, account *Account, w *soakWindow) (time.Duration, error) {
 	c, bodyBytes := soakBuildTurn(w)
 	start := time.Now()
 	_, err := svc.Forward(context.Background(), c, account, bodyBytes)
@@ -212,11 +212,10 @@ func soakAnalyzeTurn(t *testing.T, svc *OpenAIGatewayService, account *Account, 
 
 	// 1. 原始标识不得出现在任何出站头或 body
 	leaked := false
-	for name, values := range req.Header {
+	for _, values := range req.Header {
 		for _, v := range values {
 			if strings.Contains(v, w.rawThread) || strings.Contains(v, w.rawSession) || strings.Contains(v, "real-install") || strings.Contains(v, "underscore-") {
 				leaked = true
-				_ = name
 			}
 		}
 	}
@@ -230,29 +229,25 @@ func soakAnalyzeTurn(t *testing.T, svc *OpenAIGatewayService, account *Account, 
 	// 2. 头 session-id 与 body prompt_cache_key 一致
 	outSession := req.Header.Get("session-id")
 	pck := gjson.GetBytes(body, "prompt_cache_key").String()
-	if w.turns <= 1 && w.idx == 0 {
-		t.Logf("SOAKDBG raw=%s outSession=[%s] thread=[%s] pck=[%s] bodylen=%d body=%s",
-			w.rawThread, outSession, req.Header.Get("thread-id"), pck, len(body), string(body))
-	}
 	if outSession == "" || pck == "" || outSession != pck {
 		w.pckMismatch++
 	}
 
-	// 3. 出站标识必须是 UUIDv7 形态
-	if !soakV7(outSession) || !soakV7(req.Header.Get("thread-id")) || !soakV7(req.Header.Get("x-client-request-id")) || !soakV7(pck) {
-		w.v7Bad++
+	// 3. 出站标识必须是 UUIDv4 形态
+	if !soakV4(outSession) || !soakV4(req.Header.Get("thread-id")) || req.Header.Get("x-client-request-id") != req.Header.Get("thread-id") {
+		w.invalidUUID++
 	}
 
-	// 4. 同窗口出站 session-id 跨 turn 稳定
+	// 4. 同窗口的 session 与 thread 跨 turn 稳定
 	if w.firstOut == "" {
-		w.firstOut = outSession
-	} else if outSession != w.firstOut {
+		w.firstOut, w.firstThread = outSession, req.Header.Get("thread-id")
+	} else if outSession != w.firstOut || req.Header.Get("thread-id") != w.firstThread {
 		w.unstable++
 	}
 
-	// 5. 只改不增：下划线头不得出站
-	if req.Header.Get("session_id") != "" || req.Header.Get("conversation_id") != "" {
-		w.underHdr++
+	// 5. 兼容旧客户端的两种 session 头必须一致。
+	if req.Header.Get("session_id") != outSession {
+		w.aliasMismatch++
 	}
 	return latency, nil
 }
@@ -274,7 +269,9 @@ func TestSoakCanaryCodexSession(t *testing.T) {
 	outPath := os.Getenv("SOAK_OUT")
 
 	// 窗口 0..N-2 为根窗口（thread:n 的 :0），最后一个为子 Agent 窗口。
-	base, _ := uuid.Parse("01912e2a-6f3c-7d1e-9c4a-0f1e2d3c4b5a")
+	if windowsN < 2 || duration <= 0 || pace < 0 {
+		t.Fatal("need at least two windows, a positive duration and a non-negative pace")
+	}
 	windows := make([]*soakWindow, 0, windowsN)
 	for i := 0; i < windowsN; i++ {
 		raw := uuid.Must(uuid.NewV7()).String()
@@ -284,7 +281,6 @@ func TestSoakCanaryCodexSession(t *testing.T) {
 			w.parent = parent
 			w.windowID = parent + ":1"
 		}
-		_ = base
 		windows = append(windows, w)
 	}
 
@@ -319,7 +315,7 @@ func TestSoakCanaryCodexSession(t *testing.T) {
 			if time.Now().After(deadline) {
 				break
 			}
-			lat, err := soakAnalyzeTurn(t, svc, account, w)
+			lat, err := soakAnalyzeTurn(svc, account, w)
 			if err == nil {
 				latencies = append(latencies, float64(lat.Microseconds())/1000.0)
 			}
@@ -346,16 +342,16 @@ func TestSoakCanaryCodexSession(t *testing.T) {
 	runtime.ReadMemStats(&ms)
 
 	type winReport struct {
-		Idx         int    `json:"idx"`
-		Subagent    bool   `json:"subagent"`
-		Turns       int64  `json:"turns"`
-		FirstOutID  string `json:"first_out_session_id"`
-		RawLeaks    int64  `json:"raw_leaks"`
-		PCKMismatch int64  `json:"pck_mismatch"`
-		V7Bad       int64  `json:"v7_bad"`
-		Unstable    int64  `json:"unstable_id"`
-		Underscore  int64  `json:"underscore_headers"`
-		Errors      int64  `json:"errors"`
+		Idx           int    `json:"idx"`
+		Subagent      bool   `json:"subagent"`
+		Turns         int64  `json:"turns"`
+		FirstOutID    string `json:"first_out_session_id"`
+		RawLeaks      int64  `json:"raw_leaks"`
+		PCKMismatch   int64  `json:"pck_mismatch"`
+		InvalidUUID   int64  `json:"invalid_uuid"`
+		Unstable      int64  `json:"unstable_id"`
+		AliasMismatch int64  `json:"alias_mismatch"`
+		Errors        int64  `json:"errors"`
 	}
 	report := struct {
 		Mode          string  `json:"mode"`
@@ -372,12 +368,12 @@ func TestSoakCanaryCodexSession(t *testing.T) {
 			Max  float64 `json:"max"`
 		} `json:"latency_ms"`
 		Violations struct {
-			RawLeaks    int64 `json:"raw_leaks"`
-			PCKMismatch int64 `json:"pck_mismatch"`
-			V7Bad       int64 `json:"v7_bad"`
-			UnstableID  int64 `json:"unstable_id"`
-			Underscore  int64 `json:"underscore_headers"`
-			Errors      int64 `json:"errors"`
+			RawLeaks      int64 `json:"raw_leaks"`
+			PCKMismatch   int64 `json:"pck_mismatch"`
+			InvalidUUID   int64 `json:"invalid_uuid"`
+			UnstableID    int64 `json:"unstable_id"`
+			AliasMismatch int64 `json:"alias_mismatch"`
+			Errors        int64 `json:"errors"`
 		} `json:"violations"`
 		Mem struct {
 			HeapAllocMB float64 `json:"heap_alloc_mb"`
@@ -405,17 +401,23 @@ func TestSoakCanaryCodexSession(t *testing.T) {
 
 	distinct := map[string]bool{}
 	for _, w := range windows {
+		if w.turns < 2 {
+			t.Errorf("window %d: need at least two successful turns, got %d", w.idx, w.turns)
+		}
 		report.Windows = append(report.Windows, winReport{
-			w.idx, w.isSubagent(), w.turns, w.firstOut, w.rawLeaks, w.pckMismatch, w.v7Bad, w.unstable, w.underHdr, w.errs,
+			w.idx, w.isSubagent(), w.turns, w.firstOut, w.rawLeaks, w.pckMismatch, w.invalidUUID, w.unstable, w.aliasMismatch, w.errs,
 		})
 		report.Violations.RawLeaks += w.rawLeaks
 		report.Violations.PCKMismatch += w.pckMismatch
-		report.Violations.V7Bad += w.v7Bad
+		report.Violations.InvalidUUID += w.invalidUUID
 		report.Violations.UnstableID += w.unstable
-		report.Violations.Underscore += w.underHdr
+		report.Violations.AliasMismatch += w.aliasMismatch
 		report.Violations.Errors += w.errs
-		if w.firstOut != "" {
-			distinct[w.firstOut] = true
+		if w.firstOut != windows[0].firstOut {
+			t.Errorf("window %d: session should be shared by the account", w.idx)
+		}
+		if w.firstThread != "" {
+			distinct[w.firstThread] = true
 		}
 	}
 
@@ -425,9 +427,13 @@ func TestSoakCanaryCodexSession(t *testing.T) {
 			t.Fatalf("write report: %v", err)
 		}
 	}
-	t.Logf("soak mode=%s turns=%d violations=%+v distinct_out_ids=%d/%d lat_p50=%.2fms p99=%.2fms heap=%.1fMB",
+	t.Logf("soak mode=%s turns=%d violations=%+v distinct_threads=%d/%d lat_p50=%.2fms p99=%.2fms heap=%.1fMB",
 		mode, totalTurns, report.Violations, len(distinct), windowsN, report.LatencyMS.P50, report.LatencyMS.P99, report.Mem.HeapAllocMB)
-
+	v := report.Violations
+	if v.RawLeaks+v.PCKMismatch+v.InvalidUUID+v.UnstableID+v.AliasMismatch+v.Errors != 0 ||
+		len(distinct) != windowsN || upstream.calls != int64(totalTurns) {
+		t.Errorf("unexpected session results: violations=%+v distinct=%d/%d upstream=%d/%d", v, len(distinct), windowsN, upstream.calls, totalTurns)
+	}
 }
 
 func (u *soakUpstream) DoProbeWithTLS(req *http.Request, proxyURL string, accountConcurrency int, profile *tlsfingerprint.Profile) (*http.Response, error) {

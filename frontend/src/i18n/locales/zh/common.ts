@@ -135,6 +135,7 @@ export default {
     logout: '退出登录',
     accept: '确认并继续',
     accepted: '合规确认已记录',
+    invalidStatus: '无法确认合规状态，请重试',
     acceptFailed: '提交确认失败'
   },
 

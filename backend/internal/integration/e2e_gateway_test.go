@@ -1,9 +1,8 @@
-//go:build e2e
+//go:build e2e_live
 
 package integration
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -13,14 +12,17 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 var (
-	baseURL = getEnv("BASE_URL", "http://localhost:8080")
+	baseURL = strings.TrimRight(os.Getenv("BASE_URL"), "/")
 	// ENDPOINT_PREFIX: 端点前缀，支持混合模式和非混合模式测试
 	// - "" (默认): 使用 /v1/messages, /v1beta/models（混合模式，可调度 antigravity 账户）
 	// - "/antigravity": 使用 /antigravity/v1/messages, /antigravity/v1beta/models（非混合模式，仅 antigravity 账户）
-	endpointPrefix = getEnv("ENDPOINT_PREFIX", "")
+	endpointPrefix = os.Getenv("ENDPOINT_PREFIX")
 	testInterval   = 1 * time.Second // 测试间隔，防止限流
 )
 
@@ -32,13 +34,6 @@ const (
 	claudeAPIKeyEnv = "CLAUDE_API_KEY"
 	geminiAPIKeyEnv = "GEMINI_API_KEY"
 )
-
-func getEnv(key, defaultVal string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return defaultVal
-}
 
 // Claude 模型列表
 var claudeModels = []string{
@@ -68,22 +63,55 @@ var geminiModels = []string{
 }
 
 func TestMain(m *testing.M) {
-	mode := "混合模式"
-	if endpointPrefix != "" {
-		mode = "Antigravity 模式"
+	if baseURL == "" || (strings.TrimSpace(os.Getenv(claudeAPIKeyEnv)) == "" && strings.TrimSpace(os.Getenv(geminiAPIKeyEnv)) == "") {
+		fmt.Fprintln(os.Stderr, "live E2E requires BASE_URL and at least one of CLAUDE_API_KEY or GEMINI_API_KEY")
+		os.Exit(1)
 	}
-	claudeKeySet := strings.TrimSpace(os.Getenv(claudeAPIKeyEnv)) != ""
-	geminiKeySet := strings.TrimSpace(os.Getenv(geminiAPIKeyEnv)) != ""
-	fmt.Printf("\n🚀 E2E Gateway Tests - %s (prefix=%q, %s, %s=%v, %s=%v)\n\n",
-		baseURL,
-		endpointPrefix,
-		mode,
-		claudeAPIKeyEnv,
-		claudeKeySet,
-		geminiAPIKeyEnv,
-		geminiKeySet,
-	)
 	os.Exit(m.Run())
+}
+
+func liveRequest(t *testing.T, url, key string, payload map[string]any, stream, gemini bool) gjson.Result {
+	t.Helper()
+	method := http.MethodGet
+	var body []byte
+	if payload != nil {
+		method = http.MethodPost
+		var err error
+		body, err = json.Marshal(payload)
+		require.NoError(t, err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, url, bytes.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+key)
+	if !gemini {
+		req.Header.Set("anthropic-version", "2023-06-01")
+	}
+	client := http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.NoError(t, checkStatus(resp.StatusCode, http.StatusOK))
+	if stream {
+		require.NoError(t, checkStream(resp.Body, gemini))
+		return gjson.Result{}
+	}
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.True(t, gjson.ValidBytes(raw))
+	result := gjson.ParseBytes(raw)
+	require.False(t, result.Get("error").Exists())
+	if payload != nil {
+		if gemini {
+			require.NotEmpty(t, result.Get("candidates.0.content.parts.0.text").String())
+			require.Contains(t, []string{"STOP", "MAX_TOKENS"}, result.Get("candidates.0.finishReason").String())
+		} else {
+			require.Equal(t, "message", result.Get("type").String())
+			require.True(t, result.Get(`content.#(type=="text").text`).String() != "" ||
+				result.Get(`content.#(type=="tool_use").name`).String() != "", "missing assistant content")
+		}
+	}
+	return result
 }
 
 func requireClaudeAPIKey(t *testing.T) string {
@@ -109,35 +137,9 @@ func TestClaudeModelsList(t *testing.T) {
 	claudeKey := requireClaudeAPIKey(t)
 	url := baseURL + endpointPrefix + "/v1/models"
 
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("Authorization", "Bearer "+claudeKey)
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("请求失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("HTTP %d: %s", resp.StatusCode, string(body))
-	}
-
-	var result map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		t.Fatalf("解析响应失败: %v", err)
-	}
-
-	if result["object"] != "list" {
-		t.Errorf("期望 object=list, 得到 %v", result["object"])
-	}
-
-	data, ok := result["data"].([]any)
-	if !ok {
-		t.Fatal("响应缺少 data 数组")
-	}
-	t.Logf("✅ 返回 %d 个模型", len(data))
+	result := liveRequest(t, url, claudeKey, nil, false, false)
+	require.Equal(t, "list", result.Get("object").String())
+	require.NotEmpty(t, result.Get("data").Array())
 }
 
 // TestGeminiModelsList 测试 GET /v1beta/models
@@ -145,31 +147,8 @@ func TestGeminiModelsList(t *testing.T) {
 	geminiKey := requireGeminiAPIKey(t)
 	url := baseURL + endpointPrefix + "/v1beta/models"
 
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("Authorization", "Bearer "+geminiKey)
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("请求失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("HTTP %d: %s", resp.StatusCode, string(body))
-	}
-
-	var result map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		t.Fatalf("解析响应失败: %v", err)
-	}
-
-	models, ok := result["models"].([]any)
-	if !ok {
-		t.Fatal("响应缺少 models 数组")
-	}
-	t.Logf("✅ 返回 %d 个模型", len(models))
+	result := liveRequest(t, url, geminiKey, nil, false, true)
+	require.NotEmpty(t, result.Get("models").Array())
 }
 
 // TestClaudeMessages 测试 Claude /v1/messages 接口
@@ -200,53 +179,7 @@ func testClaudeMessage(t *testing.T, claudeKey string, model string, stream bool
 			{"role": "user", "content": "Say 'hello' in one word."},
 		},
 	}
-	body, _ := json.Marshal(payload)
-
-	req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+claudeKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
-
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("请求失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		respBody, _ := io.ReadAll(resp.Body)
-		t.Fatalf("HTTP %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	if stream {
-		// 流式：读取 SSE 事件
-		scanner := bufio.NewScanner(resp.Body)
-		eventCount := 0
-		for scanner.Scan() {
-			line := scanner.Text()
-			if strings.HasPrefix(line, "data:") {
-				eventCount++
-				if eventCount >= 3 {
-					break
-				}
-			}
-		}
-		if eventCount == 0 {
-			t.Fatal("未收到任何 SSE 事件")
-		}
-		t.Logf("✅ 收到 %d+ 个 SSE 事件", eventCount)
-	} else {
-		// 非流式：解析 JSON 响应
-		var result map[string]any
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-			t.Fatalf("解析响应失败: %v", err)
-		}
-		if result["type"] != "message" {
-			t.Errorf("期望 type=message, 得到 %v", result["type"])
-		}
-		t.Logf("✅ 收到消息响应 id=%v", result["id"])
-	}
+	liveRequest(t, url, claudeKey, payload, stream, false)
 }
 
 // TestGeminiGenerateContent 测试 Gemini /v1beta/models/:model 接口
@@ -289,52 +222,7 @@ func testGeminiGenerate(t *testing.T, geminiKey string, model string, stream boo
 			"maxOutputTokens": 50,
 		},
 	}
-	body, _ := json.Marshal(payload)
-
-	req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+geminiKey)
-
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("请求失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		respBody, _ := io.ReadAll(resp.Body)
-		t.Fatalf("HTTP %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	if stream {
-		// 流式：读取 SSE 事件
-		scanner := bufio.NewScanner(resp.Body)
-		eventCount := 0
-		for scanner.Scan() {
-			line := scanner.Text()
-			if strings.HasPrefix(line, "data:") {
-				eventCount++
-				if eventCount >= 3 {
-					break
-				}
-			}
-		}
-		if eventCount == 0 {
-			t.Fatal("未收到任何 SSE 事件")
-		}
-		t.Logf("✅ 收到 %d+ 个 SSE 事件", eventCount)
-	} else {
-		// 非流式：解析 JSON 响应
-		var result map[string]any
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-			t.Fatalf("解析响应失败: %v", err)
-		}
-		if _, ok := result["candidates"]; !ok {
-			t.Error("响应缺少 candidates 字段")
-		}
-		t.Log("✅ 收到 candidates 响应")
-	}
+	liveRequest(t, url, geminiKey, payload, stream, true)
 }
 
 // TestClaudeMessagesWithComplexTools 测试带复杂工具 schema 的请求
@@ -509,50 +397,7 @@ func testClaudeMessageWithTools(t *testing.T, claudeKey string, model string) {
 		},
 		"tools": tools,
 	}
-	body, _ := json.Marshal(payload)
-
-	req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+claudeKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
-
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("请求失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, _ := io.ReadAll(resp.Body)
-
-	// 400 错误说明 schema 清理不完整
-	if resp.StatusCode == 400 {
-		t.Fatalf("Schema 清理失败，收到 400 错误: %s", string(respBody))
-	}
-
-	// 503 可能是账号限流，不算测试失败
-	if resp.StatusCode == 503 {
-		t.Skipf("账号暂时不可用 (503): %s", string(respBody))
-	}
-
-	// 429 是限流
-	if resp.StatusCode == 429 {
-		t.Skipf("请求被限流 (429): %s", string(respBody))
-	}
-
-	if resp.StatusCode != 200 {
-		t.Fatalf("HTTP %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	var result map[string]any
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		t.Fatalf("解析响应失败: %v", err)
-	}
-
-	if result["type"] != "message" {
-		t.Errorf("期望 type=message, 得到 %v", result["type"])
-	}
-	t.Logf("✅ 复杂工具 schema 测试通过, id=%v", result["id"])
+	liveRequest(t, url, claudeKey, payload, false, false)
 }
 
 // TestClaudeMessagesWithThinkingAndTools 测试 thinking 模式下带工具调用的场景
@@ -637,50 +482,7 @@ func testClaudeThinkingWithToolHistory(t *testing.T, claudeKey string, model str
 			},
 		},
 	}
-	body, _ := json.Marshal(payload)
-
-	req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+claudeKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
-
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("请求失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, _ := io.ReadAll(resp.Body)
-
-	// 400 错误说明 thought_signature 处理失败
-	if resp.StatusCode == 400 {
-		t.Fatalf("thought_signature 处理失败，收到 400 错误: %s", string(respBody))
-	}
-
-	// 503 可能是账号限流，不算测试失败
-	if resp.StatusCode == 503 {
-		t.Skipf("账号暂时不可用 (503): %s", string(respBody))
-	}
-
-	// 429 是限流
-	if resp.StatusCode == 429 {
-		t.Skipf("请求被限流 (429): %s", string(respBody))
-	}
-
-	if resp.StatusCode != 200 {
-		t.Fatalf("HTTP %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	var result map[string]any
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		t.Fatalf("解析响应失败: %v", err)
-	}
-
-	if result["type"] != "message" {
-		t.Errorf("期望 type=message, 得到 %v", result["type"])
-	}
-	t.Logf("✅ thinking 模式工具调用测试通过, id=%v", result["id"])
+	liveRequest(t, url, claudeKey, payload, false, false)
 }
 
 // TestClaudeMessagesWithGeminiModel 测试在 Claude 端点使用 Gemini 模型
@@ -771,47 +573,7 @@ func testClaudeWithNoSignature(t *testing.T, claudeKey string, model string) {
 			},
 		},
 	}
-	body, _ := json.Marshal(payload)
-
-	req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+claudeKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
-
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("请求失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode == 400 {
-		t.Fatalf("无 signature thinking 处理失败，收到 400 错误: %s", string(respBody))
-	}
-
-	if resp.StatusCode == 503 {
-		t.Skipf("账号暂时不可用 (503): %s", string(respBody))
-	}
-
-	if resp.StatusCode == 429 {
-		t.Skipf("请求被限流 (429): %s", string(respBody))
-	}
-
-	if resp.StatusCode != 200 {
-		t.Fatalf("HTTP %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	var result map[string]any
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		t.Fatalf("解析响应失败: %v", err)
-	}
-
-	if result["type"] != "message" {
-		t.Errorf("期望 type=message, 得到 %v", result["type"])
-	}
-	t.Logf("✅ 无 signature thinking 处理测试通过, id=%v", result["id"])
+	liveRequest(t, url, claudeKey, payload, false, false)
 }
 
 // TestGeminiEndpointWithClaudeModel 测试通过 Gemini 端点调用 Claude 模型

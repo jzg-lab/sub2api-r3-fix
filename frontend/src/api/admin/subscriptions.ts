@@ -141,11 +141,13 @@ export async function bulkAssign(
  */
 export async function extend(
   id: number,
-  request: ExtendSubscriptionRequest
+  request: ExtendSubscriptionRequest,
+  idempotencyKey?: string
 ): Promise<UserSubscription> {
   const { data } = await apiClient.post<UserSubscription>(
     `/admin/subscriptions/${id}/extend`,
-    request
+    request,
+    { headers: { 'Idempotency-Key': idempotencyKey } }
   )
   return data
 }

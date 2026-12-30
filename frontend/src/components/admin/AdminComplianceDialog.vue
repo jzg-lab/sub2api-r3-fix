@@ -142,7 +142,7 @@ const renderedDocument = computed(() => {
   return DOMPurify.sanitize(html)
 })
 
-watch(expectedPhrase, () => {
+watch([expectedPhrase, () => complianceStore.status?.version], () => {
   typedPhrase.value = ''
   attemptedSubmit.value = false
 })
@@ -160,13 +160,13 @@ function noop(): void {
 
 async function submit(): Promise<void> {
   attemptedSubmit.value = true
-  if (!canSubmit.value) {
+  if (!canSubmit.value || complianceStore.submitting) {
     return
   }
 
   try {
     const status = await complianceStore.accept(typedPhrase.value.trim())
-    if (!status.required) {
+    if (status.required === false && complianceStore.status?.required === false) {
       appStore.showSuccess(t('adminCompliance.accepted'))
       typedPhrase.value = ''
       attemptedSubmit.value = false

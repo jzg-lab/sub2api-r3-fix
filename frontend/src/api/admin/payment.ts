@@ -58,6 +58,7 @@ export interface UpdatePaymentConfigRequest {
 
 export interface RefundResult {
   success: boolean
+  pending?: boolean
   warning?: string
   require_force?: boolean
   balance_deducted?: number

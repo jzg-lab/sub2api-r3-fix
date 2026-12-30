@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream'
 import { mkdtemp, readdir, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { advanceLogin, automate, authorizationBinding, BrowserPipe, parseCallback, totp } from '../automate.mjs'
+import { advanceLogin, automate, authorizationBinding, BrowserPipe, loginStep, parseCallback, totp } from '../automate.mjs'
 
 const state = 'a'.repeat(64)
 const redirect = 'http://localhost:1455/auth/callback'

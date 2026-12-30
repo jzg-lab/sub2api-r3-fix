@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,38 @@ func TestBatchImageRepository_CreateJobAndDuplicates(t *testing.T) {
 	})
 	require.Error(t, err)
 	require.True(t, errors.Is(err, service.ErrBatchImageJobExists))
+}
+
+func TestBatchImageRepository_PublicPagination(t *testing.T) {
+	ctx := t.Context()
+	repo := newBatchImageRepositoryWithSQL(testTx(t))
+	svc := service.BatchImagePublicService{Repo: repo}
+	owner := service.BatchImageOwner{UserID: 1001, APIKeyID: 202}
+	var batchID string
+	for range 101 {
+		job, err := repo.CreateBatchImageJob(ctx, service.CreateBatchImageJobParams{
+			UserID: owner.UserID, APIKeyID: &owner.APIKeyID, Provider: service.BatchImageProviderGeminiAPI,
+			Model: "gemini-2.5-flash-image", ItemCount: 501,
+		})
+		require.NoError(t, err)
+		batchID = job.BatchID
+	}
+	items := make([]service.CreateBatchImageItemParams, 501)
+	for i := range items {
+		items[i] = service.CreateBatchImageItemParams{JobID: batchID, CustomID: strconv.Itoa(i), Status: service.BatchImageItemStatusPending}
+	}
+	require.NoError(t, repo.BulkCreateBatchImageItems(ctx, items))
+	for _, cursor := range []string{"0", "1"} {
+		jobs, err := svc.List(ctx, owner, service.BatchImageJobsQuery{Limit: 100, Cursor: cursor})
+		require.NoError(t, err)
+		require.Len(t, jobs.Data, 100)
+		require.Equal(t, cursor == "0", jobs.HasMore)
+		page, err := svc.ListItems(ctx, owner, batchID, service.BatchImageItemsQuery{Limit: 500, Cursor: cursor})
+		require.NoError(t, err)
+		require.Len(t, page.Data, 500)
+		require.Equal(t, cursor, page.Data[0].CustomID)
+		require.Equal(t, cursor == "0", page.HasMore)
+	}
 }
 
 func TestBatchImageRepository_InvalidProvider(t *testing.T) {

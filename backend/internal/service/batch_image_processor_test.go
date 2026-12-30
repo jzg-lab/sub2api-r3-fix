@@ -460,7 +460,7 @@ func (r *fakeBatchImageRepository) GetBatchImageJobByBatchIDForOwner(_ context.C
 
 func (r *fakeBatchImageRepository) ListBatchImageJobsForOwner(_ context.Context, userID, apiKeyID int64, filter BatchImageJobFilter) ([]*BatchImageJob, error) {
 	limit := filter.Limit
-	if limit <= 0 || limit > 100 {
+	if limit <= 0 || limit > 100+1 { // Public page plus one row for has_more.
 		limit = 20
 	}
 	offset := filter.Offset
@@ -470,6 +470,9 @@ func (r *fakeBatchImageRepository) ListBatchImageJobsForOwner(_ context.Context,
 	var jobs []*BatchImageJob
 	for _, job := range r.jobs {
 		if job.UserID != userID || job.APIKeyID == nil || *job.APIKeyID != apiKeyID {
+			continue
+		}
+		if filter.ParentBatchID != "" && batchImageDerefString(job.ParentBatchID) != filter.ParentBatchID {
 			continue
 		}
 		if filter.Status != "" && job.Status != filter.Status {
@@ -690,7 +693,7 @@ func (r *fakeBatchImageRepository) ReplaceBatchImageItemsForJob(_ context.Contex
 
 func (r *fakeBatchImageRepository) ListBatchImageItems(_ context.Context, batchID string, filter BatchImageItemFilter) ([]*BatchImageItem, error) {
 	limit := filter.Limit
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 || limit > 500+1 { // Public page plus one row for has_more.
 		limit = 100
 	}
 	offset := filter.Offset

@@ -798,7 +798,7 @@ export default {
       failedToRevoke: '撤销订阅失败',
       failedToRestore: '恢复订阅失败',
       adjustWouldExpire: '调整后剩余天数必须大于0',
-      adjustOutOfRange: '调整天数必须在 -36500 到 36500 之间',
+      adjustOutOfRange: '调整天数必须是 -36500 到 36500 之间的非零整数',
       pleaseSelectUser: '请选择用户',
       pleaseSelectGroup: '请选择分组',
       validityDaysRequired: '请输入有效的天数（至少1天）',

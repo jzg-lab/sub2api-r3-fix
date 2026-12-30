@@ -91,18 +91,6 @@
             </div>
           </div>
 
-          <div class="flex items-center justify-between rounded-xl border border-gray-200 p-3 dark:border-dark-700">
-            <div>
-              <p class="text-sm font-medium text-gray-900 dark:text-white">
-                {{ t("setup.redis.enableTls") }}
-              </p>
-              <p class="text-xs text-gray-500 dark:text-dark-400">
-                {{ t("setup.redis.enableTlsHint") }}
-              </p>
-            </div>
-            <Toggle v-model="formData.redis.enable_tls" />
-          </div>
-
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="input-label">{{ t('setup.database.username') }}</label>
@@ -402,7 +390,7 @@
 
         <!-- Success Message -->
         <div
-          v-if="installSuccess"
+          v-if="installSuccess && !errorMessage"
           class="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 dark:border-green-800/50 dark:bg-green-900/20"
         >
           <div class="flex items-start gap-3">
@@ -499,7 +487,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { testDatabase, testRedis, install, type InstallRequest } from '@/api/setup'
 import { buildGatewayUrl } from '@/api/client'
@@ -521,10 +509,6 @@ const errorMessage = ref('')
 const installSuccess = ref(false)
 
 // Connection test states
-const testingDb = ref(false)
-const testingRedis = ref(false)
-const dbConnected = ref(false)
-const redisConnected = ref(false)
 const installing = ref(false)
 const confirmPassword = ref('')
 const serviceReady = ref(false)
@@ -567,6 +551,40 @@ const formData = reactive<InstallRequest>({
   }
 })
 
+// A successful check applies only to the connection settings that were tested.
+function connectionCheck<T extends object>(config: T, test: (value: T) => Promise<void>) {
+  const testing = ref(false)
+  const connected = ref(false)
+  let revision = 0
+  watch(config, () => {
+    revision++
+    connected.value = false
+  }, { flush: 'sync' })
+
+  async function run() {
+    if (testing.value) return
+    const checked = revision
+    testing.value = true
+    connected.value = false
+    errorMessage.value = ''
+    try {
+      await test({ ...config })
+      connected.value = checked === revision
+    } catch (error: unknown) {
+      if (checked !== revision) return
+      const err = error as { response?: { data?: { detail?: string; message?: string } }; message?: string }
+      errorMessage.value =
+        err.response?.data?.detail || err.response?.data?.message || err.message || 'Connection failed'
+    } finally {
+      testing.value = false
+    }
+  }
+  return { testing, connected, run }
+}
+
+const { testing: testingDb, connected: dbConnected, run: testDatabaseConnection } = connectionCheck(formData.database, testDatabase)
+const { testing: testingRedis, connected: redisConnected, run: testRedisConnection } = connectionCheck(formData.redis, testRedis)
+
 const canProceed = computed(() => {
   switch (currentStep.value) {
     case 0:
@@ -584,40 +602,6 @@ const canProceed = computed(() => {
   }
 })
 
-async function testDatabaseConnection() {
-  testingDb.value = true
-  errorMessage.value = ''
-  dbConnected.value = false
-
-  try {
-    await testDatabase(formData.database)
-    dbConnected.value = true
-  } catch (error: unknown) {
-    const err = error as { response?: { data?: { detail?: string; message?: string } }; message?: string }
-    errorMessage.value =
-      err.response?.data?.detail || err.response?.data?.message || err.message || 'Connection failed'
-  } finally {
-    testingDb.value = false
-  }
-}
-
-async function testRedisConnection() {
-  testingRedis.value = true
-  errorMessage.value = ''
-  redisConnected.value = false
-
-  try {
-    await testRedis(formData.redis)
-    redisConnected.value = true
-  } catch (error: unknown) {
-    const err = error as { response?: { data?: { detail?: string; message?: string } }; message?: string }
-    errorMessage.value =
-      err.response?.data?.detail || err.response?.data?.message || err.message || 'Connection failed'
-  } finally {
-    testingRedis.value = false
-  }
-}
-
 function nextStep() {
   if (canProceed.value) {
     errorMessage.value = ''
@@ -626,6 +610,7 @@ function nextStep() {
 }
 
 async function performInstall() {
+  if (installing.value || installSuccess.value) return
   installing.value = true
   errorMessage.value = ''
 
@@ -643,44 +628,41 @@ async function performInstall() {
   }
 }
 
-// Wait for service to restart and become available
+const restartProbe = new AbortController()
+let restartTimer: ReturnType<typeof setTimeout>
+onBeforeUnmount(() => {
+  clearTimeout(restartTimer)
+  restartProbe.abort()
+})
+
 async function waitForServiceRestart() {
-  const maxAttempts = 60 // Increase to 60 attempts, ~60 seconds max
-  const interval = 1000 // 1 second between attempts
+  const { signal } = restartProbe
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  if (signal.aborted) return
+  // Bound the whole restart, including a status request that never answers.
+  restartTimer = setTimeout(() => {
+    restartProbe.abort()
+    errorMessage.value = t('setup.status.timeout')
+  }, 60000)
 
-  // Wait a moment for the service to start restarting
-  await new Promise((resolve) => setTimeout(resolve, 3000))
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+  while (!signal.aborted) {
     try {
-      // Use setup status endpoint as it tells us the real mode
-      // Service might return 404 or connection refused while restarting
       const response = await fetch(buildGatewayUrl('/setup/status'), {
-        method: 'GET',
-        cache: 'no-store'
+        method: 'GET', cache: 'no-store', signal
       })
-
       if (response.ok) {
         const data = await response.json()
-        // If needs_setup is false, service has restarted in normal mode
-        if (data.data && !data.data.needs_setup) {
+        if (!signal.aborted && data?.code === 0 && data.data?.needs_setup === false) {
+          clearTimeout(restartTimer)
           serviceReady.value = true
-          // Redirect to login page after a short delay
-          setTimeout(() => {
-            window.location.href = '/login'
-          }, 1500)
+          restartTimer = setTimeout(() => { window.location.href = '/login' }, 1500)
           return
         }
       }
     } catch {
-      // Service not ready or network error during restart, continue polling
+      // Connections can fail while the process is restarting.
     }
-
-    await new Promise((resolve) => setTimeout(resolve, interval))
+    if (!signal.aborted) await new Promise(resolve => setTimeout(resolve, 1000))
   }
-
-  // If we reach here, service didn't restart in time
-  // Show a message to refresh manually
-  errorMessage.value = t('setup.status.timeout')
 }
 </script>

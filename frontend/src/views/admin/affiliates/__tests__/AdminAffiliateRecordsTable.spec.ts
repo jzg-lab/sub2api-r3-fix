@@ -1,7 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import AdminAffiliateRecordsTable from '../AdminAffiliateRecordsTable.vue'
+import invites from '../AdminAffiliateInvitesView.vue'
+import rebates from '../AdminAffiliateRebatesView.vue'
+import transfers from '../AdminAffiliateTransfersView.vue'
 
 const { listInviteRecords, listRebateRecords, listTransferRecords, getUserOverview } = vi.hoisted(() => ({
   listInviteRecords: vi.fn(),
@@ -54,8 +56,7 @@ const WithdrawDialogStub = {
 }
 
 function mountTable(type: 'invites' | 'rebates' | 'transfers') {
-  return mount(AdminAffiliateRecordsTable, {
-    props: { type },
+  return mount({ invites, rebates, transfers }[type], {
     global: {
       stubs: {
         AppLayout: { template: '<main><slot /></main>' },
@@ -79,6 +80,16 @@ describe('AdminAffiliateRecordsTable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+  })
+
+  it('only lists referrals on the invites route and hides the withdrawal action', async () => {
+    listInviteRecords.mockResolvedValue(page([]))
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    expect(listInviteRecords).toHaveBeenCalledOnce()
+    expect(listTransferRecords).not.toHaveBeenCalled()
+    expect(listRebateRecords).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="affiliate-withdraw-open"]').exists()).toBe(false)
   })
 
   it('renders non-order rebate accruals with empty order fields', async () => {

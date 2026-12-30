@@ -79,7 +79,7 @@ func (r *batchImageRepository) GetBatchImageJobByBatchIDForOwner(ctx context.Con
 
 func (r *batchImageRepository) ListBatchImageJobsForOwner(ctx context.Context, userID, apiKeyID int64, filter service.BatchImageJobFilter) ([]*service.BatchImageJob, error) {
 	limit := filter.Limit
-	if limit <= 0 || limit > 100 {
+	if limit <= 0 || limit > 100+1 { // Public page plus one row for has_more.
 		limit = 20
 	}
 	if filter.Offset < 0 {
@@ -90,6 +90,10 @@ func (r *batchImageRepository) ListBatchImageJobsForOwner(ctx context.Context, u
 	args := []any{userID, apiKeyID}
 	if filter.ExcludeDeleted {
 		query += " AND user_deleted_at IS NULL"
+	}
+	if filter.ParentBatchID != "" {
+		query += " AND parent_batch_id = $" + strconv.Itoa(len(args)+1)
+		args = append(args, filter.ParentBatchID)
 	}
 	if filter.Status != "" {
 		query += " AND status = $" + strconv.Itoa(len(args)+1)
@@ -507,7 +511,7 @@ func (r *batchImageRepository) batchImageItemPromptPreviews(ctx context.Context,
 
 func (r *batchImageRepository) ListBatchImageItems(ctx context.Context, batchID string, filter service.BatchImageItemFilter) ([]*service.BatchImageItem, error) {
 	limit := filter.Limit
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 || limit > 500+1 { // Public page plus one row for has_more.
 		limit = 100
 	}
 	if filter.Offset < 0 {

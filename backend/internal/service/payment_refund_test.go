@@ -468,6 +468,7 @@ func TestFinishRefundPendingMarksOrderPendingAndHoldsDeduction(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.False(t, result.Success)
+	require.True(t, result.Pending)
 	require.Contains(t, result.Warning, "pending confirmation")
 	require.Zero(t, rolledBack, "deduction must stay held while the gateway refund is pending")
 	require.Equal(t, 40.0, plan.BalanceToDeduct)
@@ -602,6 +603,7 @@ func TestQueryAndFinalizeRefundFinalizesProviderStatuses(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, result)
 			require.Equal(t, tc.status == payment.ProviderStatusSuccess, result.Success)
+			require.Equal(t, tc.status == payment.ProviderStatusPending, result.Pending)
 			require.Equal(t, tc.wantDeduct, deducted)
 			if tc.status == payment.ProviderStatusSuccess {
 				require.Equal(t, tc.wantDeduct, result.BalanceDeducted)

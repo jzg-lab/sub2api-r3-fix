@@ -542,7 +542,7 @@ func TestBatchImagePublicService_List(t *testing.T) {
 		CreatedAt: time.Now(),
 	}
 
-	got, err := svc.List(ctx, BatchImageOwner{UserID: 11, APIKeyID: visibleKeyID}, BatchImageJobsQuery{Limit: 20})
+	got, err := svc.List(ctx, BatchImageOwner{UserID: 11, APIKeyID: visibleKeyID}, BatchImageJobsQuery{Limit: 1})
 	require.NoError(t, err)
 	require.Equal(t, "list", got.Object)
 	require.Len(t, got.Data, 1)
@@ -706,7 +706,7 @@ func TestBatchImagePublicService_StatusItemsAndCancel(t *testing.T) {
 		require.Len(t, page.Data, 1)
 		require.Equal(t, "ok_1", page.Data[0].CustomID)
 
-		filtered, err := svc.ListItems(ctx, testBatchImageOwner(), "imgbatch_items", BatchImageItemsQuery{Status: "failed", Limit: 100})
+		filtered, err := svc.ListItems(ctx, testBatchImageOwner(), "imgbatch_items", BatchImageItemsQuery{Status: "failed", Limit: 1})
 		require.NoError(t, err)
 		require.False(t, filtered.HasMore)
 		require.Len(t, filtered.Data, 1)

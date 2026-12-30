@@ -2,57 +2,15 @@ package service
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/config"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
-
-type openAIWSTTFTModeTestEvent struct {
-	delay   time.Duration
-	payload string
-}
-
-// openAIWSTTFTModeTestTurn replays a reasoning turn: the reasoning item is
-// announced shortly after the out-of-band codex.* frame, the first delta only
-// arrives after the reasoning ends.
-func openAIWSTTFTModeTestTurn(responseID string, startDelay, reasoningDelay time.Duration) []openAIWSTTFTModeTestEvent {
-	return []openAIWSTTFTModeTestEvent{
-		{startDelay, `{"type":"response.created","response":{"id":"` + responseID + `","model":"gpt-5.4"}}`},
-		{0, `{"type":"codex.rate_limits","rate_limits":{"primary":{"used_percent":1}}}`},
-		{0, `{"type":"response.in_progress","response":{"id":"` + responseID + `"}}`},
-		{300 * time.Millisecond, `{"type":"response.output_item.added","output_index":0,"item":{"id":"rs_` + responseID + `","type":"reasoning","summary":[]}}`},
-		{reasoningDelay, `{"type":"response.output_text.delta","output_index":1,"delta":"Hi"}`},
-		{0, `{"type":"response.completed","response":{"id":"` + responseID + `","model":"gpt-5.4","usage":{"input_tokens":3,"output_tokens":2}}}`},
-	}
-}
-
-// openAIWSTTFTModeHTTPExpectedMs is the first-token time the SSE path would
-// report for the same events: the delay up to the first event that
-// openAIStreamDataStartsTTFT accepts. codex.* frames only exist on WebSocket.
-func openAIWSTTFTModeHTTPExpectedMs(t *testing.T, events []openAIWSTTFTModeTestEvent, mode string) time.Duration {
-	t.Helper()
-	var elapsed time.Duration
-	for _, event := range events {
-		elapsed += event.delay
-		eventType := gjson.Get(event.payload, "type").String()
-		if strings.HasPrefix(eventType, "codex.") {
-			continue
-		}
-		if openAIStreamDataStartsTTFT(event.payload, eventType, false, mode) {
-			return elapsed
-		}
-	}
-	t.Fatalf("no first-token event for mode %s", mode)
-	return 0
-}
 
 func TestOpenAIWSPassthroughFirstTokenFollowsTTFTMode(t *testing.T) {
 	for _, mode := range []string{OpenAITTFTModeSemantic, OpenAITTFTModeVisible} {
@@ -63,112 +21,88 @@ func TestOpenAIWSPassthroughFirstTokenFollowsTTFTMode(t *testing.T) {
 }
 
 func runOpenAIWSPassthroughTTFTModeCase(t *testing.T, mode string) {
-	gin.SetMode(gin.TestMode)
+	previous, _ := gatewayForwardingCache.Load().(*cachedGatewayForwardingSettings)
+	t.Cleanup(func() { gatewayForwardingCache.Store(previous) })
 	gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: mode, expiresAt: time.Now().Add(time.Minute).UnixNano()})
-	t.Cleanup(func() {
-		gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{openAITTFTMode: OpenAITTFTModeSemantic, expiresAt: time.Now().Add(time.Minute).UnixNano()})
-	})
 
-	const reasoningDelay = 600 * time.Millisecond
-	const tolerance = 250 * time.Millisecond
-	// The second turn's events wait so its response.create is accepted first.
-	turns := [][]openAIWSTTFTModeTestEvent{
-		openAIWSTTFTModeTestTurn("resp_ttft_1", 0, reasoningDelay),
-		openAIWSTTFTModeTestTurn("resp_ttft_2", 200*time.Millisecond, reasoningDelay),
-	}
-
-	upstreamConn := &openAIWSCaptureConn{}
-	for _, turn := range turns {
-		for _, event := range turn {
-			upstreamConn.events = append(upstreamConn.events, []byte(event.payload))
-			upstreamConn.readDelays = append(upstreamConn.readDelays, event.delay)
-		}
-	}
-
-	cfg := &config.Config{}
-	cfg.Security.URLAllowlist.Enabled = false
-	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
-	cfg.Gateway.OpenAIWS.Enabled = true
-	cfg.Gateway.OpenAIWS.APIKeyEnabled = true
-	cfg.Gateway.OpenAIWS.ResponsesWebsocketsV2 = true
-	cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = true
-	cfg.Gateway.OpenAIWS.IngressModeDefault = OpenAIWSIngressModeCtxPool
-	cfg.Gateway.OpenAIWS.DialTimeoutSeconds = 3
+	upstream := newStagedPassthroughConn()
+	cfg := passthroughLifecycleConfig()
+	cfg.Gateway.OpenAIFirstOutputTimeoutSeconds = 3
 	cfg.Gateway.OpenAIWS.ReadTimeoutSeconds = 3
-	cfg.Gateway.OpenAIWS.WriteTimeoutSeconds = 3
-	svc := &OpenAIGatewayService{
-		cfg:                       cfg,
-		httpUpstream:              &httpUpstreamRecorder{},
-		cache:                     &stubGatewayCache{},
-		openaiWSResolver:          NewOpenAIWSProtocolResolver(cfg),
-		toolCorrector:             NewCodexToolCorrector(),
-		openaiWSPassthroughDialer: &openAIWSCaptureDialer{conn: upstreamConn},
-	}
-	account := &Account{
-		ID: 454, Name: "openai-ws-ttft-mode", Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
-		Status: StatusActive, Schedulable: true, Concurrency: 1,
-		Credentials: map[string]any{"api_key": "sk-test"},
-		Extra:       map[string]any{"openai_apikey_responses_websockets_v2_mode": OpenAIWSIngressModePassthrough},
-	}
-
-	resultCh := make(chan *OpenAIForwardResult, len(turns))
-	hooks := &OpenAIWSIngressHooks{
-		AfterTurn: func(_ int, result *OpenAIForwardResult, turnErr error) {
-			if turnErr == nil && result != nil {
-				resultCh <- result
-			}
-		},
-	}
-	wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := coderws.Accept(w, r, nil)
-		if err != nil {
-			return
+	svc := newPassthroughLifecycleService(cfg, upstream)
+	results := make(chan *OpenAIForwardResult, 2)
+	server, _ := startPassthroughLifecycleServerWithHooks(t, t.Context(), svc, passthroughLifecycleAccount(), func(*gin.Context) *OpenAIWSIngressHooks {
+		return &OpenAIWSIngressHooks{
+			InitialTurnStartedAt: time.Now(),
+			AfterTurn: func(_ int, result *OpenAIForwardResult, err error) {
+				if err == nil && result != nil {
+					results <- result
+				}
+			},
 		}
-		defer func() { _ = conn.CloseNow() }()
-		ginCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
-		ginCtx.Request = r.Clone(r.Context())
-		readCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-		_, firstMessage, readErr := conn.Read(readCtx)
-		cancel()
-		if readErr != nil {
-			return
+	})
+	defer server.Close()
+
+	const request = `{"type":"response.create","model":"gpt-5.4","input":"hi"}`
+	start := time.Now()
+	client := dialPassthroughLifecycleClientWithPayload(t, server, request)
+	defer func() { _ = client.CloseNow() }()
+	for i, id := range []string{"resp_ttft_1", "resp_ttft_2"} {
+		if i > 0 {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			start = time.Now()
+			err := client.Write(ctx, coderws.MessageText, []byte(request))
+			cancel()
+			require.NoError(t, err)
 		}
-		_ = svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "sk-test", firstMessage, hooks)
-	}))
-	defer wsServer.Close()
+		// The real turn starts between the client write and the upstream receipt.
+		frame := requirePassthroughUpstreamWrite(t, upstream, 3*time.Second)
+		accepted := time.Now()
+		require.Equal(t, "response.create", gjson.GetBytes(frame, "type").String())
 
-	dialCtx, cancelDial := context.WithTimeout(context.Background(), 3*time.Second)
-	clientConn, _, err := coderws.Dial(dialCtx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), nil)
-	cancelDial()
-	require.NoError(t, err)
-	defer func() { _ = clientConn.CloseNow() }()
-
-	request := []byte(`{"type":"response.create","model":"gpt-5.4","input":"hi"}`)
-	for i, turn := range turns {
-		writeCtx, cancelWrite := context.WithTimeout(context.Background(), 3*time.Second)
-		require.NoError(t, clientConn.Write(writeCtx, coderws.MessageText, request))
-		cancelWrite()
-		for {
-			readCtx, cancelRead := context.WithTimeout(context.Background(), 5*time.Second)
-			_, message, readErr := clientConn.Read(readCtx)
-			cancelRead()
-			require.NoError(t, readErr)
-			if gjson.GetBytes(message, "type").String() == "response.completed" {
-				break
+		reasoning := `"summary":[]`
+		expected := "response.output_text.delta"
+		if i > 0 {
+			reasoning += `,"encrypted_content":"fixture"`
+			if mode == OpenAITTFTModeSemantic {
+				expected = "response.output_item.added"
 			}
 		}
-
-		var result *OpenAIForwardResult
+		frames := []string{
+			`{"type":"response.created","response":{"id":"` + id + `","model":"gpt-5.4"}}`,
+			`{"type":"codex.rate_limits","rate_limits":{"primary":{"used_percent":1}}}`,
+			`{"type":"response.in_progress","response":{"id":"` + id + `"}}`,
+			`{"type":"response.output_item.added","output_index":0,"item":{"id":"rs_` + id + `","type":"reasoning",` + reasoning + `}}`,
+			`{"type":"response.output_text.delta","output_index":1,"delta":"Hi"}`,
+			`{"type":"response.completed","response":{"id":"` + id + `","model":"gpt-5.4","usage":{"input_tokens":3,"output_tokens":2}}}`,
+		}
+		var first string
+		var lower, upper int64
+		for _, payload := range frames {
+			event := gjson.Get(payload, "type").String()
+			// Separate candidate events, but bound TTFT by actual transmission times.
+			time.Sleep(20 * time.Millisecond)
+			sent := time.Now()
+			upstream.Send(payload)
+			message, err := readPassthroughLifecycleFrame(t, client, 3*time.Second)
+			received := time.Now()
+			require.NoError(t, err)
+			require.Equal(t, event, gjson.GetBytes(message, "type").String())
+			if first == "" && !strings.HasPrefix(event, "codex.") && openAIStreamDataStartsTTFT(payload, event, false, mode) {
+				first = event
+				lower, upper = sent.Sub(accepted).Milliseconds(), received.Sub(start).Milliseconds()
+			}
+		}
+		require.Equal(t, expected, first, "SSE first-token event for %s", id)
 		select {
-		case result = <-resultCh:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("turn %d result was not reported", i+1)
+		case result := <-results:
+			require.Equal(t, id, result.RequestID)
+			require.NotNil(t, result.FirstTokenMs)
+			require.GreaterOrEqual(t, int64(*result.FirstTokenMs), lower, "%s before %s", id, first)
+			require.LessOrEqual(t, int64(*result.FirstTokenMs), upper, "%s after %s", id, first)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s was not reported", id)
 		}
-		expected := openAIWSTTFTModeHTTPExpectedMs(t, turn, mode)
-		require.NotNil(t, result.FirstTokenMs, "turn %d must record first token", i+1)
-		got := time.Duration(*result.FirstTokenMs) * time.Millisecond
-		require.GreaterOrEqual(t, got, expected, "turn %d first token must not precede the SSE first-token event", i+1)
-		require.Less(t, got, expected+tolerance, "turn %d first token must match the SSE rule for mode %s", i+1, mode)
 	}
-	_ = clientConn.Close(coderws.StatusNormalClosure, "done")
+	_ = client.Close(coderws.StatusNormalClosure, "done")
 }

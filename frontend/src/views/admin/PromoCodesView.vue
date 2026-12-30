@@ -17,7 +17,7 @@
             v-model="filters.status"
             :options="filterStatusOptions"
             class="w-36"
-            @change="loadCodes"
+            @change="handlePageChange(1)"
           />
 
           <!-- Right: Action buttons -->
@@ -323,6 +323,9 @@
       <div v-if="usagesLoading" class="flex items-center justify-center py-8">
         <Icon name="refresh" size="lg" class="animate-spin text-gray-400" />
       </div>
+      <div v-else-if="usagesFailed" role="alert" class="py-8 text-center text-red-600 dark:text-red-400">
+        {{ t('admin.promo.failedToLoadUsages') }}
+      </div>
       <div v-else-if="usages.length === 0" class="py-8 text-center text-gray-500 dark:text-gray-400">
         {{ t('admin.promo.noUsages') }}
       </div>
@@ -392,7 +395,7 @@ import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
-import { formatDateTime, formatDateTimeLocalInput } from '@/utils/format'
+import { formatDateTime, formatDateTimeLocalInput, changedDateTimeLocalInput } from '@/utils/format'
 import type { PromoCode, PromoCodeUsage } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -442,6 +445,7 @@ const deletingCode = ref<PromoCode | null>(null)
 // Usages
 const usages = ref<PromoCodeUsage[]>([])
 const usagesLoading = ref(false)
+const usagesFailed = ref(false)
 const currentViewingCode = ref<PromoCode | null>(null)
 const usagesPage = ref(1)
 const usagesPageSize = ref(20)
@@ -593,6 +597,7 @@ const copyToClipboard = async (text: string) => {
 
 // Create
 const handleCreate = async () => {
+  if (creating.value) return
   creating.value = true
   try {
     await adminAPI.promo.create({
@@ -641,7 +646,7 @@ const closeEditDialog = () => {
 }
 
 const handleUpdate = async () => {
-  if (!editingCode.value) return
+  if (updating.value || !editingCode.value) return
 
   updating.value = true
   try {
@@ -650,7 +655,7 @@ const handleUpdate = async () => {
       bonus_amount: editForm.bonus_amount,
       max_uses: editForm.max_uses,
       status: editForm.status,
-      expires_at: editForm.expires_at_str ? Math.floor(new Date(editForm.expires_at_str).getTime() / 1000) : 0,
+      expires_at: changedDateTimeLocalInput(editForm.expires_at_str, editingCode.value.expires_at),
       notes: editForm.notes
     })
     appStore.showSuccess(t('admin.promo.codeUpdated'))
@@ -711,9 +716,12 @@ const handleViewUsages = async (code: PromoCode) => {
   await loadUsages()
 }
 
+let usageRequest = 0
 const loadUsages = async () => {
   if (!currentViewingCode.value) return
+  const request = ++usageRequest
   usagesLoading.value = true
+  usagesFailed.value = false
   usages.value = []
 
   try {
@@ -722,12 +730,15 @@ const loadUsages = async () => {
       usagesPage.value,
       usagesPageSize.value
     )
+    if (request !== usageRequest) return
     usages.value = response.items
     usagesTotal.value = response.total
   } catch (error: any) {
+    if (request !== usageRequest || !showUsagesDialog.value) return
+    usagesFailed.value = true
     appStore.showError(error.response?.data?.detail || t('admin.promo.failedToLoadUsages'))
   } finally {
-    usagesLoading.value = false
+    if (request === usageRequest) usagesLoading.value = false
   }
 }
 

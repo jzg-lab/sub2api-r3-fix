@@ -79,7 +79,7 @@ const {
   showSuccess: vi.fn(),
 }));
 
-const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
+const localeRef = await vi.hoisted(async () => (await import("vue")).ref("zh-CN"));
 
 vi.mock("@/api/admin/adminAccessKeys", () => ({
   list: vi.fn().mockResolvedValue({ items: [], permissions: [] }),
@@ -152,10 +152,6 @@ vi.mock("@/composables/useClipboard", () => ({
   useClipboard: () => ({
     copyToClipboard: vi.fn(),
   }),
-}));
-
-vi.mock("@/utils/apiError", () => ({
-  extractApiErrorMessage: () => "error",
 }));
 
 vi.mock("vue-i18n", async () => {
@@ -565,6 +561,7 @@ function mountView() {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: true,
         Select: SelectStub,
         Toggle: ToggleStub,
         Icon: true,
@@ -737,6 +734,36 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("never replaces settings with form defaults after an initial read failure", async () => {
+    getSettings.mockRejectedValueOnce(new Error("settings unavailable"));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(showError).toHaveBeenCalledWith("settings unavailable");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+    expect(showSuccess).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("processes one save at a time, reports failure and allows a deliberate retry", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    updateSettings.mockRejectedValueOnce(new Error("settings conflict"));
+    const form = wrapper.get("form");
+    await Promise.all([form.trigger("submit"), form.trigger("submit")]);
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(showError).toHaveBeenCalledWith("settings conflict");
+    expect(showSuccess).not.toHaveBeenCalled();
+    await form.trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(2);
+    expect(showSuccess).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
   it("loads and saves the default recharge tab even when payments are off", async () => {
     getSettings.mockResolvedValue({ ...baseSettingsResponse, payment_enabled: false, payment_default_recharge_tab: "online" });
     const wrapper = mountView();
@@ -907,10 +934,10 @@ describe("admin SettingsView payment visible method controls", () => {
       .find((node) => node.text().includes("admin.settings.captcha.title"));
     expect(card).toBeDefined();
     expect(card!.text()).not.toContain("admin.settings.turnstile.siteKey");
-    expect(card!.get('a[href="https://console.cloud.tencent.com/captcha"]').exists()).toBe(true);
-    expect(card!.get('a[href="https://console.cloud.tencent.com/cam/capi"]').exists()).toBe(true);
+    expect(card!.find('a[href="https://console.cloud.tencent.com/captcha"]').exists()).toBe(true);
+    expect(card!.find('a[href="https://console.cloud.tencent.com/cam/capi"]').exists()).toBe(true);
     expect(
-      card!.get('a[href="https://cloud.tencent.com/document/product/1110/36841"]').exists(),
+      card!.find('a[href="https://cloud.tencent.com/document/product/1110/36841"]').exists(),
     ).toBe(true);
     const inputs = card!.findAll("input").filter((input) => input.attributes("type") !== "checkbox");
     await inputs[0]!.setValue("123456789");
@@ -948,10 +975,10 @@ describe("admin SettingsView payment visible method controls", () => {
       .findAll(".card")
       .find((node) => node.text().includes("admin.settings.captcha.title"));
     expect(card).toBeDefined();
-    expect(card!.get('a[href="https://console.tencentcloud.com/captcha/graphical"]').exists()).toBe(
+    expect(card!.find('a[href="https://console.tencentcloud.com/captcha/graphical"]').exists()).toBe(
       true,
     );
-    expect(card!.get('a[href="https://console.tencentcloud.com/cam/capi"]').exists()).toBe(true);
+    expect(card!.find('a[href="https://console.tencentcloud.com/cam/capi"]').exists()).toBe(true);
 
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
@@ -1539,7 +1566,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
-    const payload = updateSettings.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    const payload = updateSettings.mock.lastCall?.[0] as Record<string, unknown>;
     expect(payload.grok_default_text_model).toBe("grok-custom-text");
     expect(payload.grok_cross_client_model_map_enabled).toBe(false);
   });
@@ -1561,7 +1588,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
-    const payload = updateSettings.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    const payload = updateSettings.mock.lastCall?.[0] as Record<string, unknown>;
     expect(payload.openai_ttft_mode).toBe("semantic");
   });
 
@@ -2098,7 +2125,7 @@ describe("admin SettingsView platform quota matrix", () => {
     await flushPromises();
 
     expect(updateSettings).toHaveBeenCalled();
-    const lastCallArgs = updateSettings.mock.calls.at(-1);
+    const lastCallArgs = updateSettings.mock.lastCall;
     expect(lastCallArgs).toBeDefined();
     const payload = lastCallArgs![0] as Record<string, unknown>;
 
@@ -2140,7 +2167,7 @@ describe("admin SettingsView platform quota matrix", () => {
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
-    const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
+    const payload = updateSettings.mock.lastCall![0] as Record<string, unknown>;
     const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
 
     // 整体替换语义下，这些平台配额行必须原样出现在提交 payload 中
@@ -2171,7 +2198,7 @@ describe("admin SettingsView platform quota matrix", () => {
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
-    const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
+    const payload = updateSettings.mock.lastCall![0] as Record<string, unknown>;
     const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
 
     expect(quotas["anthropic"]?.["daily"]).toBe(5);
@@ -2213,7 +2240,7 @@ describe("admin SettingsView platform quota matrix", () => {
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
 
-    const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
+    const payload = updateSettings.mock.lastCall![0] as Record<string, unknown>;
     const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
     // 不管输入是什么，提交值应为 null（而非 "" 或 NaN）
     expect(quotas["anthropic"]?.["daily"]).toBe(null);

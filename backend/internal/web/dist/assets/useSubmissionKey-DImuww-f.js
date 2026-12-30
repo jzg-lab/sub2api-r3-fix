@@ -1,0 +1,1 @@
+import{w as o}from"./vendor-vue-B8WQ7un_.js";function n(e){let t="";return o(e,()=>{t=""},{deep:!0,flush:"sync"}),()=>t||=globalThis.crypto?.randomUUID?.()??`ui-${Date.now()}-${Math.random().toString(36).slice(2)}`}export{n as u};

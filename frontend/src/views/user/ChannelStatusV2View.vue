@@ -577,6 +577,7 @@ const refreshing = ref(false)
 const expandedErrors = ref(new Set<string>())
 let controller: AbortController | null = null
 let sequence = 0
+let dimensionsRange: MonitorRange | undefined
 let autoRefreshTimer: number | null = null
 
 const hasDimensionFilter = computed(
@@ -726,6 +727,7 @@ async function loadDimensions(signal?: AbortSignal, id = sequence) {
   const next = await api.getDimensions(rangeOnly, isAdmin.value, signal)
   if (id !== sequence) return
   dimensions.value = next
+  dimensionsRange = rangeOnly.range
 }
 
 async function loadMetrics(signal?: AbortSignal, id = sequence) {
@@ -740,73 +742,57 @@ async function loadMetrics(signal?: AbortSignal, id = sequence) {
   await loadTab(signal, id)
 }
 
-async function reload(silent = true) {
+async function reload(silent = true, includeDimensions = true) {
   controller?.abort()
   const request = new AbortController()
   controller = request
   const id = ++sequence
+  tabLoading.value = false
   refreshing.value = true
   if (!silent) loading.value = true
   try {
     // Catalog + metrics in parallel; catalog ignores dimension filters so options never shrink.
     await Promise.all([
-      loadDimensions(request.signal, id),
+      includeDimensions && loadDimensions(request.signal, id),
       loadMetrics(request.signal, id),
     ])
   } catch (error) {
-    if ((error as { name?: string }).name !== 'CanceledError') {
+    if (id === sequence && (error as { name?: string }).name !== 'CanceledError') {
       appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
     }
   } finally {
     if (id === sequence) {
       loading.value = false
-      tabLoading.value = false
       refreshing.value = false
     }
   }
 }
 
-/** When only range changes, still refresh dimensions; dimension filters only re-load metrics. */
-async function reloadMetricsOnly(silent = true) {
-  controller?.abort()
-  const request = new AbortController()
-  controller = request
-  const id = ++sequence
-  refreshing.value = true
-  if (!silent) loading.value = true
-  try {
-    await loadMetrics(request.signal, id)
-  } catch (error) {
-    if ((error as { name?: string }).name !== 'CanceledError') {
-      appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
-    }
-  } finally {
-    if (id === sequence) {
-      loading.value = false
-      tabLoading.value = false
-      refreshing.value = false
-    }
-  }
-}
-async function loadTab(signal?: AbortSignal, id = sequence) {
+let tabSequence = 0
+async function loadTab(signal = controller?.signal, id = sequence) {
+  const request = ++tabSequence
+  const current = () => id === sequence && request === tabSequence
   tabLoading.value = true
   try {
     if (activeTab.value === 'models') {
-      modelRows.value = (await api.getModels(filter.value, isAdmin.value, signal)).items || []
+      const result = await api.getModels(filter.value, isAdmin.value, signal)
+      if (current()) modelRows.value = result.items || []
     } else if (activeTab.value === 'errors') {
       const result = await api.getErrors(filter.value, isAdmin.value, signal)
-      errorRows.value = (result.items || []).filter(row => !row.ignored)
+      if (current()) errorRows.value = (result.items || []).filter(row => !row.ignored)
     } else if (showUserRanking.value) {
-      userRows.value = (await api.getUsers(filter.value, isAdmin.value, signal)).items || []
+      const result = await api.getUsers(filter.value, isAdmin.value, signal)
+      if (current() && showUserRanking.value) userRows.value = result.items || []
     } else {
       userRows.value = []
     }
   } catch (error) {
+    if (!current()) return
     const e = error as { name?: string; code?: string }
     if (e?.name === 'AbortError' || e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return
     appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.detailLoadFailed')))
   } finally {
-    if (id === sequence) tabLoading.value = false
+    if (current()) tabLoading.value = false
   }
 }
 function setRange(value: MonitorRange) {
@@ -910,22 +896,16 @@ function toggleError(category: string) {
   expandedErrors.value = next
 }
 
-let lastRange: MonitorRange = filter.value.range
-watch(
-  filter,
-  () => {
-    syncQuery()
-    const rangeChanged = filter.value.range !== lastRange
-    lastRange = filter.value.range
-    if (rangeChanged) void reload(true)
-    else void reloadMetricsOnly(true)
-  },
-  { deep: true }
-)
-watch(matrixGroupBy, () => {
+watch([filter, matrixGroupBy], () => {
   syncQuery()
-  void reloadMetricsOnly(true)
-})
+  snapshot.value = null
+  matrix.value = null
+  modelRows.value = []
+  errorRows.value = []
+  userRows.value = []
+  expandedErrors.value.clear()
+  void reload(false, filter.value.range !== dimensionsRange)
+}, { deep: true })
 watch(healthMode, syncQuery)
 watch(trendView, syncQuery)
 watch(activeTab, () => {
@@ -949,9 +929,9 @@ watch(() => route.query, (query) => {
 
 
 watch(showUserRanking, (allowed) => {
-  if (!allowed && activeTab.value === 'users') {
-    activeTab.value = 'models'
-  }
+  if (allowed) return
+  userRows.value = []
+  if (activeTab.value === 'users') activeTab.value = 'models'
 })
 onMounted(() => void reload(false))
 onBeforeUnmount(() => {

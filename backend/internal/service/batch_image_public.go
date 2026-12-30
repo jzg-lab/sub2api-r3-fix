@@ -171,13 +171,14 @@ type BatchImagePublicModelsResponse struct {
 }
 
 type BatchImageJobsQuery struct {
-	Status     string
-	TaskName   string
-	Downloaded string
-	From       string
-	To         string
-	Limit      int
-	Cursor     string
+	ParentBatchID string
+	Status        string
+	TaskName      string
+	Downloaded    string
+	From          string
+	To            string
+	Limit         int
+	Cursor        string
 }
 
 type BatchImageItemsQuery struct {
@@ -590,6 +591,7 @@ func (s *BatchImagePublicService) Get(ctx context.Context, owner BatchImageOwner
 
 func (s *BatchImagePublicService) List(ctx context.Context, owner BatchImageOwner, query BatchImageJobsQuery) (*BatchImagePublicListResponse, error) {
 	filter := BatchImageJobFilter{Limit: query.Limit, Offset: parseBatchImageCursor(query.Cursor), ExcludeDeleted: true}
+	filter.ParentBatchID = strings.TrimSpace(query.ParentBatchID)
 	filter.TaskNameLike = strings.TrimSpace(query.TaskName)
 	switch strings.TrimSpace(query.Status) {
 	case "", "all":
@@ -628,9 +630,15 @@ func (s *BatchImagePublicService) List(ctx context.Context, owner BatchImageOwne
 	if filter.Limit <= 0 || filter.Limit > 100 {
 		filter.Limit = 20
 	}
+	limit := filter.Limit
+	filter.Limit++
 	jobs, err := s.Repo.ListBatchImageJobsForOwner(ctx, owner.UserID, owner.APIKeyID, filter)
 	if err != nil {
 		return nil, err
+	}
+	hasMore := len(jobs) > limit
+	if hasMore {
+		jobs = jobs[:limit]
 	}
 	data := make([]*BatchImagePublicBatch, 0, len(jobs))
 	for _, job := range jobs {
@@ -639,7 +647,7 @@ func (s *BatchImagePublicService) List(ctx context.Context, owner BatchImageOwne
 	return &BatchImagePublicListResponse{
 		Object:  "list",
 		Data:    data,
-		HasMore: len(data) == filter.Limit,
+		HasMore: hasMore,
 	}, nil
 }
 
@@ -737,9 +745,15 @@ func (s *BatchImagePublicService) ListItems(ctx context.Context, owner BatchImag
 	if filter.Limit <= 0 || filter.Limit > 500 {
 		filter.Limit = 100
 	}
+	limit := filter.Limit
+	filter.Limit++
 	items, err := s.Repo.ListBatchImageItemsForOwner(ctx, owner.UserID, owner.APIKeyID, batchID, filter)
 	if err != nil {
 		return nil, err
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
 	}
 	data := make([]BatchImagePublicItem, 0, len(items))
 	for _, item := range items {
@@ -748,7 +762,7 @@ func (s *BatchImagePublicService) ListItems(ctx context.Context, owner BatchImag
 	return &BatchImagePublicItemsResponse{
 		Object:  "list",
 		Data:    data,
-		HasMore: len(data) == filter.Limit,
+		HasMore: hasMore,
 	}, nil
 }
 

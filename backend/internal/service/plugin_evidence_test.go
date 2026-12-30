@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	pluginv1 "github.com/Wei-Shaw/sub2api/pkg/pluginapi/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/metadata"
@@ -93,13 +95,14 @@ func TestPluginProbeTrafficMetadataSurvivesRatePolicy(t *testing.T) {
 	require.False(t, pluginv1.IsProbeTraffic(metadata.NewIncomingContext(t.Context(), md)))
 }
 
-// Runs the local unsigned candidate through the existing host process launcher,
-// checksum check and gRPC transport. It never installs into the live manager.
-func TestPluginEvidenceCandidateProcess(t *testing.T) {
-	binary := os.Getenv("SUB2API_TEST_EVIDENCE_BINARY")
+// Exercise the real host broker in a temporary installation, with loopback-only upstreams.
+func newCookiePinTestHost(t *testing.T, binaryEnv string) (*PluginManager, *PluginInstallation) {
+	t.Helper()
+	binary := os.Getenv(binaryEnv)
 	if binary == "" {
-		t.Skip("set SUB2API_TEST_EVIDENCE_BINARY to the locally built candidate")
+		t.Skipf("set %s to the locally built Cookie Pin candidate", binaryEnv)
 	}
+	require.True(t, filepath.IsAbs(binary))
 	file, err := os.Open(binary)
 	require.NoError(t, err)
 	hash := sha256.New()
@@ -111,19 +114,34 @@ func TestPluginEvidenceCandidateProcess(t *testing.T) {
 	var manifest PluginManifest
 	require.NoError(t, json.Unmarshal(raw, &manifest))
 	// A short socket-only root avoids macOS Unix socket path-length limits.
-	root, err := os.MkdirTemp("/tmp", "s2-evidence-")
+	root, err := os.MkdirTemp("/tmp", "s2-pin-")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	socket := filepath.Join(root, "runtime")
-	require.NoError(t, os.Mkdir(socket, 0700))
-	installation := &PluginInstallation{
-		PluginKey: "lyunlong.codex.lb-cookie-pin", Version: manifest.Version,
-		BinaryPath: binary, BinarySHA256: hex.EncodeToString(hash.Sum(nil)),
-	}
+	installation := enabledBridgeInstallation()
+	installation.PluginKey = manifest.ID
+	installation.Version = manifest.Version
+	installation.BinaryPath = binary
+	installation.BinarySHA256 = hex.EncodeToString(hash.Sum(nil))
+	manager := NewPluginManager(&bridgeStatusRepo{installations: []*PluginInstallation{installation}}, nil, testPluginConfig(root, false), PluginHostInfo{})
+	manager.tlsProfiles = &TLSFingerprintProfileService{}
+	manager.rateLimitService = &RateLimitService{accountRepo: struct{ AccountRepository }{}}
+	transport := &http.Transport{}
+	t.Cleanup(transport.CloseIdleConnections)
+	manager.httpUpstream = hostHTTPUpstreamFixture{call: func(req *http.Request, proxy string, id int64, concurrency int, _ *tlsfingerprint.Profile) (*http.Response, error) {
+		if req.URL.Hostname() != "127.0.0.1" || proxy != "" || id != 42 || concurrency != 1 {
+			return nil, errors.New("unexpected Cookie Pin host binding")
+		}
+		return transport.RoundTrip(req)
+	}}
+	return manager, installation
+}
+
+func TestPluginEvidenceCandidateProcess(t *testing.T) {
+	manager, installation := newCookiePinTestHost(t, "SUB2API_TEST_EVIDENCE_BINARY")
 	var runtime *pluginRuntime
 	launch := func() {
 		var err error
-		runtime, err = startPluginRuntime(t.Context(), installation, 10*time.Second, socket, nil)
+		runtime, err = manager.newRuntime(t.Context(), installation)
 		require.NoError(t, err)
 	}
 	launch()

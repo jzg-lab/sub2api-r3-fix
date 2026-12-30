@@ -262,7 +262,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
-import { formatDateTime, formatDateTimeLocalInput, parseDateTimeLocalInput } from '@/utils/format'
+import { formatDateTime, formatDateTimeLocalInput, parseDateTimeLocalInput, changedDateTimeLocalInput } from '@/utils/format'
 import type { AdminGroup, Announcement, AnnouncementTargeting } from '@/types'
 import type { Column } from '@/components/common/types'
 
@@ -512,19 +512,10 @@ function buildUpdatePayload(original: Announcement) {
   if (form.status !== original.status) payload.status = form.status
   if (form.notify_mode !== (original.notify_mode || 'silent')) payload.notify_mode = form.notify_mode
 
-  // starts_at / ends_at: distinguish unchanged vs clear(0) vs set
-  const originalStarts = original.starts_at ? Math.floor(new Date(original.starts_at).getTime() / 1000) : null
-  const originalEnds = original.ends_at ? Math.floor(new Date(original.ends_at).getTime() / 1000) : null
-
-  const newStarts = parseDateTimeLocalInput(form.starts_at_str)
-  const newEnds = parseDateTimeLocalInput(form.ends_at_str)
-
-  if (newStarts !== originalStarts) {
-    payload.starts_at = newStarts === null ? 0 : newStarts
-  }
-  if (newEnds !== originalEnds) {
-    payload.ends_at = newEnds === null ? 0 : newEnds
-  }
+  const starts = changedDateTimeLocalInput(form.starts_at_str, original.starts_at)
+  const ends = changedDateTimeLocalInput(form.ends_at_str, original.ends_at)
+  if (starts !== undefined) payload.starts_at = starts
+  if (ends !== undefined) payload.ends_at = ends
 
   // targeting: do shallow compare by JSON
   if (JSON.stringify(form.targeting ?? {}) !== JSON.stringify(original.targeting ?? {})) {
@@ -535,6 +526,7 @@ function buildUpdatePayload(original: Announcement) {
 }
 
 async function handleSave() {
+  if (saving.value) return
   // Frontend validation for targeting (to avoid ANNOUNCEMENT_INVALID_TARGET)
   const anyOf = form.targeting?.any_of ?? []
   if (anyOf.length > 50) {

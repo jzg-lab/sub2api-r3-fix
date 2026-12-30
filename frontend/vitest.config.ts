@@ -4,6 +4,8 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
+  // The public legal page and admin confirmation render the repository's actual documents.
+  server: { fs: { allow: [__dirname, resolve(__dirname, '../docs/legal')] } },
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),

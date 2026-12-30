@@ -11327,6 +11327,7 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  if (loading.value || loadFailed.value || saving.value) return;
   if (form.redeem_shop.enabled && !isShopUrl(form.redeem_shop.url)) {
     activeTab.value = "general";
     appStore.showError(t("admin.settings.redeemShop.invalid"));

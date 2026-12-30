@@ -298,6 +298,7 @@ historyBindingProtected: '此代理仍被当前或历史 OpenAI 授权记录引�
       deleteAll: '全部删除',
       generateCodesTitle: '生成兑换码',
       generatedSuccessfully: '生成成功',
+      alreadyGenerated: '这批兑换码已生成，请在列表中查看，无需再次生成。',
       codesCreated: '已创建 {count} 个兑换码',
       codeType: '类型',
       amount: '金额 ($)',
