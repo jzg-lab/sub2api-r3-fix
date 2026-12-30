@@ -245,6 +245,7 @@ export default {
       testing: 'Testing...',
       success: 'Connection Successful',
       testConnection: 'Test Connection',
+      invalidResponse: 'Invalid setup response. Check that the service is ready.',
       installing: 'Installing...',
       completeInstallation: 'Complete Installation',
       completed: 'Installation completed!',

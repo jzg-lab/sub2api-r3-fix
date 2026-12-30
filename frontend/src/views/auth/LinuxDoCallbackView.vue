@@ -243,6 +243,7 @@ import PendingOAuthCreateAccountForm, {
   type PendingOAuthCreateAccountPayload
 } from '@/components/auth/PendingOAuthCreateAccountForm.vue'
 import { apiClient } from '@/api/client'
+import { isCreateAccountRecoveryError } from '@/utils/authError'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   completeLinuxDoOAuthRegistration,
@@ -309,7 +310,7 @@ watch(invitationError, value => {
 })
 
 watch(accountActionError, value => {
-  if (value) {
+  if (value && !needsCreateAccount.value) {
     appStore.showError(value)
   }
 })
@@ -545,30 +546,6 @@ function getRequestErrorMessage(error: unknown, fallback: string): string {
   return err.response?.data?.detail || err.response?.data?.message || err.message || fallback
 }
 
-function isCreateAccountRecoveryError(error: unknown): boolean {
-  const data = (error as {
-    response?: {
-      data?: {
-        reason?: string
-        error?: string
-        code?: string
-        step?: string
-        intent?: string
-      }
-    }
-  }).response?.data
-  const states = [data?.reason, data?.error, data?.code, data?.step, data?.intent]
-    .map(value => value?.trim().toLowerCase())
-    .filter((value): value is string => Boolean(value))
-
-  return states.includes('email_exists') ||
-    states.includes('bind_login_required') ||
-    states.includes('bind_login') ||
-    states.includes('adopt_existing_user_by_email') ||
-    states.includes('existing_account_required') ||
-    states.includes('existing_account_binding_required')
-}
-
 async function finalizeCompletion(completion: PendingOAuthExchangeResponse, redirect: string) {
   if (getOAuthCompletionKind(completion) === 'bind') {
     const bindRedirect = sanitizeRedirectPath(completion.redirect || '/profile')
@@ -705,6 +682,7 @@ async function handleCreateAccount(payload: PendingOAuthCreateAccountPayload) {
 }
 
 async function handleBindLogin() {
+  if (isSubmitting.value) return
   accountActionError.value = ''
   const email = bindLoginEmail.value.trim()
   const password = bindLoginPassword.value
@@ -726,6 +704,7 @@ async function handleBindLogin() {
 }
 
 async function handleSubmitTotpChallenge() {
+  if (isSubmitting.value) return
   totpError.value = ''
   const code = totpCode.value.trim()
   if (!totpTempToken.value || code.length !== 6) return

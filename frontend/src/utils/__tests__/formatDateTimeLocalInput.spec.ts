@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  changedDateTimeLocalInput,
   formatDateTimeLocalInput,
   getBrowserTimeZone,
   parseDateTimeLocalInput
@@ -36,6 +37,22 @@ describe('parseDateTimeLocalInput', () => {
     const expected = Math.floor(new Date(2026, 7, 30, 7, 24, 10, 120).getTime() / 1000)
 
     expect(parseDateTimeLocalInput('2026-08-30T07:24:10.12')).toBe(expected)
+  })
+})
+
+describe('changedDateTimeLocalInput', () => {
+  const original = new Date(2026, 7, 30, 7, 24, 59, 999).toISOString()
+
+  it('omits an unchanged local minute, keeping the server timestamp intact', () => {
+    expect(changedDateTimeLocalInput('2026-08-30T07:24', original)).toBeUndefined()
+    expect(changedDateTimeLocalInput('', null)).toBeUndefined()
+  })
+
+  it('distinguishes an explicit removal from invalid input and a new local date', () => {
+    expect(changedDateTimeLocalInput('', original)).toBe(0)
+    expect(changedDateTimeLocalInput('2026-02-30T07:24', original)).toBeUndefined()
+    expect(changedDateTimeLocalInput('2026-08-30T07:25', original))
+      .toBe(new Date(2026, 7, 30, 7, 25).getTime() / 1000)
   })
 })
 

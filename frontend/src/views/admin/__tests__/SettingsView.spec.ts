@@ -79,7 +79,7 @@ const {
   showSuccess: vi.fn(),
 }));
 
-const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
+const localeRef = await vi.hoisted(async () => (await import("vue")).ref("zh-CN"));
 
 vi.mock("@/api/admin/adminAccessKeys", () => ({
   list: vi.fn().mockResolvedValue({ items: [], permissions: [] }),
@@ -152,10 +152,6 @@ vi.mock("@/composables/useClipboard", () => ({
   useClipboard: () => ({
     copyToClipboard: vi.fn(),
   }),
-}));
-
-vi.mock("@/utils/apiError", () => ({
-  extractApiErrorMessage: () => "error",
 }));
 
 vi.mock("vue-i18n", async () => {
@@ -565,6 +561,7 @@ function mountView() {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: true,
         Select: SelectStub,
         Toggle: ToggleStub,
         Icon: true,
@@ -735,6 +732,36 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     fetchPublicSettings.mockResolvedValue(undefined);
     adminSettingsFetch.mockResolvedValue(undefined);
+  });
+
+  it("never replaces settings with form defaults after an initial read failure", async () => {
+    getSettings.mockRejectedValueOnce(new Error("settings unavailable"));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(showError).toHaveBeenCalledWith("settings unavailable");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(updateWebSearchEmulationConfig).not.toHaveBeenCalled();
+    expect(showSuccess).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("processes one save at a time, reports failure and allows a deliberate retry", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    updateSettings.mockRejectedValueOnce(new Error("settings conflict"));
+    const form = wrapper.get("form");
+    await Promise.all([form.trigger("submit"), form.trigger("submit")]);
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(showError).toHaveBeenCalledWith("settings conflict");
+    expect(showSuccess).not.toHaveBeenCalled();
+    await form.trigger("submit");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(2);
+    expect(showSuccess).toHaveBeenCalledOnce();
+    wrapper.unmount();
   });
 
   it("loads and saves the default recharge tab even when payments are off", async () => {

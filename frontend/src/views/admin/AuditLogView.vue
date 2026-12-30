@@ -325,6 +325,7 @@
         <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.audit.clearConfirm.totpHint') }}</p>
         <input
           v-model.trim="clearTotpCode"
+          :disabled="clearing"
           type="text"
           inputmode="numeric"
           maxlength="6"
@@ -534,16 +535,22 @@ function buildQuery() {
   }
 }
 
+let listRequest = 0
 async function fetchLogs() {
+  const request = ++listRequest
   loading.value = true
   try {
     const res = await adminAPI.audit.list(buildQuery())
+    if (request !== listRequest) return
     logs.value = res.items
     total.value = res.total
   } catch (err: any) {
+    if (request !== listRequest) return
+    logs.value = []
+    total.value = 0
     appStore.showError(err?.message || t('admin.audit.loadFailed'))
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -582,17 +589,21 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref<AuditLog | null>(null)
 
+let detailRequest = 0
 async function openDetail(id: number) {
+  const request = ++detailRequest
   detailVisible.value = true
   detailLoading.value = true
   detail.value = null
   try {
-    detail.value = await adminAPI.audit.get(id)
+    const result = await adminAPI.audit.get(id)
+    if (request === detailRequest && detailVisible.value) detail.value = result
   } catch (err: any) {
+    if (request !== detailRequest || !detailVisible.value) return
     appStore.showError(err?.message || t('admin.audit.loadFailed'))
     detailVisible.value = false
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -643,7 +654,7 @@ function cancelClearTotp() {
 }
 
 async function submitClear() {
-  if (clearTotpCode.value.length !== 6) return
+  if (clearing.value || clearTotpCode.value.length !== 6) return
   clearing.value = true
   try {
     const res = await adminAPI.audit.clear(clearTotpCode.value)

@@ -228,7 +228,7 @@ const submit = async (wrapper: ReturnType<typeof mountView>) => {
   return updateGroup.mock.calls[0][1];
 };
 
-describe("GroupsView OpenAI forced service tier", () => {
+describe("GroupsView forms and OpenAI forced service tier", () => {
   beforeEach(() => {
     localStorage.clear();
     listGroups.mockReset();
@@ -244,6 +244,59 @@ describe("GroupsView OpenAI forced service tier", () => {
     getCapacitySummary.mockResolvedValue([]);
     getLiveCapability.mockResolvedValue({ supported: false });
     updateGroup.mockResolvedValue({});
+  });
+
+  it("edits only the subscription template and distinguishes unlimited from a small decimal quota", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup, name: "Plan", platform: "subscription", subscription_type: "subscription",
+      daily_limit_usd: 1.25, weekly_limit_usd: 20, monthly_limit_usd: null,
+    });
+    expect(wrapper.find("#edit-group-form").exists()).toBe(false);
+    const form = wrapper.get("#subscription-template-form");
+    const [daily, , monthly] = form.findAll("input[type=number]");
+    await daily.setValue("");
+    await monthly.setValue("0.00000001");
+    await form.get("select").setValue("inactive");
+    await form.get("input[type=text]").setValue("  Revised  ");
+    updateGroup.mockRejectedValueOnce(new Error("offline"));
+    await Promise.all([form.trigger("submit"), form.trigger("submit")]);
+    await flushPromises();
+    expect(updateGroup).toHaveBeenCalledExactlyOnceWith(42, {
+      name: "Revised", status: "inactive", description: "",
+      daily_limit_usd: null, weekly_limit_usd: 20, monthly_limit_usd: 0.00000001,
+    });
+    expect(wrapper.find("#subscription-template-form").exists()).toBe(true);
+    await form.trigger("submit");
+    await flushPromises();
+    expect(updateGroup).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("#subscription-template-form").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("submits one group creation and preserves a free rate", async () => {
+    listGroups.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 });
+    createGroup.mockResolvedValue({ ...sourceGroup, id: 52 });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger("click");
+    const form = wrapper.get("#create-group-form");
+    await form.trigger("submit");
+    expect(createGroup).not.toHaveBeenCalled();
+    await form.get("input[type=text]").setValue("Trial");
+    await form.get("input[type=number]").setValue("0");
+    await Promise.all([form.trigger("submit"), form.trigger("submit")]);
+    await flushPromises();
+    expect(createGroup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: "Trial", rate_multiplier: 0 }));
+    wrapper.unmount();
+  });
+
+  it("does not submit a group update twice while the first save is pending", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+    const form = wrapper.get("#edit-group-form");
+    await Promise.all([form.trigger("submit"), form.trigger("submit")]);
+    await flushPromises();
+    expect(updateGroup).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
   });
 
   it("shows both switches off for a group that follows the client", async () => {

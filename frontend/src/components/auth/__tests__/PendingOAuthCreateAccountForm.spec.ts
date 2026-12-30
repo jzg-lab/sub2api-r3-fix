@@ -108,9 +108,11 @@ describe('PendingOAuthCreateAccountForm', () => {
     await flushPromises()
     await wrapper.get('[data-testid="oidc-create-account-password"]').setValue('secret-123')
     await wrapper.get('[data-testid="oidc-create-account-verify-code"]').setValue('246810')
-    await wrapper.get('[data-testid="oidc-create-account-send-code"]').trigger('click')
+    const send = wrapper.get('[data-testid="oidc-create-account-send-code"]')
+    await Promise.all([send.trigger('click'), send.trigger('click')])
     await flushPromises()
-    await wrapper.get('[data-testid="oidc-create-account-submit"]').trigger('click')
+    const form = wrapper.get('form')
+    await Promise.all([form.trigger('submit'), form.trigger('submit')])
     await flushPromises()
 
     expect(verifyAction).toHaveBeenCalledTimes(2)

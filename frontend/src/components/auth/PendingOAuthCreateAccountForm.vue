@@ -169,6 +169,7 @@ const captchaEnabled = computed(
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let disposed = false
+let verifyingSubmission = false
 
 watch(
   () => props.initialEmail,
@@ -263,6 +264,7 @@ async function acquireActionProof(): Promise<boolean> {
 }
 
 async function handleSendCode() {
+  if (isSendingCode.value || props.isSubmitting || verifyingSubmission || countdown.value > 0) return
   const trimmedEmail = email.value.trim()
   if (!trimmedEmail) {
     return
@@ -273,15 +275,12 @@ async function handleSendCode() {
     return
   }
 
-  if (!(await acquireActionProof())) {
-    return
-  }
-
   isSendingCode.value = true
   sendCodeError.value = ''
   sendCodeSuccess.value = false
 
   try {
+    if (!(await acquireActionProof()) || disposed) return
     const response = await sendPendingOAuthVerifyCode({
       email: trimmedEmail,
       turnstile_token:
@@ -303,6 +302,7 @@ async function handleSendCode() {
 }
 
 async function handleSubmit() {
+  if (verifyingSubmission || props.isSubmitting || isSendingCode.value) return
   const trimmedEmail = email.value.trim()
   if (!trimmedEmail || password.value.length < 6) {
     return
@@ -316,8 +316,11 @@ async function handleSubmit() {
     return
   }
 
-  if (!(await acquireActionProof())) {
-    return
+  verifyingSubmission = true
+  try {
+    if (!(await acquireActionProof()) || disposed) return
+  } finally {
+    verifyingSubmission = false
   }
 
   emit('submit', {

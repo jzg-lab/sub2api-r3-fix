@@ -292,6 +292,44 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
+  it.each(['success', 'failure'])('does not change the edit target after a late %s for another account', async outcome => {
+    const next = { ...listRow, id: 99, name: 'second account' }
+    listAccounts.mockResolvedValueOnce({ items: [listRow, next], total: 2, page: 1, page_size: 20, pages: 1 })
+    let finish!: (value: unknown) => void
+    let fail!: (error: Error) => void
+    getById.mockReturnValueOnce(new Promise((resolve, reject) => { finish = resolve; fail = reject }))
+      .mockResolvedValueOnce({ ...fullAccount, ...next })
+    const wrapper = mountView()
+    await flushPromises()
+    const edits = wrapper.findAll('button').filter(button => button.text().includes('common.edit'))
+    await edits[0].trigger('click')
+    await edits[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="edit-account"]').text()).toBe('second account')
+    if (outcome === 'success') finish(fullAccount)
+    else fail(new Error('obsolete'))
+    await flushPromises()
+    expect(wrapper.get('[data-test="edit-account"]').text()).toBe('second account')
+    expect(showError).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('shares an in-flight read but opens only the most recently selected action', async () => {
+    let finish!: (value: unknown) => void
+    getById.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    const menu = wrapper.getComponent(AccountActionMenu)
+    menu.vm.$emit('test', listRow)
+    menu.vm.$emit('stats', listRow)
+    finish(fullAccount)
+    await flushPromises()
+    expect(getById).toHaveBeenCalledExactlyOnceWith(42)
+    expect(wrapper.get('[data-test="test-account"]').text()).toBe('')
+    expect(wrapper.get('[data-test="stats-account"]').text()).toBe('compact row')
+    wrapper.unmount()
+  })
+
   it('shows the warning and patches the account after a partial Antigravity refresh', async () => {
     refreshCredentials.mockResolvedValue({
       account: { ...fullAccount, name: 'refreshed account' },

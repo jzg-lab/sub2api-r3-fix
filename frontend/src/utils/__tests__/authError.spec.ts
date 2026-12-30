@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { buildAuthErrorMessage } from '@/utils/authError'
+import { buildAuthErrorMessage, isCreateAccountRecoveryError } from '@/utils/authError'
+
+it('only offers account binding for structured recovery states', () => {
+  expect(isCreateAccountRecoveryError(null)).toBe(false)
+  expect(isCreateAccountRecoveryError('email_exists')).toBe(false)
+  expect(isCreateAccountRecoveryError({ message: 'bind_login', code: 409 })).toBe(false)
+  expect(isCreateAccountRecoveryError({ response: { data: { intent: ' BIND_LOGIN ' } } })).toBe(true)
+  expect(isCreateAccountRecoveryError({ step: 'existing_account_binding_required' })).toBe(true)
+})
 
 describe('buildAuthErrorMessage', () => {
   it('prefers response detail message when available', () => {

@@ -957,7 +957,7 @@ router.beforeEach(async (to, _from, next) => {
   if (to.path === '/setup') {
     try {
       const status = await getSetupStatus()
-      if (!status.needs_setup) {
+      if (status.needs_setup === false) {
         next(resolveCompletedSetupRedirectPath(authStore.isAuthenticated, authStore.isAdmin))
         return
       }

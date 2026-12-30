@@ -1,18 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { onUnmounted } from 'vue'
 import { useTableLoader } from '@/composables/useTableLoader'
-
-// Mock @vueuse/core 的 useDebounceFn
-vi.mock('@vueuse/core', () => ({
-  useDebounceFn: (fn: Function, ms: number) => {
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const debounced = (...args: any[]) => {
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => fn(...args), ms)
-    }
-    debounced.cancel = () => { if (timer) clearTimeout(timer) }
-    return debounced
-  },
-}))
 
 // Mock Vue 的 onUnmounted（composable 外使用时会报错）
 vi.mock('vue', async () => {
@@ -192,6 +180,34 @@ describe('useTableLoader', () => {
   // --- 请求取消 ---
 
   describe('请求取消', () => {
+    it('慢请求即使忽略取消信号也不能覆盖新筛选的列表和分页', async () => {
+      let finish!: (value: unknown) => void
+      const fetchFn = createMockFetchFn([{ id: 22 }], 1, 1)
+        .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const { load, items, pagination, params } = useTableLoader({ fetchFn, initialParams: { search: 'old' } })
+      const earlier = load()
+      params.search = 'new'
+      await load()
+      finish({ items: [{ id: 11 }], total: 100, pages: 5 })
+      await earlier
+
+      expect(items.value).toEqual([{ id: 22 }])
+      expect(pagination).toMatchObject({ total: 1, pages: 1 })
+    })
+
+    it('卸载后丢弃防抖中的搜索和途中的旧响应', async () => {
+      const fetchFn = createMockFetchFn([{ id: 11 }], 1, 1)
+      const { load, items, debouncedReload } = useTableLoader({ fetchFn })
+      const loading = load()
+      debouncedReload()
+      vi.mocked(onUnmounted).mock.calls.at(-1)![0]()
+      await loading
+      await vi.runAllTimersAsync()
+
+      expect(fetchFn).toHaveBeenCalledTimes(1)
+      expect(items.value).toEqual([])
+    })
+
     it('新请求取消前一个未完成的请求', async () => {
       let callCount = 0
       const fetchFn = vi.fn((_page, _size, _params, options) => {

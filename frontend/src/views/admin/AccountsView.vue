@@ -2097,18 +2097,22 @@ const cols = computed(() =>
   )
 )
 
-const accountDetailLoading = new Set<number>()
-const loadAccountDetails = async (account: Pick<AccountListItem, 'id'>): Promise<Account | null> => {
-  if (accountDetailLoading.has(account.id)) return null
-  accountDetailLoading.add(account.id)
+let detailRequest = 0
+const accountDetails = new Map<number, Promise<Account>>()
+const loadAccountDetails = async ({ id }: Pick<AccountListItem, 'id'>): Promise<Account | null> => {
+  const request = ++detailRequest
   try {
-    return await adminAPI.accounts.getById(account.id)
+    const pending = accountDetails.get(id) ?? adminAPI.accounts.getById(id)
+    accountDetails.set(id, pending)
+    const account = await pending
+    return request === detailRequest ? account : null
   } catch (error) {
+    if (request !== detailRequest) return null
     console.error('Failed to load account details:', error)
     appStore.showError(extractApiErrorMessage(error, t('common.error')))
     return null
   } finally {
-    accountDetailLoading.delete(account.id)
+    accountDetails.delete(id)
   }
 }
 
@@ -2847,6 +2851,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  detailRequest++
   upstreamBillingRateAbortController?.abort()
   invalidateBatchedUsageRequests()
   window.removeEventListener('scroll', handleScroll, true)

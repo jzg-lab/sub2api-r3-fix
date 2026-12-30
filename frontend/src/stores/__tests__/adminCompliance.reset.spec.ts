@@ -5,7 +5,7 @@ import { useAdminComplianceStore } from '../adminCompliance'
 
 const api = vi.hoisted(() => ({ getStatus: vi.fn(), accept: vi.fn() }))
 vi.mock('@/api/admin/compliance', () => ({ default: api }))
-vi.mock('@/i18n', () => ({ getLocale: () => 'en' }))
+vi.mock('@/i18n', () => ({ getLocale: () => 'en', i18n: { global: { t: (key: string) => key } } }))
 
 function status(required: boolean, version = 'current'): AdminComplianceStatus {
   return {
@@ -80,4 +80,56 @@ it('still updates compliance status during a normal fetch and acceptance', async
   expect(api.accept).toHaveBeenCalledWith({ phrase: 'test', language: 'en' })
   expect(store.status).toEqual(status(false))
   expect(store.shouldShow).toBe(false)
+})
+
+it('a status read that started before a 423 cannot dismiss the notice', async () => {
+  const pending = deferred()
+  api.getStatus.mockReturnValueOnce(pending.promise)
+  const store = useAdminComplianceStore()
+  const read = store.fetchStatus()
+  store.requireAcknowledgement({ version: 'updated' })
+  pending.resolve(status(false, 'old'))
+  await read
+  expect(store.shouldShow).toBe(true)
+  expect(store.status?.version).toBe('updated')
+  expect(store.loading).toBe(false)
+})
+
+it('an incomplete read keeps the existing notice open and can be retried', async () => {
+  const store = useAdminComplianceStore()
+  store.requireAcknowledgement({ version: 'current' })
+  api.getStatus.mockResolvedValueOnce({}).mockResolvedValueOnce(status(false))
+  await expect(store.fetchStatus()).rejects.toThrow('adminCompliance.invalidStatus')
+  expect(store.loading).toBe(false)
+  expect(store.shouldShow).toBe(true)
+  await store.fetchStatus()
+  expect(store.shouldShow).toBe(false)
+})
+
+it('a previous acceptance cannot dismiss a newer document', async () => {
+  const pending = deferred()
+  api.accept.mockReturnValueOnce(pending.promise)
+  const store = useAdminComplianceStore()
+  store.requireAcknowledgement({ version: 'old' })
+  const accept = store.accept('test')
+  store.requireAcknowledgement({ version: 'current' })
+  pending.resolve(status(false, 'old'))
+  await accept
+  expect(store.shouldShow).toBe(true)
+  expect(store.status?.version).toBe('current')
+  expect(store.submitting).toBe(false)
+})
+
+it('a slow status read cannot reopen an already acknowledged version', async () => {
+  const pending = deferred()
+  api.getStatus.mockReturnValueOnce(pending.promise)
+  api.accept.mockResolvedValueOnce(status(false))
+  const store = useAdminComplianceStore()
+  store.requireAcknowledgement()
+  const read = store.fetchStatus()
+  await store.accept('test')
+  pending.resolve(status(true, 'old'))
+  await read
+  expect(store.shouldShow).toBe(false)
+  expect(store.loading).toBe(false)
 })

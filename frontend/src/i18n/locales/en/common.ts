@@ -135,6 +135,7 @@ export default {
     logout: 'Log out',
     accept: 'Acknowledge and Continue',
     accepted: 'Compliance acknowledgment recorded',
+    invalidStatus: 'Unable to verify compliance status. Please try again.',
     acceptFailed: 'Failed to submit acknowledgment'
   },
 

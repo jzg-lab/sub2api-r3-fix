@@ -31,6 +31,7 @@ import PendingOAuthCreateAccountForm, {
   type PendingOAuthCreateAccountPayload
 } from '@/components/auth/PendingOAuthCreateAccountForm.vue'
 import { apiClient } from '@/api/client'
+import { extractApiErrorCode } from '@/utils/apiError'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   persistOAuthTokenContext,
@@ -113,8 +114,7 @@ async function handleCreateAccount(payload: PendingOAuthCreateAccountPayload) {
     accountActionError.value = t('auth.loginFailed')
   } catch (e: unknown) {
     // 全局"开放注册"关闭且未开启钉钉企业模式豁免时，引导用户去绑定已有账户而非死路
-    const err = e as { response?: { data?: { reason?: string } } }
-    if (err.response?.data?.reason === 'REGISTRATION_DISABLED') {
+    if (extractApiErrorCode(e) === 'REGISTRATION_DISABLED') {
       appStore.showInfo(t('auth.dingtalk.registrationDisabledRedirectToBind'))
       navigateToBindLogin(payload.email)
       return

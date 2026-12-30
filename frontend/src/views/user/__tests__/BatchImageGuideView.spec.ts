@@ -1,0 +1,369 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { viewGlobals } from '@/__tests__/view'
+import { apiClient } from '@/api/client'
+import zh from '@/i18n/locales/zh'
+import SearchInput from '@/components/common/SearchInput.vue'
+import Select from '@/components/common/Select.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import BatchImageGuideView from '../BatchImageGuideView.vue'
+
+const toast = vi.hoisted(() => ({ fetchPublicSettings: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => toast }))
+enableAutoUnmount(afterEach)
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+const labels = zh.batchImage
+const key = (id: number) => ({ id, name: 'key-' + id, key: 'fixture-' + id, status: 'active', group: {
+  platform: id === 3 ? 'openai' : 'gemini', allow_batch_image_generation: id !== 4
+} })
+const queued = { id: 'test-1', model: 'gemini-pro-image', task_name: 'demo', status: 'queued', item_count: 2,
+  success_count: 0, fail_count: 0, created_at: 1780880000, estimated_cost: 2, hold_amount: 2, actual_cost: 0 }
+const url = location.origin + '/v1/images/batches'
+
+async function open(models = vi.fn().mockResolvedValue(['gemini-pro-image', 'gemini-pro-image', ' ']), create = true) {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { items: [key(1), key(2), key(3), key(4), { ...key(5), status: 'inactive' }] } })
+  const gateway = vi.fn(async (path: string, options: RequestInit) => {
+    if (path.endsWith('/models')) return Response.json({ data: (await models()).map((id: string) => ({ id })) })
+    return Response.json(options.method === 'POST' ? queued : { data: [] })
+  })
+  vi.stubGlobal('fetch', gateway)
+  const global = viewGlobals()
+  const page = mount(BatchImageGuideView, { global: { ...global, stubs: {
+    ...global.stubs, Select: true, SearchInput: true, teleport: true,
+    DataTable: { props: ['data'], template: '<div v-for="row in data" :key="row.id" :data-job="row.id"><slot name="cell-id" :row="row"/></div>' }
+  } } })
+  const button = (text: string) => page.findAll('button').find(b => b.text() === text)!
+  await flushPromises()
+  if (create) await button(labels.actions.createJob).trigger('click')
+  return { page, button, gateway }
+}
+
+it('only uses eligible Gemini keys and ignores a late model list for the previous key', async () => {
+  let resolve!: (names: string[]) => void
+  const models = vi.fn().mockReturnValueOnce(new Promise(done => { resolve = done })).mockResolvedValueOnce(['m2', 'm2', ''])
+  const { page, gateway } = await open(models)
+  const [keys, model] = page.findAll('[role=dialog] select')
+  expect(keys.findAll('option').map(o => o.element.value)).toEqual(['0', '1', '2'])
+  await keys.setValue('2')
+  await flushPromises()
+  resolve(['m1'])
+  await flushPromises()
+  expect(model.element.value).toBe('m2')
+  expect(model.findAll('option').filter(o => o.element.value)).toHaveLength(1)
+  expect(gateway.mock.calls.filter(([path]) => path.endsWith('/models')).map(([, init]) => init.headers)).toEqual([
+    { Authorization: 'Bearer fixture-1' }, { Authorization: 'Bearer fixture-2' }
+  ])
+  expect(page.html()).not.toContain('fixture-2')
+})
+
+it('posts one batch with normalized unique IDs, the pending draft and an idempotency key', async () => {
+  const { page, button, gateway } = await open()
+  const dialog = page.get('[role=dialog]')
+  const [name, id] = dialog.findAll('input:not([type=file])')
+  await name.setValue('  demo  ')
+  await id.setValue('sample 1')
+  await dialog.get('textarea').setValue('  sunrise  ')
+  await dialog.get('.batch-output-count-select').setValue('3')
+  await button(zh.common.add).trigger('click')
+  await id.setValue('sample 1')
+  await dialog.get('textarea').setValue(' sunset ')
+  const submit = button(labels.actions.submitJob)
+  await Promise.all([submit.trigger('click'), submit.trigger('click')])
+  await flushPromises()
+  const posts = gateway.mock.calls.filter(([, options]) => options.method === 'POST')
+  expect(posts).toHaveLength(1)
+  const [path, request] = posts[0]
+  expect(path).toBe(url)
+  expect(request.headers).toMatchObject({ Authorization: 'Bearer fixture-1', 'Idempotency-Key': expect.stringMatching(/^sub2api-ui-.+/) })
+  expect(JSON.parse(String(request.body))).toEqual({
+    model: 'gemini-pro-image', task_name: 'demo', image_size: '1K', response_mime_type: 'image/png',
+    items: [{ custom_id: 'sample_1', prompt: 'sunrise', output_count: 3 }, { custom_id: 'sample_1_2', prompt: 'sunset' }]
+  })
+  expect(toast.showSuccess).toHaveBeenCalledOnce()
+  expect(gateway.mock.calls.some(([target]) => target === url + '/test-1/items')).toBe(true)
+})
+
+it('rejects a missing catalogue before sending a job', async () => {
+  const { page, button, gateway } = await open(vi.fn().mockResolvedValue([]))
+  await page.get('[role=dialog] textarea').setValue('sample')
+  await button(labels.actions.submitJob).trigger('click')
+  expect(button(labels.actions.submitJob).attributes('disabled')).toBeDefined()
+  expect(gateway.mock.calls.some(([, options]) => options.method === 'POST')).toBe(false)
+})
+
+it('reuses the same batch and hold when a successful response is lost, even with a default task name', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { page, button, gateway } = await open()
+  await page.get('[role=dialog] textarea').setValue('sunrise')
+  const accepted = new Map<string, BodyInit>()
+  let lost = true
+  gateway.mockImplementation(async (path, request) => {
+    if (path !== url) return Response.json({ data: [] })
+    const id = new Headers(request.headers).get('Idempotency-Key')!
+    expect(id).toBeTruthy()
+    if (accepted.has(id)) expect(request.body).toBe(accepted.get(id))
+    accepted.set(id, request.body!)
+    if (lost) {
+      lost = false
+      throw new TypeError('response lost')
+    }
+    return Response.json(queued)
+  })
+  const submit = button(labels.actions.submitJob)
+  await submit.trigger('click')
+  await flushPromises()
+  expect(toast.showSuccess).not.toHaveBeenCalled()
+  expect(page.get('[role=dialog]').text()).toContain('sunrise')
+  vi.setSystemTime(Date.now() + 60000)
+  await submit.trigger('click')
+  await flushPromises()
+  expect(toast.showSuccess).toHaveBeenCalledOnce()
+  expect(accepted.size).toBe(1)
+})
+
+it('allocates a fresh request after editing the draft and explains an insufficient balance without claiming success', async () => {
+  const { page, button, gateway } = await open()
+  const dialog = page.get('[role=dialog]')
+  await dialog.get('textarea').setValue('forest')
+  gateway.mockRejectedValueOnce(new TypeError('response lost'))
+    .mockResolvedValueOnce(Response.json({ error: { code: 'BATCH_IMAGE_INSUFFICIENT_BALANCE' } }, { status: 402 }))
+  const submit = button(labels.actions.submitJob)
+  await submit.trigger('click')
+  await flushPromises()
+  await dialog.get('textarea').setValue('sea')
+  await submit.trigger('click')
+  await flushPromises()
+  expect(toast.showError).toHaveBeenLastCalledWith(expect.stringContaining(labels.messages.insufficientBalance))
+  expect(toast.showSuccess).not.toHaveBeenCalled()
+  expect(submit.attributes('disabled')).toBeUndefined()
+  await submit.trigger('click')
+  await flushPromises()
+  const posts = gateway.mock.calls.filter(([path]) => path === url)
+  expect(posts).toHaveLength(3)
+  expect(new Set(posts.map(([, init]) => new Headers(init.headers).get('Idempotency-Key'))).size).toBe(3)
+  expect(JSON.parse(String(posts[2][1].body)).items.map((item: { prompt: string }) => item.prompt)).toEqual(['forest', 'sea'])
+})
+
+it.each([
+  [408, undefined, true],
+  [502, 'BATCH_IMAGE_QUEUE_FAILED', true],
+  [502, 'BATCH_IMAGE_BILLING_HOLD_FAILED', false],
+  [502, 'BATCH_IMAGE_PROVIDER_SUBMIT_FAILED', false],
+])('retries HTTP %i (%s) with the prior key only if acceptance is unclear', async (status, code, same) => {
+  const { page, button, gateway } = await open()
+  await page.get('[role=dialog] textarea').setValue('sunrise')
+  gateway.mockResolvedValueOnce(Response.json({ error: { code } }, { status }))
+  const submit = button(labels.actions.submitJob)
+  await submit.trigger('click')
+  await flushPromises()
+  expect(toast.showError).toHaveBeenCalledOnce()
+  await submit.trigger('click')
+  await flushPromises()
+  const ids = gateway.mock.calls.filter(([target]) => target === url)
+    .map(([, init]) => new Headers(init.headers).get('Idempotency-Key'))
+  expect(ids).toHaveLength(2)
+  expect(ids[0] === ids[1]).toBe(same)
+  expect(toast.showSuccess).toHaveBeenCalledOnce()
+})
+
+it('merges pages without dropping lower-ranked jobs from either key or hiding a retry on a different page', async () => {
+  const { page, gateway, button } = await open(undefined, false)
+  const jobs = Array.from({ length: 24 }, (_, i) => ({ ...queued, id: 'job-' + i, created_at: queued.created_at - i,
+    parent_batch_id: i === 2 ? 'job-21' : null }))
+  gateway.mockImplementation(async (path, init) => {
+    const params = new URL(path).searchParams
+    const offset = Number(params.get('cursor'))
+    const limit = Number(params.get('limit'))
+    const first = new Headers(init.headers).get('Authorization') === 'Bearer fixture-1'
+    const rows = jobs.filter((_, i) => first === (i % 3 === 0))
+    return Response.json({ data: rows.slice(offset, offset + limit), has_more: offset + limit < rows.length })
+  })
+  page.getComponent(SearchInput).vm.$emit('search', '')
+  await flushPromises()
+  const ids = () => page.findAll('[data-job]').map(row => row.attributes('data-job'))
+  const first = ids()
+  expect(first).toEqual(jobs.slice(0, 20).map(job => job.id))
+  expect(button(zh.pagination.next).attributes('disabled')).toBeUndefined()
+  await button(zh.pagination.next).trigger('click')
+  await flushPromises()
+  expect([...first, ...ids()]).toEqual(jobs.map(job => job.id))
+  expect(button(zh.pagination.next).attributes('disabled')).toBeDefined()
+  await button(zh.pagination.previous).trigger('click')
+  await flushPromises()
+  expect(ids()).toEqual(first)
+})
+
+it('keeps the latest filter results when an old request finishes and clears them if a new query fails', async () => {
+  const { page, gateway } = await open(undefined, false)
+  const filter = page.findAllComponents(Select)[0]
+  const choose = async (id: string) => {
+    filter.vm.$emit('update:modelValue', id)
+    filter.vm.$emit('change', id)
+    await flushPromises()
+  }
+  let release!: (r: Response) => void
+  gateway.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    .mockResolvedValueOnce(Response.json({ data: [{ ...queued, id: 'new' }] }))
+    .mockRejectedValueOnce(new Error('unavailable'))
+  await choose('1')
+  await choose('2')
+  release(Response.json({ data: [{ ...queued, id: 'old' }] }))
+  await flushPromises()
+  expect(page.get('[data-job]').attributes('data-job')).toBe('new')
+  await choose('1')
+  expect(page.find('[data-job]').exists()).toBe(false)
+  expect(toast.showError).toHaveBeenCalledOnce()
+})
+
+it('allows only one poll at a time, retries a failed refresh and shows final items and actual cost', async () => {
+  const { page, gateway, release } = await polling()
+  await vi.advanceTimersByTimeAsync(16000)
+  expect(gateway.mock.calls.filter(([path]) => path === url + '/test-1')).toHaveLength(1)
+  release()
+  await flushPromises()
+  gateway.mockRejectedValueOnce(new TypeError('network'))
+    .mockResolvedValueOnce(Response.json({ ...queued, status: 'completed', actual_cost: 1.25, success_count: 2 }))
+    .mockResolvedValueOnce(Response.json({ data: [{ custom_id: 'final', status: 'succeeded', image_count: 1, prompt_preview: 'sunset' }] }))
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(toast.showError).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(24000)
+  await flushPromises()
+  expect(gateway.mock.calls.filter(([path]) => path === url + '/test-1')).toHaveLength(3)
+  expect(page.get('[role=dialog]').text()).toContain('$1.25')
+  expect(page.get('[role=dialog]').text()).toContain('sunset')
+})
+
+async function polling() {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const view = await open()
+  await view.page.get('[role=dialog] textarea').setValue('sunrise')
+  view.gateway.mockResolvedValueOnce(Response.json({ ...queued, actual_cost: null }))
+  await view.button(labels.actions.submitJob).trigger('click')
+  await flushPromises()
+  expect(view.page.get('[role=dialog]').text()).toContain('冻结 $2.00')
+  let release!: (value: Response) => void
+  view.gateway.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(view.gateway.mock.calls.at(-1)![0]).toBe(url + '/test-1')
+  return { ...view, release: () => release(Response.json({ ...queued, status: 'running', actual_cost: null })) }
+}
+
+it.each(['stale success', 'stale error'])('reopens an existing job and ignores an earlier items request (%s)', async result => {
+  const { page, gateway, release } = await polling()
+  release()
+  await flushPromises()
+  const close = async () => {
+    page.getComponent(BaseDialog).vm.$emit('close')
+    await flushPromises()
+  }
+  await close()
+  let complete!: () => void
+  gateway.mockResolvedValueOnce(Response.json(queued)).mockReturnValueOnce(new Promise((resolve, reject) => {
+    complete = () => result === 'stale success'
+      ? resolve(Response.json({ data: [{ custom_id: 'obsolete' }] }))
+      : reject(new Error('old failure'))
+  }))
+  const openRow = () => page.get('[data-job="test-1"] button').trigger('click')
+  await openRow()
+  await flushPromises()
+  expect(page.get('[role=dialog]').text()).toContain(labels.detail.loadingItems)
+  await close()
+  gateway.mockResolvedValueOnce(Response.json(queued))
+    .mockResolvedValueOnce(Response.json({ data: [{ custom_id: 'latest' }] }))
+  await openRow()
+  await flushPromises()
+  complete()
+  await flushPromises()
+  expect(page.get('[role=dialog]').text()).toContain('latest')
+  expect(page.get('[role=dialog]').text()).not.toContain('obsolete')
+  expect(toast.showError).not.toHaveBeenCalled()
+  gateway.mockResolvedValueOnce(Response.json({ ...queued, status: 'completed', actual_cost: 0.8 }))
+    .mockRejectedValueOnce(new Error('latest items unavailable'))
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(page.get('[role=dialog]').text()).toContain('$0.80')
+  expect(page.get('[role=dialog]').text()).not.toContain('latest')
+  expect(toast.showError).toHaveBeenCalledOnce()
+})
+
+it('ignores a late cancellation after the dialog is closed', async () => {
+  const { page, gateway, button, release } = await polling()
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  let finish!: (r: Response) => void
+  gateway.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await button(labels.actions.cancelJob).trigger('click')
+  page.getComponent(BaseDialog).vm.$emit('close')
+  await flushPromises()
+  finish(Response.json({ ...queued, status: 'cancelled' }))
+  release()
+  await flushPromises()
+  expect(page.find('[role=dialog]').exists()).toBe(false)
+  expect(toast.showSuccess).toHaveBeenCalledOnce()
+})
+
+it('does not reopen a closed job when a poll finishes and stops refreshing', async () => {
+  const { page, gateway, release } = await polling()
+  page.getComponent(BaseDialog).vm.$emit('close')
+  await flushPromises()
+  expect(page.find('[role=dialog]').exists()).toBe(false)
+  release()
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(16000)
+  expect(page.find('[role=dialog]').exists()).toBe(false)
+  expect(gateway.mock.calls.filter(([path]) => path === url + '/test-1')).toHaveLength(1)
+})
+
+it('keeps a cancelled job at zero cost even if the last running poll arrives after cancellation', async () => {
+  const { page, button, gateway, release } = await polling()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  const cancel = button(labels.actions.cancelJob)
+  await cancel.trigger('click')
+  expect(gateway.mock.calls.some(([path]) => path.endsWith('/cancel'))).toBe(false)
+  gateway.mockResolvedValueOnce(Response.json({ ...queued, status: 'cancelled', actual_cost: null }))
+  await Promise.all([cancel.trigger('click'), cancel.trigger('click')])
+  await flushPromises()
+  release()
+  await flushPromises()
+  const dialog = page.get('[role=dialog]')
+  expect(dialog.text()).toContain(labels.status.cancelled)
+  expect(dialog.text()).toContain('$0.00')
+  expect(dialog.text()).not.toContain('冻结')
+  expect(cancel.attributes('disabled')).toBeDefined()
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(gateway.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(16000)
+  expect(gateway.mock.calls.filter(([path]) => path === url + '/test-1')).toHaveLength(1)
+})
+
+it('retries only the failed items once after an interrupted retry and keeps the original parent', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { page, button, gateway } = await open()
+  await page.get('[role=dialog] textarea').setValue('sunrise')
+  gateway.mockResolvedValueOnce(Response.json({ ...queued, status: 'completed', success_count: 1, fail_count: 1 }))
+    .mockResolvedValueOnce(Response.json({ data: [
+      { status: 'succeeded', custom_id: 'ok', prompt_preview: 'paid' },
+      { status: 'failed', custom_id: 'fail', prompt_preview: 'retry only' }
+    ] }))
+  await button(labels.actions.submitJob).trigger('click')
+  await flushPromises()
+  const retry = button(labels.actions.retryFailedItems)
+  gateway.mockRejectedValueOnce(new TypeError('response lost'))
+    .mockResolvedValueOnce(Response.json({ ...queued, id: 'child', parent_batch_id: queued.id }))
+  await retry.trigger('click')
+  await flushPromises()
+  vi.setSystemTime(Date.now() + 60000)
+  await retry.trigger('click')
+  await flushPromises()
+  const posts = gateway.mock.calls.filter(([path]) => path === url)
+  expect(posts).toHaveLength(3)
+  const payload = JSON.parse(String(posts[1][1].body))
+  expect(payload.parent_batch_id).toBe(queued.id)
+  expect(payload.items).toEqual([{ custom_id: expect.stringMatching(/^fail_retry_/), prompt: 'retry only' }])
+  expect(posts[2][1].body).toBe(posts[1][1].body)
+  expect(posts[2][1].headers).toEqual(posts[1][1].headers)
+  expect(toast.showSuccess).toHaveBeenCalledTimes(2)
+})

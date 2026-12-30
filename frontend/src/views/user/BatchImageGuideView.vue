@@ -783,6 +783,7 @@ import {
   type BatchImageReferenceImage,
   type BatchImageStatus,
   type BatchImageSubmitItem,
+  type BatchImageSubmitRequest,
 } from '@/api/batchImage'
 import type { ApiKey } from '@/types'
 import type { Column } from '@/components/common/types'
@@ -931,6 +932,11 @@ const promptPopover = reactive({
   style: {} as Record<string, string>,
 })
 let modelRequestSeq = 0
+let jobsRequest = 0
+let itemsRequest = 0
+// Only advance each key by the rows that made it onto the merged page.
+const pageOffsets = [new Map<number, number>()]
+let pollSequence = 0
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let previewCacheDBPromise: Promise<IDBDatabase | null> | null = null
 let previewCacheCleanupTimer: ReturnType<typeof setInterval> | null = null
@@ -984,8 +990,10 @@ const childrenByParent = computed(() => {
 
 const visibleBatchJobs = computed(() => {
   const rows: BatchImageJobRow[] = []
-  for (const job of batchJobs.value.filter(item => !item.parent_batch_id)) {
-    rows.push(job)
+  const ids = new Set(batchJobs.value.map(job => job.id))
+  for (const job of batchJobs.value) {
+    if (job.parent_batch_id && ids.has(job.parent_batch_id)) continue
+    rows.push(job.parent_batch_id ? { ...job, is_child: true } : job)
     if (expandedParentIds.value.has(job.id)) {
       rows.push(...(childrenByParent.value.get(job.id) || []).map(child => ({ ...child, is_child: true })))
     }
@@ -1315,7 +1323,6 @@ function resetFilters() {
 function listOptions(): BatchImageJobsListOptions {
   const options: BatchImageJobsListOptions = {
     limit: pagination.page_size,
-    cursor: String((pagination.page - 1) * pagination.page_size),
   }
   if (filters.taskName.trim()) options.taskName = filters.taskName.trim()
   if (filters.status) options.status = filters.status
@@ -1496,38 +1503,38 @@ function copyPromptPopover() {
 }
 
 async function loadBatchJobs() {
+  const request = ++jobsRequest
   const keys = filteredApiKeys.value
-  if (!keys.length) {
-    batchJobs.value = []
-    pagination.has_more = false
-    return
-  }
+  const offsets = pageOffsets[pagination.page - 1]
   loadingJobs.value = true
   closeMoreMenu()
   try {
     const options = listOptions()
     const results = await Promise.all(keys.map(async (key) => {
-      const result = await listBatchImageJobs(key.key, options)
+      const result = await listBatchImageJobs(key.key, { ...options, cursor: String(offsets.get(key.id) || 0) })
       return {
         hasMore: Boolean(result.has_more),
         rows: (result.data || []).map(job => toJobRow(job, key)),
       }
     }))
-    batchJobs.value = applyChildCounts(results
-      .flatMap(result => result.rows)
-      .sort((a, b) => b.created_at - a.created_at)
-      .slice(0, pagination.page_size))
-    pagination.has_more = results.some(result => result.hasMore)
+    if (request !== jobsRequest) return
+    const rows = results.flatMap(result => result.rows).sort((a, b) => b.created_at - a.created_at)
+    batchJobs.value = applyChildCounts(rows.slice(0, pagination.page_size))
+    pagination.has_more = rows.length > pagination.page_size || results.some(result => result.hasMore)
     selectedJobIds.value = new Set([...selectedJobIds.value].filter(id => visibleBatchJobs.value.some(job => job.id === id)))
   } catch (error: any) {
+    if (request !== jobsRequest) return
+    batchJobs.value = []
+    pagination.has_more = false
+    selectedJobIds.value.clear()
     appStore.showError(batchImageErrorMessage(error, batchImageText('loadJobsFailed')))
   } finally {
-    loadingJobs.value = false
+    if (request === jobsRequest) loadingJobs.value = false
   }
 }
 
-function upsertJob(job: BatchImageJob) {
-  const next = toJobRow(job)
+function upsertJob(job: BatchImageJob, key: ApiKey) {
+  const next = toJobRow(job, key)
   const index = batchJobs.value.findIndex(item => item.id === job.id)
   if (index >= 0) {
     const rows = [...batchJobs.value]
@@ -1535,11 +1542,19 @@ function upsertJob(job: BatchImageJob) {
     batchJobs.value = applyChildCounts(rows)
     return
   }
+  if (batchJobs.value.length >= pagination.page_size) pagination.has_more = true
   batchJobs.value = applyChildCounts([next, ...batchJobs.value].slice(0, pagination.page_size))
 }
 
 function handlePageChange(page: number) {
   if (page < 1 || page === pagination.page) return
+  if (page > pagination.page) {
+    const offsets = new Map(pageOffsets[pagination.page - 1])
+    for (const row of batchJobs.value) {
+      offsets.set(row.api_key_id, (offsets.get(row.api_key_id) || 0) + 1)
+    }
+    pageOffsets[page - 1] = offsets
+  }
   pagination.page = page
   selectedJobIds.value = new Set()
   void loadBatchJobs()
@@ -1579,6 +1594,8 @@ function resetCreateDraft() {
 }
 
 function closeDetail() {
+  itemsRequest++
+  stopPolling()
   closePromptPopover()
   currentJob.value = null
   selectedBatchId.value = ''
@@ -1625,35 +1642,54 @@ function validateForm(): boolean {
   return true
 }
 
+// A lost response can follow a successful hold. Preserve generated names, item IDs and key until the outcome is known.
+const attempts = new Map<string, { time: number; id: string }>()
+watch([form, parsedItems], () => attempts.delete('draft'), { flush: 'sync' })
+
+async function sendBatch(key: ApiKey, operation: string, payload: (time: number) => BatchImageSubmitRequest) {
+  const attempt = attempts.get(operation) || {
+    time: Date.now(),
+    id: `sub2api-ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+  }
+  attempts.set(operation, attempt)
+  try {
+    const job = await submitBatchImageJob(key.key, payload(attempt.time), attempt.id)
+    attempts.delete(operation)
+    return job
+  } catch (error: any) {
+    if ((error?.status >= 400 && error.status < 500 && error.status !== 408) ||
+      error?.code === 'BATCH_IMAGE_BILLING_HOLD_FAILED' || error?.code === 'BATCH_IMAGE_PROVIDER_SUBMIT_FAILED') {
+      attempts.delete(operation)
+    }
+    throw error
+  }
+}
+
 async function submitJob() {
   if (submitting.value) return
   if (promptDraft.value.trim()) addPromptRow()
   if (!validateForm()) return
   const key = requireApiKey()
   if (!key) return
-	  submitting.value = true
-	  try {
-	    const job = await submitBatchImageJob(
-	      key.key,
-	      {
-	        model: form.model,
-        task_name: form.taskName.trim() || defaultTaskName(),
-        image_size: '1K',
-        response_mime_type: form.responseMimeType,
-        items: parsedItems.value,
-	      },
-	      `sub2api-ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-	    )
-	    currentJob.value = job
-	    selectedBatchId.value = job.id
-	    selectedBatchApiKeyId.value = key.id
-	    items.value = []
-	    upsertJob(job)
-	    showCreateModal.value = false
-	    resetCreateDraft()
-	    appStore.showSuccess(batchImageText('submitted'))
-	    void loadItems()
-	    startPolling()
+  submitting.value = true
+  try {
+    const job = await sendBatch(key, 'draft', time => ({
+      model: form.model,
+      task_name: form.taskName.trim() || defaultTaskName(time / 1000),
+      image_size: '1K',
+      response_mime_type: form.responseMimeType,
+      items: parsedItems.value,
+    }))
+    currentJob.value = job
+    selectedBatchId.value = job.id
+    selectedBatchApiKeyId.value = key.id
+    items.value = []
+    upsertJob(job, key)
+    showCreateModal.value = false
+    resetCreateDraft()
+    appStore.showSuccess(batchImageText('submitted'))
+    void loadItems()
+    startPolling()
   } catch (error: any) {
     appStore.showError(batchImageErrorMessage(error, batchImageText('submitFailed')))
   } finally {
@@ -1661,20 +1697,27 @@ async function submitJob() {
   }
 }
 
-async function refreshSelected() {
-  if (!selectedBatchId.value) return
+async function refreshSelected(fromPoll = false) {
+  if (!selectedBatchId.value || refreshing.value || cancelling.value) return
   const key = keyForSelectedBatch() || requireApiKey()
   if (!key) return
+  const request = ++pollSequence
   refreshing.value = true
   try {
     const job = await getBatchImageJob(key.key, selectedBatchId.value)
+    if (request !== pollSequence) return
     currentJob.value = job
-    upsertJob(job)
-    if (TERMINAL_STATUSES.has(job.status)) stopPolling()
+    upsertJob(job, key)
+    if (TERMINAL_STATUSES.has(job.status)) {
+      stopPolling()
+      if (fromPoll) void loadItems()
+    } else if (!pollTimer) {
+      startPolling()
+    }
   } catch (error: any) {
-    appStore.showError(batchImageErrorMessage(error, batchImageText('refreshFailed')))
+    if (request === pollSequence) appStore.showError(batchImageErrorMessage(error, batchImageText('refreshFailed')))
   } finally {
-    refreshing.value = false
+    if (request === pollSequence) refreshing.value = false
   }
 }
 
@@ -1686,6 +1729,7 @@ async function refreshDetail() {
 }
 
 function selectJob(batchId: string) {
+  stopPolling()
   const row = batchJobs.value.find(job => job.id === batchId)
   if (row?.api_key_id && geminiApiKeys.value.some(key => key.id === row.api_key_id)) {
     form.apiKeyId = row.api_key_id
@@ -1707,11 +1751,13 @@ function startPolling() {
       stopPolling()
       return
     }
-    void refreshSelected()
+    void refreshSelected(true)
   }, 8000)
 }
 
 function stopPolling() {
+  pollSequence++
+  refreshing.value = false
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
@@ -1769,15 +1815,17 @@ function canDeleteRecord(job: Pick<BatchImageJob, 'status'>) {
 }
 
 async function cancelSelected() {
-  if (!currentJob.value) return
+  if (!currentJob.value || cancelling.value || !canCancel(currentJob.value)) return
   const key = keyForSelectedBatch() || requireApiKey()
   if (!key) return
   if (!window.confirm(batchImageText('cancelConfirm'))) return
   cancelling.value = true
   try {
     const job = await cancelBatchImageJob(key.key, currentJob.value.id)
+    if (job.id !== selectedBatchId.value) return
+    if (TERMINAL_STATUSES.has(job.status)) stopPolling()
     currentJob.value = job
-    upsertJob(job)
+    upsertJob(job, key)
     appStore.showSuccess(batchImageText('cancelled'))
   } catch (error: any) {
     appStore.showError(batchImageErrorMessage(error, batchImageText('cancelFailed')))
@@ -1806,30 +1854,26 @@ async function retryFailedJob(job: BatchImageJobRow | BatchImageJob) {
     const sourceItems = await ensureItemsForRetry(key.key, job.id)
     const failedItems = sourceItems
       .filter(item => item.status === 'failed')
-      .map(item => ({ custom_id: retryCustomID(item.custom_id), prompt: String(item.prompt_preview || '').trim() }))
+      .map(item => ({ custom_id: item.custom_id, prompt: String(item.prompt_preview || '').trim() }))
       .filter(item => item.prompt)
     if (failedItems.length === 0) {
       appStore.showError(batchImageText('retryMissingPrompts'))
       return
     }
-    const retryJob = await submitBatchImageJob(
-      key.key,
-      {
-        model: job.model,
-        task_name: `${job.task_name || defaultTaskName()} ${t('batchImage.messages.retryTaskNameSuffix')}`,
-        parent_batch_id: rootBatchIdForRetry(job),
-        provider: job.provider,
-        image_size: '1K',
-        response_mime_type: form.responseMimeType,
-        items: failedItems,
-      },
-      `sub2api-ui-retry-${job.id}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-    )
+    const retryJob = await sendBatch(key, `retry:${job.id}`, time => ({
+      model: job.model,
+      task_name: `${job.task_name || defaultTaskName(time / 1000)} ${t('batchImage.messages.retryTaskNameSuffix')}`,
+      parent_batch_id: rootBatchIdForRetry(job),
+      provider: job.provider,
+      image_size: '1K',
+      response_mime_type: form.responseMimeType,
+      items: failedItems.map(item => ({ ...item, custom_id: retryCustomID(item.custom_id, time) })),
+    }))
     currentJob.value = retryJob
     selectedBatchId.value = retryJob.id
     selectedBatchApiKeyId.value = key.id
     items.value = []
-    upsertJob(retryJob)
+    upsertJob(retryJob, key)
     if (retryJob.parent_batch_id) {
       expandedParentIds.value = new Set([...expandedParentIds.value, retryJob.parent_batch_id])
     }
@@ -1851,9 +1895,9 @@ async function ensureItemsForRetry(apiKey: string, batchId: string) {
   return result.data || []
 }
 
-function retryCustomID(customID: string) {
+function retryCustomID(customID: string, time: number) {
   const base = String(customID || 'item').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'item'
-  return `${base}_retry_${Date.now().toString(36)}`
+  return `${base}_retry_${time.toString(36)}`
 }
 
 function rootBatchIdForRetry(job: BatchImageJobRow | BatchImageJob) {
@@ -2193,6 +2237,7 @@ async function loadItems() {
   if (!batchId) return
   const key = keyForSelectedBatch() || requireApiKey()
   if (!key) return
+  const request = ++itemsRequest
   loadingItems.value = true
   try {
     clearItemPreviews()
@@ -2205,13 +2250,16 @@ async function loadItems() {
         source_task_name: detailSourceName(job, batchId),
       }))
     }))
+    if (request !== itemsRequest) return
     const detailItems = results.flat()
     items.value = detailItems
     void hydrateCachedItemPreviews(detailItems)
   } catch (error: any) {
+    if (request !== itemsRequest) return
+    items.value = []
     appStore.showError(batchImageErrorMessage(error, batchImageText('loadItemsFailed')))
   } finally {
-    loadingItems.value = false
+    if (request === itemsRequest) loadingItems.value = false
   }
 }
 
@@ -2636,6 +2684,8 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  jobsRequest++
+  itemsRequest++
   stopPolling()
   if (previewCacheCleanupTimer) {
     clearInterval(previewCacheCleanupTimer)

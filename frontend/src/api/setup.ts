@@ -3,6 +3,8 @@
  */
 import axios from 'axios'
 import { buildGatewayUrl } from './url'
+import type { ApiResponse } from '@/types'
+import { i18n } from '@/i18n'
 
 // Create a separate client for setup endpoints (not under /api/v1)
 const setupClient = axios.create({
@@ -63,28 +65,41 @@ export interface InstallResponse {
  * Get setup status
  */
 export async function getSetupStatus(): Promise<SetupStatus> {
-  const response = await setupClient.get('/setup/status')
-  return response.data.data
+  const { data } = await setupClient.get<ApiResponse<SetupStatus>>('/setup/status')
+  if (data?.code !== 0 || typeof data.data?.needs_setup !== 'boolean') {
+    throw new Error(i18n.global.t('setup.status.invalidResponse'))
+  }
+  return data.data
+}
+
+async function checkConnection(path: string, config: DatabaseConfig | RedisConfig) {
+  const { data } = await setupClient.post<ApiResponse<{ message: string }>>(path, config)
+  if (data?.code !== 0 || typeof data.data?.message !== 'string' || !data.data.message.trim()) {
+    throw new Error(i18n.global.t('setup.status.invalidResponse'))
+  }
 }
 
 /**
  * Test database connection
  */
 export async function testDatabase(config: DatabaseConfig): Promise<void> {
-  await setupClient.post('/setup/test-db', config)
+  await checkConnection('/setup/test-db', config)
 }
 
 /**
  * Test Redis connection
  */
 export async function testRedis(config: RedisConfig): Promise<void> {
-  await setupClient.post('/setup/test-redis', config)
+  await checkConnection('/setup/test-redis', config)
 }
 
 /**
  * Perform installation
  */
 export async function install(config: InstallRequest): Promise<InstallResponse> {
-  const response = await setupClient.post('/setup/install', config)
-  return response.data.data
+  const { data } = await setupClient.post<ApiResponse<InstallResponse>>('/setup/install', config)
+  if (data?.code !== 0 || data.data?.restart !== true) {
+    throw new Error(i18n.global.t('setup.status.invalidResponse'))
+  }
+  return data.data
 }

@@ -249,6 +249,13 @@ export function parseDateTimeLocalInput(value: string): number | null {
   return Number.isFinite(timestamp) ? Math.floor(timestamp / 1000) : null
 }
 
+// Only submit edits. The minute-only control cannot represent the original seconds.
+export function changedDateTimeLocalInput(value: string, original?: string | null): number | undefined {
+  const previous = original ? formatDateTimeLocalInput(Date.parse(original) / 1000) : ''
+  if (value === previous) return undefined
+  return value ? parseDateTimeLocalInput(value) ?? undefined : 0
+}
+
 /**
  * 获取浏览器当前使用的 IANA 时区
  */
