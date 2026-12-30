@@ -73,19 +73,22 @@ it('shares the dust map across lenses, blends only in transit and releases the d
 it('reuses the satellite noise map and releases decoded Earth bitmaps after upload', async () => {
   const { canvas, gl } = context()
   const renderer = createRenderer(canvas)
-  const bitmap = { close: vi.fn() }
+  const moon = { close: vi.fn() }
+  const earth = { close: vi.fn() }
   const fetch = vi.fn(async () => new Response('texture'))
   vi.stubGlobal('fetch', fetch)
-  vi.stubGlobal('createImageBitmap', async () => bitmap)
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValueOnce(moon).mockResolvedValueOnce(earth))
   const signal = new AbortController().signal
   const scene = { shared: '', surface: '', maps: { noiseMap: 'noise.webp', moonMap: 'moon.webp' } }
   await renderer.prepare(1, signal, scene)
   await renderer.prepare(2, signal, { ...scene, maps: { noiseMap: 'noise.webp', oceanMap: 'earth.webp' } })
+  expect(fetch).toHaveBeenCalledWith('moon.webp', { signal })
   expect(fetch).toHaveBeenCalledWith('earth.webp', { signal })
   expect(gl.createTexture).toHaveBeenCalledTimes(3)
   expect(gl.deleteTexture).toHaveBeenCalledOnce()
-  expect(gl.texImage2D.mock.calls.at(-1)?.at(-1)).toBe(bitmap)
-  expect(bitmap.close).toHaveBeenCalledOnce()
+  expect(gl.texImage2D.mock.calls.at(-1)?.at(-1)).toBe(earth)
+  expect(moon.close).toHaveBeenCalledOnce()
+  expect(earth.close).toHaveBeenCalledOnce()
   renderer.clearScene()
   expect(new Set(gl.deleteTexture.mock.calls.map(([texture]) => texture)).size).toBe(3)
 })
@@ -107,4 +110,17 @@ it('discards pending shader programs when switching away during parallel compila
   expect(draw).toBeUndefined()
   expect(gl.deleteProgram).toHaveBeenCalledTimes(2)
   expect(gl.drawArrays).not.toHaveBeenCalled()
+})
+
+it('uploads only the two galaxy maps and skips unused spiral mipmaps', async () => {
+  const { default: galaxy } = await import('../scenes/galaxy')
+  const { canvas, gl } = context()
+  const renderer = createRenderer(canvas)
+  vi.stubGlobal('createImageBitmap', undefined)
+  await renderer.prepare(4, new AbortController().signal, galaxy)
+  expect(Object.keys(galaxy.maps)).toEqual(['lanes', 'spiral'])
+  expect(gl.texImage2D).toHaveBeenCalledTimes(2)
+  expect(gl.generateMipmap).toHaveBeenCalledOnce()
+  renderer.clearScene()
+  expect(gl.deleteTexture).toHaveBeenCalledTimes(2)
 })

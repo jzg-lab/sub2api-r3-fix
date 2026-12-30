@@ -4,7 +4,7 @@ out float flare;
 out vec2 glowAxis;
 void main(){
  float i=float(gl_VertexID);
- float a=rand(i+8.),b=rand(i*1.7+113.),c=rand(i+113.37),d=rand(i*17.53+2.7),v=rand(i*3.1+9.1);
+ float a=rand(i+8.);
  float pixel=size.y/sceneHeight();
  vec2 p=vec2(0.);
  float radius=1.;
@@ -56,6 +56,7 @@ void main(){
    p=starPos+world.xy+heatHaze(world.xy);
    float limb=length(world.xy)-sr;
    float visible=(world.z<0.?smoothstep(-.8,.1,limb):1.)*smoothstep(.0,.6,h);
+   if(visible==0.||emission==0.){gl_Position=vec4(2.,2.,0.,1.);gl_PointSize=1.;return;}
    float flux=(.14+3.02*sq(flow.b))*(.18+1.44*sq(sin01(19.*along+phase+strand)))*(.25+1.46*flow.r);
    float gain=visible*power*emission*flux*(.67+.63*strand);
    gain*=zone==0?1.02:.036*site.w;

@@ -37,3 +37,10 @@ describe('singularity camera rays', () => {
     }
   })
 })
+
+it('reuses the camera tables when switching back and forth', () => {
+  const wide = rayTable()
+  const near = rayTable('near')
+  expect(rayTable('wide')).toBe(wide)
+  expect(rayTable('near')).toBe(near)
+})
