@@ -84,7 +84,10 @@ it('uses admin endpoints for rankings and expands only relevant errors', async (
   const { page, calls, click } = await open()
   expect(calls('users')[0][0]).toBe('/admin/channel-monitor-v2/users')
   expect(calls('users')[0][1]?.params).toMatchObject({ range: '7d', group_id: [4, 6], platform: ['openai'] })
-  expect(calls('dimensions')[0][1]?.params.group_id).toBeUndefined()
+  const [url, config] = calls('dimensions')[0]
+  const query = new URL(apiClient.getUri({ ...config, url }), location.origin).searchParams
+  expect(query.get('range')).toBe('7d')
+  expect(query.has('group_id')).toBe(false)
   expect(page.text()).toContain('user-rank-7')
   expect(page.text()).toContain(labels.currentUser)
   expect(page.text()).toContain('RPM')
@@ -99,10 +102,10 @@ it('restores both the range and grouping on history navigation without cancellin
   const { calls } = await open()
   route.query = { range: '7d', group_by: 'platform_model' }
   await flushPromises()
-  const catalogue = calls('dimensions').at(-1)![1]!
-  expect(catalogue.params.range).toBe('7d')
+  const catalogue = calls('dimensions')[1][1]!
+  expect(catalogue.params).toMatchObject({ range: '7d' })
   expect(catalogue.signal?.aborted).toBe(false)
-  expect(calls('matrix').at(-1)![1]?.params).toMatchObject({ range: '7d', group_by: 'platform_model' })
+  expect(calls('matrix')[1][1]?.params).toMatchObject({ range: '7d', group_by: 'platform_model' })
   expect(calls('snapshot')).toHaveLength(2)
   route.query = { ...route.query, group_by: 'platform' }
   await flushPromises()

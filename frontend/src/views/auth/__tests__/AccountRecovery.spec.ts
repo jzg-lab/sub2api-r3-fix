@@ -48,7 +48,7 @@ afterEach(() => {
 it.each([
   ['dingtalk', DingTalkCallbackView], ['linuxdo', LinuxDoCallbackView],
   ['oidc', OidcCallbackView], ['wechat', WechatCallbackView]
-] as const)('%s offers binding for an address already registered', async (name, view) => {
+] as const)('%s recovers an existing address and waits for a single successful second factor before binding', async (name, view) => {
   let attempts = 0
   adapter.mockImplementation(async ({ url }) => {
     if (url === '/settings/public') return ok({ email_verify_enabled: false })
@@ -67,10 +67,34 @@ it.each([
   expect(app.showError).toHaveBeenCalledExactlyOnceWith('server message')
   await form.trigger('submit')
   await flushPromises()
-  expect(adapter.mock.calls.at(-1)![0].url).toBe('/auth/oauth/pending/create-account')
-  expect(page.get('[data-testid=' + name + '-bind-login-email]').element).toMatchObject({ value: email })
+  expect(adapter.mock.lastCall![0].url).toBe('/auth/oauth/pending/create-account')
+  const field = (part: string) => page.get('[data-testid=' + name + '-bind-login-' + part + ']')
+  expect(field('email').element).toMatchObject({ value: email })
   expect(auth.setToken).not.toHaveBeenCalled()
   expect(replace).not.toHaveBeenCalled()
+
+  adapter.mockReset().mockRejectedValueOnce(failure(400, 'INVALID_LOGIN'))
+    .mockResolvedValueOnce(ok({ requires_2fa: true, temp_token: 'second-step' }))
+    .mockResolvedValueOnce(ok({ access_token: 'fixture-login', user: { email } }))
+  app.showError.mockClear()
+  await field('password').setValue(password)
+  await field('submit').trigger('click')
+  await flushPromises()
+  expect(app.showError).toHaveBeenCalledExactlyOnceWith('server message')
+  await Promise.all([field('submit').trigger('click'), field('submit').trigger('click')])
+  await flushPromises()
+  expect(adapter).toHaveBeenCalledTimes(2)
+  expect(adapter.mock.lastCall![0].url).toBe('/auth/oauth/pending/bind-login')
+  expect(auth.setToken).not.toHaveBeenCalled()
+  expect(replace).not.toHaveBeenCalled()
+  await field('totp').setValue('123456')
+  await Promise.all([field('totp-submit').trigger('click'), field('totp-submit').trigger('click')])
+  await flushPromises()
+  expect(adapter).toHaveBeenCalledTimes(3)
+  expect(adapter.mock.lastCall![0].url).toBe('/auth/login/2fa')
+  expect(JSON.parse(adapter.mock.lastCall![0].data)).toEqual({ temp_token: 'second-step', totp_code: '123456' })
+  expect(auth.setToken).toHaveBeenCalledExactlyOnceWith('fixture-login')
+  expect(replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
 })
 
 it('preserves the DingTalk destination when a missing email meets a closed registration', async () => {

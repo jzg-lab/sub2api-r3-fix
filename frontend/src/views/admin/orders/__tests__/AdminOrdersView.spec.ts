@@ -17,7 +17,7 @@ afterEach(() => {
 
 const orders = '/admin/payment/orders'
 const order = (id: number, status = 'COMPLETED') => ({
-  id, status, out_trade_no: 'ref-' + id, amount: 10, pay_amount: 12, currency: 'CNY',
+  id, status, refund_amount: 0, refund_request_reason: '', out_trade_no: 'ref-' + id, amount: 10, pay_amount: 12, currency: 'CNY',
   payment_type: 'alipay', created_at: '2026-01-01', expires_at: '2026-01-02'
 })
 const result = (...items: ReturnType<typeof order>[]) => ({ data: { items, total: 80 } })
@@ -77,7 +77,7 @@ it('requires fresh consent for a forced partial refund and refuses over-refunds 
   const { page, click, post } = await open(partial)
   post.mockResolvedValueOnce({ data: { success: false, require_force: true, warning: 'balance changed' } })
   await click(0, zh.payment.admin.refund)
-  const amount = page.get('input[type=number]')
+  const amount = page.get<HTMLInputElement>('input[type=number]')
   expect(amount.element.value).toBe('6')
   await amount.setValue('7')
   await page.get('textarea').setValue('partial')
@@ -155,7 +155,7 @@ it('uses the requested amount for approval and keeps gateway failures visible ev
   await page.get('form').trigger('submit')
   await flushPromises()
   expect(post).toHaveBeenCalledWith(orders + '/7/refund', { amount: 3, reason: 'duplicate', force: false, deduct_balance: true })
-  expect(useAppStore().toasts.at(-1)).toMatchObject({ type: 'error', message: rejected })
+  expect(useAppStore().toasts.slice(-1)[0]).toMatchObject({ type: 'error', message: rejected })
   expect(page.find('[role=dialog]').exists()).toBe(true)
 })
 
@@ -166,7 +166,7 @@ it('recognizes an acknowledged retry awaiting gateway confirmation without repor
   await page.get('textarea').setValue('retry')
   await page.get('form').trigger('submit')
   await flushPromises()
-  expect(useAppStore().toasts.at(-1)?.message).toBe(zh.payment.admin.refundPending)
+  expect(useAppStore().toasts.slice(-1)[0]?.message).toBe(zh.payment.admin.refundPending)
   expect(page.find('[role=dialog]').exists()).toBe(false)
 })
 
@@ -196,5 +196,5 @@ it.each([
   const { click, post } = await open(order(19, 'REFUND_PENDING'))
   post.mockResolvedValueOnce({ data: { success: false, ...data } })
   await click(0, zh.payment.admin.queryRefundStatus)
-  expect(useAppStore().toasts.at(-1)).toMatchObject({ type, message })
+  expect(useAppStore().toasts.slice(-1)[0]).toMatchObject({ type, message })
 })

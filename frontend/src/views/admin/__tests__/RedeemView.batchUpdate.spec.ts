@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, type PropType } from 'vue'
 
 import RedeemView from '../RedeemView.vue'
 
@@ -77,10 +78,13 @@ const DataTableStub = {
   `
 }
 
-const SelectStub = {
-  props: ['modelValue', 'options'],
+const SelectStub = defineComponent({
+  props: {
+    modelValue: [String, Number],
+    options: { type: Array as PropType<Array<{ value: unknown; label: string }>>, required: true }
+  },
   emits: ['update:modelValue', 'change'],
-  setup(props: { options: Array<{ value: unknown; label: string }> }, { emit }: { emit: (event: string, ...args: unknown[]) => void }) {
+  setup(props, { emit }) {
     const onChange = (event: Event) => {
       const raw = (event.target as HTMLSelectElement).value
       const option = props.options.find((item) => String(item.value ?? '') === raw)
@@ -97,7 +101,7 @@ const SelectStub = {
       </option>
     </select>
   `
-}
+})
 
 describe('admin RedeemView batch update', () => {
   beforeEach(() => {

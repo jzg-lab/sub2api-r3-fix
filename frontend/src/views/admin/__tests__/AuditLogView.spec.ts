@@ -87,7 +87,7 @@ it('requires confirmation and one code per clear, then retries after a rejected 
   expect(confirmation.props('show')).toBe(true)
   confirmation.vm.$emit('confirm')
   await flushPromises()
-  const field = page.get('[autocomplete=one-time-code]')
+  const field = page.get<HTMLInputElement>('[autocomplete=one-time-code]')
   await field.setValue('123')
   await field.trigger('keyup.enter')
   expect(post).not.toHaveBeenCalled()

@@ -231,6 +231,24 @@ describe('admin UsersView', () => {
     wrapper.unmount()
   })
 
+  it.each(['missing', 'failed'])('closes the account history when the new balance is %s', async result => {
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await wrapper.get('[data-test=balance] button').trigger('click')
+    const history = wrapper.getComponent({ name: 'UserBalanceHistoryModal' })
+    history.vm.$emit('deposit')
+    await flushPromises()
+    const editor = wrapper.getComponent({ name: 'UserBalanceModal' })
+    if (result === 'missing') listUsers.mockResolvedValueOnce({ items: [createAdminUser({ id: 43 })], total: 1, pages: 1 })
+    else listUsers.mockRejectedValueOnce(new Error('refresh failed'))
+    editor.vm.$emit('success')
+    editor.vm.$emit('close')
+    await flushPromises()
+    expect(history.props()).toMatchObject({ show: false, user: null })
+    if (result === 'failed') expect(showError).toHaveBeenCalledWith('refresh failed')
+    wrapper.unmount()
+  })
+
   it('cancels bulk deletion without deleting or clearing selected users', async () => {
     const wrapper = mountBulkDeleteView()
     await flushPromises()

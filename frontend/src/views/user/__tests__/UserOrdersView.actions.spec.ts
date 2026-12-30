@@ -85,6 +85,6 @@ it('does not offer actions from the old filter when a new request fails', async 
   reject(new Error('obsolete'))
   await flushPromises()
   expect(useAppStore().toasts).toHaveLength(1)
-  expect(useAppStore().toasts.at(-1)).toMatchObject({ type: 'error', message: 'current' })
+  expect(useAppStore().toasts[0]).toMatchObject({ type: 'error', message: 'current' })
   expect(page.find('article').exists()).toBe(false)
 })

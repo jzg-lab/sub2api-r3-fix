@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { onUnmounted } from 'vue'
+import type { BasePaginationResponse } from '@/types'
 import { useTableLoader } from '@/composables/useTableLoader'
 
 // Mock Vue 的 onUnmounted（composable 外使用时会报错）
@@ -47,9 +48,9 @@ describe('useTableLoader', () => {
     })
 
     it('load 期间 loading 为 true', async () => {
-      let resolveLoad: (v: any) => void
+      let resolveLoad: (v: BasePaginationResponse<unknown>) => void
       const fetchFn = vi.fn(
-        () => new Promise((resolve) => { resolveLoad = resolve })
+        () => new Promise<BasePaginationResponse<unknown>>((resolve) => { resolveLoad = resolve })
       )
 
       const { loading, load } = useTableLoader({ fetchFn })
@@ -57,7 +58,7 @@ describe('useTableLoader', () => {
       const p = load()
       expect(loading.value).toBe(true)
 
-      resolveLoad!({ items: [], total: 0, pages: 0 })
+      resolveLoad!({ items: [], page: 1, page_size: 20, total: 0, pages: 0 })
       await p
 
       expect(loading.value).toBe(false)
@@ -200,7 +201,7 @@ describe('useTableLoader', () => {
       const { load, items, debouncedReload } = useTableLoader({ fetchFn })
       const loading = load()
       debouncedReload()
-      vi.mocked(onUnmounted).mock.calls.at(-1)![0]()
+      vi.mocked(onUnmounted).mock.lastCall![0]()
       await loading
       await vi.runAllTimersAsync()
 
@@ -213,7 +214,7 @@ describe('useTableLoader', () => {
       const fetchFn = vi.fn((_page, _size, _params, options) => {
         callCount++
         const currentCall = callCount
-        return new Promise((resolve, reject) => {
+        return new Promise<BasePaginationResponse<{ id: number }>>((resolve, reject) => {
           // 模拟监听 abort
           if (options?.signal) {
             options.signal.addEventListener('abort', () => {
@@ -222,7 +223,7 @@ describe('useTableLoader', () => {
           }
           // 异步解决
           setTimeout(() => {
-            resolve({ items: [{ id: currentCall }], total: 1, pages: 1 })
+            resolve({ items: [{ id: currentCall }], page: _page, page_size: _size, total: 1, pages: 1 })
           }, 1000)
         })
       })

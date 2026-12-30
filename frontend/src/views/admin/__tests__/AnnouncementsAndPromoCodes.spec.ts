@@ -29,7 +29,7 @@ const announcement = {
 async function open(view: typeof AnnouncementsView | typeof PromoCodesView) {
   const get = vi.spyOn(apiClient, 'get').mockImplementation(async (url, config) => {
     if (url === '/admin/groups/all') return { data: [{ id: 4, subscription_type: 'subscription' }, { id: 8, subscription_type: 'standard' }] }
-    return { data: { items: url === promo ? codes : [announcement], page: config?.params.page, page_size: 20, total: 60, pages: 3 } }
+    return { data: { items: url === promo ? codes : [announcement], page: (config?.params as { page: number }).page, page_size: 20, total: 60, pages: 3 } }
   })
   const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} })
   const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ data: {} })
@@ -96,8 +96,7 @@ it('does not change the original expiry when updating a promo note', async () =>
   await page.get('textarea').setValue('campaign')
   await page.get('form').trigger('submit')
   await flushPromises()
-  expect(put.mock.calls[0][1]).toMatchObject({ notes: 'campaign' })
-  expect(put.mock.calls[0][1].expires_at).toBeUndefined()
+  expect(put.mock.calls[0][1]).toMatchObject({ notes: 'campaign', expires_at: undefined })
 })
 
 it('returns to page one when promo status changes', async () => {

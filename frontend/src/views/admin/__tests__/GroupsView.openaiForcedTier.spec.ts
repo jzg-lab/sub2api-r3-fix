@@ -91,6 +91,7 @@ const sourceGroup = {
   profit_safety_buffer: 0,
   allow_image_generation: false,
   allow_batch_image_generation: false,
+  image_count_billing: false,
   image_rate_independent: false,
   image_rate_multiplier: 1,
   batch_image_discount_multiplier: 0.5,
@@ -128,7 +129,6 @@ const sourceGroup = {
   account_count: 1,
   active_account_count: 1,
   rate_limited_account_count: 0,
-  models_list_config: undefined,
   codex_models_manifest_config: {
     enabled: false,
     account_ids: [],

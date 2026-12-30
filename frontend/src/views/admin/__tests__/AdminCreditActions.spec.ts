@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/app'
 import type { AdminUser } from '@/types'
 import zh from '@/i18n/locales/zh'
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import SubscriptionsView from '../SubscriptionsView.vue'
 import RedeemView from '../RedeemView.vue'
 
@@ -69,6 +70,30 @@ it('posts one balance adjustment, reuses its key on a lost response and starts f
   expect(write.mock.calls[2][2]).not.toBe(write.mock.calls[0][2])
 })
 
+it('blocks dismissal while adjusting a balance and issues a different key for an edited retry', async () => {
+  const page = mount(UserBalanceModal, { props: { show: true, user, operation: 'add' }, global: global() })
+  const dialog = page.getComponent(BaseDialog)
+  let fail!: (reason: Error) => void
+  write.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+  await page.get('input').setValue('5')
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  dialog.vm.$emit('close')
+  expect(page.get('button.btn-secondary').attributes('disabled')).toBeDefined()
+  expect(page.emitted('close')).toBeUndefined()
+  fail(new Error('response lost'))
+  await flushPromises()
+  await page.get('input').setValue('7')
+  write.mockRejectedValueOnce(new Error('rejected'))
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(write).toHaveBeenCalledTimes(2)
+  expect(write.mock.calls[1][2]).not.toBe(write.mock.calls[0][2])
+  await page.get('button.btn-secondary').trigger('click')
+  expect(page.emitted('close')).toHaveLength(1)
+  expect(page.emitted('success')).toBeUndefined()
+})
+
 it('rejects overdrafts, preserves all eight decimals, and resets on a different account', async () => {
   const page = mount(UserBalanceModal, { props: { show: true, user, operation: 'subtract' }, global: global() })
   const form = page.get('form')
@@ -77,7 +102,7 @@ it('rejects overdrafts, preserves all eight decimals, and resets on a different 
     await form.trigger('submit')
   }
   expect(write).not.toHaveBeenCalled()
-  expect(useAppStore().toasts.at(-1)?.message).toBe(admin.users.insufficientBalance)
+  expect(useAppStore().toasts.slice(-1)[0]?.message).toBe(admin.users.insufficientBalance)
   await page.get('button').trigger('click')
   expect(page.text()).toContain('$0.00')
   await form.trigger('submit')
@@ -94,6 +119,11 @@ it('limits adjustment to non-zero whole days, retries once and starts expired pl
   const page = mount(SubscriptionsView, { global: global() })
   await flushPromises()
   const adjust = () => page.findAll('button').filter(b => b.text() === admin.subscriptions.adjust)
+  await adjust()[0].trigger('click')
+  const dialog = page.findAllComponents(BaseDialog).find(node => node.find('#extend-subscription-form').exists())!
+  dialog.vm.$emit('close')
+  await flushPromises()
+  expect(page.find('#extend-subscription-form').exists()).toBe(false)
   await adjust()[0].trigger('click')
   const form = page.get('#extend-subscription-form')
   for (const days of [0, 0.5, 36501, -16]) {
@@ -123,6 +153,32 @@ it('limits adjustment to non-zero whole days, retries once and starts expired pl
   expect(write.mock.calls[2][2]).not.toBe(write.mock.calls[1][2])
 })
 
+it('allows dismissal of a draft but keeps a pending generation visible until the server replies', async () => {
+  const page = mount(RedeemView, { global: global() })
+  await flushPromises()
+  const generate = () => page.findAll('button').find(b => b.text() === admin.redeem.generateCodes)!.trigger('click')
+  const backdrop = () => page.get('div[class*="bg-black/50"]')
+  await generate()
+  await backdrop().trigger('click')
+  expect(page.find('form').exists()).toBe(false)
+  await generate()
+  await page.get('form button.btn-secondary').trigger('click')
+  expect(page.find('form').exists()).toBe(false)
+  expect(write).not.toHaveBeenCalled()
+  await generate()
+  let finish!: (rows: unknown[]) => void
+  write.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  await backdrop().trigger('click')
+  await page.get('form button.btn-secondary').trigger('click')
+  expect(page.get('form button[type=submit]').attributes('disabled')).toBeDefined()
+  finish([{ id: 9, code: 'fixture-code' }])
+  await flushPromises()
+  expect(write).toHaveBeenCalledOnce()
+  expect(page.get('textarea').element.value).toBe('fixture-code')
+})
+
 it('does not generate a second set of codes or offer masked replay values for copying', async () => {
   const page = mount(RedeemView, { global: global() })
   await flushPromises()
@@ -140,7 +196,7 @@ it('does not generate a second set of codes or offer masked replay values for co
   await flushPromises()
   expect(write.mock.calls[1]).toEqual(write.mock.calls[0])
   expect(page.find('textarea').exists()).toBe(false)
-  expect(useAppStore().toasts.at(-1)).toMatchObject({ type: 'info', message: admin.redeem.alreadyGenerated })
+  expect(useAppStore().toasts.slice(-1)[0]).toMatchObject({ type: 'info', message: admin.redeem.alreadyGenerated })
   await generate()
   await page.get('form').trigger('submit')
   await flushPromises()

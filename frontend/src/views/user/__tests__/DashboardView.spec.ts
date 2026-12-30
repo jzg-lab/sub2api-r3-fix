@@ -60,7 +60,7 @@ it('distinguishes activity debits from costs in only the five most recent calls'
   expect(page.text()).not.toContain('model-5')
   const grant = () => page.findAllComponents(RouterLinkStub).find(link => link.text().includes('Grant'))!
   expect(grant().props('to')).toBe('/subscriptions')
-  useAppStore().cachedPublicSettings = { subscription_enabled: false }
+  useAppStore().$patch({ cachedPublicSettings: { subscription_enabled: false } })
   await flushPromises()
   expect(grant().props('to')).toBe('/activities?campaign=81')
   await page.findAll('nav button').find(b => b.text().includes(zh.dashboard.batchImageAgent))!.trigger('click')

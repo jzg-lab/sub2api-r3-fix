@@ -47,7 +47,7 @@ it('only uses eligible Gemini keys and ignores a late model list for the previou
   let resolve!: (names: string[]) => void
   const models = vi.fn().mockReturnValueOnce(new Promise(done => { resolve = done })).mockResolvedValueOnce(['m2', 'm2', ''])
   const { page, gateway } = await open(models)
-  const [keys, model] = page.findAll('[role=dialog] select')
+  const [keys, model] = page.findAll<HTMLSelectElement>('[role=dialog] select')
   expect(keys.findAll('option').map(o => o.element.value)).toEqual(['0', '1', '2'])
   await keys.setValue('2')
   await flushPromises()
@@ -249,7 +249,7 @@ async function polling() {
   let release!: (value: Response) => void
   view.gateway.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
   await vi.advanceTimersByTimeAsync(8000)
-  expect(view.gateway.mock.calls.at(-1)![0]).toBe(url + '/test-1')
+  expect(view.gateway.mock.lastCall![0]).toBe(url + '/test-1')
   return { ...view, release: () => release(Response.json({ ...queued, status: 'running', actual_cost: null })) }
 }
 

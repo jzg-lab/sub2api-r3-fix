@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { apiClient } from '@/api/client'
+import type { Rules } from '@/api/membership'
 import { viewGlobals } from '@/__tests__/view'
 import zh from '@/i18n/locales/zh'
 import MembershipView from '../MembershipView.vue'
@@ -41,8 +42,8 @@ async function open() {
 
 it('previews changes with the original revision and keeps the draft after a conflict', async () => {
   const { page, put, get, click } = await open()
-  expect(page.findAll('input[type=number]')[0].attributes('disabled')).toBeDefined()
-  await page.findAll('input[type=number]')[4].setValue(2.25)
+  expect(page.findAll<HTMLInputElement>('input[type=number]')[0].attributes('disabled')).toBeDefined()
+  await page.findAll<HTMLInputElement>('input[type=number]')[4].setValue(2.25)
   await page.get('form').trigger('submit')
   await flushPromises()
   expect(put).toHaveBeenCalledTimes(1)
@@ -56,10 +57,10 @@ it('previews changes with the original revision and keeps the draft after a conf
   expect(page.get('[role=alert]').text()).toContain(zh.membership.invalid)
   expect(page.find('[role=dialog]').exists()).toBe(false)
   expect(refresh).not.toHaveBeenCalled()
-  expect(page.findAll('input[type=number]')[4].element.value).toBe('2.25')
+  expect(page.findAll<HTMLInputElement>('input[type=number]')[4].element.value).toBe('2.25')
   get.mockResolvedValueOnce({ data: { ...rules, revision: 19 } })
   await click(zh.common.refresh)
-  expect(page.findAll('input[type=number]')[4].element.value).toBe('2')
+  expect(page.findAll<HTMLInputElement>('input[type=number]')[4].element.value).toBe('2')
   await page.get('form').trigger('submit')
   await flushPromises()
   expect(put).toHaveBeenLastCalledWith(endpoint + '?preview=1', expect.objectContaining({ revision: 19 }))
@@ -74,7 +75,7 @@ it('preserves temporarily hidden settings, drops batch images and saves the visi
   await page.get('button[aria-label="' + zh.membership.down + '"]').trigger('click')
   await page.get('form').trigger('submit')
   await flushPromises()
-  const menu = put.mock.calls[0][1].config.menu
+  const menu = (put.mock.calls[0][1] as Rules).config.menu
   expect(menu.slice(0, 2)).toEqual([
     { group: 'work', path: '/keys', hidden: false },
     { group: 'work', path: '/dashboard', hidden: true }

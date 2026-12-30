@@ -12,7 +12,7 @@ function reply(data: unknown) {
   adapter.mockImplementationOnce(async config => ({ config, status: 200, data: { code: 0, data } }))
 }
 function last(method: string, url: string, admin = false) {
-  const [request] = adapter.mock.calls.at(-1)!
+  const [request] = adapter.mock.lastCall!
   expect(request).toMatchObject({ method, url })
   expect(request.headers[admin ? 'X-Admin-UI-Request' : 'X-User-UI-Request']).toBe('1')
   return request
