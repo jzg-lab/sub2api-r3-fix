@@ -114,6 +114,29 @@ describe('call risk', () => {
     expect(wrapper.get('[role=alert]').text()).toContain(zh.narrow)
     wrapper.unmount()
   })
+  it('identifies the exact key and highlights only the minutes with overlap', async () => {
+    route.path = '/admin/risk-control/daily'
+    const evidence = [3, 6, 8, 16].map((minutes, i) => ({
+      ...report.signals[0].evidence[0], source: 'source' + i, minutes, key_ids: [8810], registration: 'source0'
+    }))
+    vi.mocked(getCallRisk).mockResolvedValueOnce({ ...report, signals: [{
+      id: 'daily', level: 'high', kind: 'many_sources', count: 4, key_id: 8810, key_name: 'worker',
+      overlap: 2, owner_decision: 'normal', recent_cost: 9.56, recent_tokens: 10, tokens: 10, requests: 8, last_at: now, evidence
+    }] })
+    const wrapper = mount(CallRisk, { global })
+    await flushPromises()
+    expect(wrapper.get('button.signal').text()).toContain('Key #8810')
+    expect(wrapper.get('button.signal').text()).toContain(zh.confirmed)
+    expect(wrapper.text()).toContain(zh.matches)
+    expect(wrapper.get('.anchor').text()).toContain('Key #8810')
+    expect(wrapper.findAll('.lane')).toHaveLength(4)
+    expect(wrapper.findAll('.collision')).toHaveLength(2)
+    await wrapper.get('input[type=search]').setValue('#123')
+    expect(wrapper.find('button.signal').exists()).toBe(false)
+    await wrapper.get('input[type=search]').setValue('8810')
+    expect(wrapper.text()).toContain('$9.56')
+    wrapper.unmount()
+  })
   it('does not load reward settings or allow account changes on the daily view', async () => {
     route.path = '/admin/risk-control/daily'
     route.query = { campaign: '4' }
@@ -130,7 +153,7 @@ describe('call risk', () => {
     expect(wrapper.text()).not.toContain(zh.freeze)
     expect(wrapper.text()).not.toContain('邀请人')
     await wrapper.findAll('button').find(b => b.text() === zh.rules)!.trigger('click')
-    expect(wrapper.text()).toContain(zh.grading)
+    expect(wrapper.text()).toContain(zh.dailyGrade)
     expect(wrapper.text()).not.toContain('邀请人')
     wrapper.unmount()
   })

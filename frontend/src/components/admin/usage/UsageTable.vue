@@ -46,6 +46,7 @@
 
         <template #cell-api_key="{ row }">
           <span class="text-sm text-gray-900 dark:text-white">{{ row.api_key?.name || '-' }}</span>
+          <span v-if="row.api_key_id" class="ml-1 text-xs text-gray-500 dark:text-dark-300">#{{ row.api_key_id }}</span>
         </template>
 
         <template #cell-account="{ row }">

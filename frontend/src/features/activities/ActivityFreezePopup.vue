@@ -17,6 +17,7 @@
       <button type="button" class="btn btn-primary" @click="dismiss(true)">{{ t('activities.freezeNotice.details') }}</button>
     </template>
   </BaseDialog>
+  <KeyWarningPopup :defer="defer || !!notice" />
 </template>
 
 <script setup lang="ts">
@@ -25,6 +26,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { activityAPI, type ActivityFreezeWarning } from '@/api/activities'
+import KeyWarningPopup from '@/components/common/KeyWarningPopup.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { displayTime, tokens } from './format'

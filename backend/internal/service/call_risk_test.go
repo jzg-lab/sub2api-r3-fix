@@ -218,3 +218,30 @@ func TestCallRiskReviewKeyFollowsMembershipNotDisplayOrder(t *testing.T) {
 	s.identify(f, ev, now)
 	require.NotEqual(t, key, s.key)
 }
+
+func TestCallRiskDailyRequiresOneKeyAcrossOrigins(t *testing.T) {
+	now := time.Now()
+	f := CallRiskFilter{Scope: "daily", ReviewerID: 3}
+	rows := make([]callRiskRow, 4)
+	for i, source := range []string{"a", "b", "c", "d"} {
+		rows[i] = callRiskRow{keyID: int64(i + 1), CallRiskEvidence: CallRiskEvidence{UserID: 7, Source: source, Keys: 1, Requests: 2, Recent: 2, Minutes: 1 << i}}
+	}
+	read := func() CallRiskReport { return analyzeCallRisk(now, f, rows, "") }
+	require.Empty(t, read().Signals)
+	for i := range rows {
+		rows[i].keyID = 42
+	}
+	signal := read().Signals[0]
+	require.Equal(t, "medium", signal.Level)
+	require.Equal(t, int64(42), signal.KeyID)
+	for i := range rows {
+		rows[i].keyID = 43
+	}
+	other := read().Signals[0]
+	require.NotEqual(t, signal.ID, other.ID)
+	require.NotEqual(t, signal.ownerKey, other.ownerKey)
+	rows[1].Minutes = 1
+	require.Equal(t, "high", read().Signals[0].Level)
+	rows[1].Recent = 1
+	require.Empty(t, read().Signals)
+}

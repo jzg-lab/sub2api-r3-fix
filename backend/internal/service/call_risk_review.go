@@ -13,10 +13,11 @@ import (
 
 // Summary counts are raw for monitoring. Queue counts belong to one administrator.
 type CallRiskQueue struct {
-	High    int `json:"high"`
-	Medium  int `json:"medium"`
-	Low     int `json:"low"`
-	Handled int `json:"handled"`
+	High      int `json:"high"`
+	Medium    int `json:"medium"`
+	Low       int `json:"low"`
+	Confirmed int `json:"confirmed,omitempty"`
+	Handled   int `json:"handled"`
 }
 
 type CallRiskReview struct {
@@ -45,6 +46,9 @@ func (s *CallRiskSignal) identify(f CallRiskFilter, ev []CallRiskEvidence, now t
 	} // A campaign already fixes its group.
 	key := sha256.New()
 	fmt.Fprintf(key, "%d/%s/%d/%d/%d/%s/%s/%t", f.ReviewerID, f.Scope, group, s.CampaignID, s.InviterID, s.Kind, s.Level, s.SameModel)
+	if s.KeyID > 0 {
+		fmt.Fprintf(key, "/key/%d", s.KeyID)
+	}
 	for _, m := range members {
 		fmt.Fprintf(key, "|%s", m)
 	}
@@ -81,6 +85,9 @@ func (r *CallRiskReport) applyCallRiskReviews(ctx context.Context, db *sql.DB, f
 	visible := make([]CallRiskSignal, 0, min(100, len(r.Signals)))
 	for _, s := range r.Signals {
 		s.Review = reviews[s.key]
+		if s.OwnerDecision == "normal" {
+			q.Confirmed++
+		}
 		queue := "focus"
 		switch {
 		case s.Review != nil:
@@ -127,18 +134,23 @@ func ReviewCallRisk(ctx context.Context, db *sql.DB, f CallRiskFilter, d CallRis
 		return ErrCallRiskChanged
 	}
 	key := report.Signals[index].key
+	return saveCallRiskReview(ctx, db, f.ReviewerID, key, d.Action, hours)
+}
+
+func saveCallRiskReview(ctx context.Context, db *sql.DB, reviewerID int64, key, action string, hours int) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
+	var err error
 	var result sql.Result
-	if d.Action == "restore" {
-		result, err = db.ExecContext(ctx, `DELETE FROM call_risk_reviews WHERE reviewer_id=$1 AND signal_key=$2 AND expires_at>now()`, f.ReviewerID, key)
+	if action == "restore" {
+		result, err = db.ExecContext(ctx, `DELETE FROM call_risk_reviews WHERE reviewer_id=$1 AND signal_key=$2 AND expires_at>now()`, reviewerID, key)
 	} else {
 		result, err = db.ExecContext(ctx, `WITH expired AS (
    DELETE FROM call_risk_reviews WHERE expires_at<=now() AND (reviewer_id,signal_key)<>($1,$2)
  ) INSERT INTO call_risk_reviews(reviewer_id,signal_key,decision,expires_at)
  VALUES($1,$2,$3,now()+$4::integer*interval '1 hour')
  ON CONFLICT (reviewer_id,signal_key) DO UPDATE SET decision=excluded.decision,expires_at=excluded.expires_at
- WHERE call_risk_reviews.expires_at<=now()`, f.ReviewerID, key, d.Action, hours)
+ WHERE call_risk_reviews.expires_at<=now()`, reviewerID, key, action, hours)
 	}
 	if err != nil {
 		return err

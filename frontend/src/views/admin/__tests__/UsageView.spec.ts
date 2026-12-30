@@ -202,13 +202,14 @@ describe('admin UsageView route filters', () => {
 
   it('shows the routed user while applying user_id to usage requests', async () => {
     routeQuery.user_id = '42'
+    routeQuery.api_key_id = '8810'
     getById.mockResolvedValue({ id: 42, email: 'route-user@test.com' })
 
     const wrapper = mountRouteFilteredUsageView()
     await flushPromises()
 
     expect(getById).toHaveBeenCalledWith(42, true)
-    expect(list).toHaveBeenCalledWith(expect.objectContaining({ user_id: 42 }), expect.anything())
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ user_id: 42, api_key_id: 8810 }), expect.anything())
     expect(wrapper.find('[data-test="user-filter-label"]').text()).toBe('route-user@test.com')
   })
 

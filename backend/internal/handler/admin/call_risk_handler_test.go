@@ -14,7 +14,7 @@ import (
 )
 
 func TestCallRiskRequiresInteractiveAdmin(t *testing.T) {
-	h := NewCallRiskHandler(nil)
+	h := NewCallRiskHandler(nil, nil)
 	for _, tt := range []struct {
 		role, method, query string
 		status              int
@@ -47,7 +47,7 @@ func TestCallRiskRequiresInteractiveAdmin(t *testing.T) {
 }
 
 func TestCallRiskReviewRequiresAdminAndARealAlert(t *testing.T) {
-	h := NewCallRiskHandler(nil)
+	h := NewCallRiskHandler(nil, nil)
 	for _, tt := range []struct {
 		role, method, query, body string
 		status                    int
@@ -70,5 +70,20 @@ func TestCallRiskReviewRequiresAdminAndARealAlert(t *testing.T) {
 		h.Review(c)
 		require.Equal(t, tt.status, w.Code, tt)
 		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	}
+}
+
+func TestCallRiskOwnerRequiresSession(t *testing.T) {
+	h := NewCallRiskHandler(nil, nil)
+	for _, method := range []string{"", service.AuditAuthMethodAdminAPIKey, service.AuditAuthMethodMCPOAuth} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("GET", "/user/key-warnings?user_id=2", nil)
+		if method != "" {
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
+		}
+		c.Set("auth_method", method)
+		h.MyWarnings(c)
+		require.Equal(t, 403, w.Code)
 	}
 }
