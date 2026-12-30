@@ -228,16 +228,19 @@ export function illuminate(root: HTMLElement, field: HTMLElement | null, rail: H
   }
   const reflections = scene === 2 || scene === 4 ? [] : root.querySelectorAll<HTMLElement>('.sidebar-wallet .wallet-ring, .console-header, .signal-overview-heading, .signal-metric--balance')
 
-  const loadScene = () => Promise.all([import('../user/sky/renderer'), skies[scene]()])
+  const loadScene = skies[scene]
+  let rendererModule: Promise<typeof import('../user/sky/renderer')> | undefined
   let source: ReturnType<typeof loadScene> | undefined
   async function project(layer: Layer, side: boolean, pose: typeof poses[number]) {
     const { signal } = layer.controller
-    const [{ createRenderer }, sky] = await (source ??= loadScene())
+    const [{ createRenderer }, sky] = await Promise.all([
+      rendererModule ??= import('../user/sky/renderer'),
+      side && scene === 6 ? import('../user/sky/scenes/rim') : (source ??= loadScene())
+    ])
     if (signal.aborted) return
     const renderer = createRenderer(layer.canvas, side ? 'rail' : 'banner')
     signal.addEventListener('abort', renderer.dispose, { once: true })
-    const sourceView = side && 'rail' in sky.default ? sky.default.rail : sky.default
-    const draw = await renderer.prepare(scene, signal, sourceView)
+    const draw = await renderer.prepare(scene, signal, sky.default)
     if (!draw || signal.aborted) return
     layer.draw = (time, _, drift, dark) => {
       const local = side ? time*.83 : time

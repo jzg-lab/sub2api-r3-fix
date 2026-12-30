@@ -187,7 +187,15 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
       return
     }
     const controller = new AbortController()
-    cleanup(() => controller.abort())
+    // A stalled request must not leave the previous planet frozen indefinitely.
+    const timeout = window.setTimeout(() => {
+      controller.abort()
+      failed.value = true
+    }, 15000)
+    cleanup(() => {
+      window.clearTimeout(timeout)
+      controller.abort()
+    })
     const { signal } = controller
     // Request this view and the common renderer in parallel, only while on screen.
     void Promise.all([import('./renderer'), skies[finish]()]).then(async ([module, sky]) => {
@@ -205,7 +213,7 @@ export function useSky(canvas: Ref<HTMLCanvasElement | null>, scene: Ref<number>
       if (signal.aborted) return
       failed.value = true
       if (import.meta.env.DEV) console.warn('Using the static member sky', error)
-    })
+    }).finally(() => window.clearTimeout(timeout))
   }, { flush: 'post' })
 
   function press(event: PointerEvent) {

@@ -1,8 +1,13 @@
+// Camera motion changes texture coordinates, never the read-only paths.
+const tables: Partial<Record<'wide' | 'near', ReturnType<typeof traceRays>>> = {}
+export function rayTable(camera: 'wide' | 'near' = 'wide') {
+  return tables[camera] ??= traceRays(camera === 'near')
+}
+
 // Sample the null geodesic u'' = 3u² - u, u = M/r, in a Schwarzschild field.
 // Concentrate samples around the critical impact parameter. The lookup is shared
 // by both images of the disk, so the fragment shader never integrates per pixel.
-export function rayTable(camera: 'wide' | 'near' = 'wide') {
-  const near = camera === 'near'
+function traceRays(near: boolean) {
   const width = near ? 144 : 672
   const height = near ? 128 : 416
   // The panorama observes from infinity. The close view starts at a

@@ -29,6 +29,7 @@
         </div>
       </div>
       <div class="sky-tools">
+        <span v-if="interactive && !ready" class="sky-loading"><LoadingSpinner size="sm" color="white" /></span>
         <template v-if="ready">
           <button type="button" class="sky-pulse" :aria-label="effect" :title="effect" @click="pulse">
             <Icon name="sparkles" size="sm" /><span>{{ effect }}</span>
@@ -52,6 +53,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Level } from '@/api/membership'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { memberArt, memberFinish, memberName, skyName } from '@/utils/memberFinish'
 import type { SkyQuality } from '@/stores/membership'
@@ -87,6 +89,7 @@ function close() {
   expanded.value = false
   nextTick(() => opener.value?.focus({ preventScroll: true }))
 }
+watch(scene, () => { failed.value = false })
 watch(() => props.animated, active => {
   if (active) {
     failed.value = false
@@ -139,6 +142,8 @@ onBeforeUnmount(() => { if (viewer.value?.open) viewer.value.close() })
 .sky-expanded .sky-art { touch-action: none; }
 .sky-expanded::after { background: linear-gradient(#02041075,transparent 19% 65%,#030414ac); }
 .sky-tools, .sky-close, .sky-dock { position: absolute; z-index: 1; display: flex; align-items: center; }
+.sky-loading { animation: sky-appear .15s .2s backwards; }
+@keyframes sky-appear { from { opacity: 0; } }
 .sky-tools { top: 20px; right: clamp(16px,2.4vw,40px); gap: 7px; }
 .sky-close, .sky-tools button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
