@@ -192,12 +192,26 @@ export async function listBatchImageItems(
   batchId: string,
   status = '',
 ): Promise<BatchImageItemsResponse> {
-  const query = status ? `?status=${encodeURIComponent(status)}` : ''
-  const response = await fetch(buildGatewayUrl(`/v1/images/batches/${encodeURIComponent(batchId)}/items${query}`), {
-    headers: authHeaders(apiKey),
-  })
-  if (!response.ok) throw await parseBatchImageError(response)
-  return response.json()
+  const params = new URLSearchParams()
+  if (status) params.set('status', status)
+  const path = `/v1/images/batches/${encodeURIComponent(batchId)}/items`
+  const data: BatchImageItem[] = []
+  const seen = new Set<string>()
+  // Both the detail dialog and failed-item retry require the entire batch.
+  for (;;) {
+    const query = params.toString()
+    const response = await fetch(buildGatewayUrl(query ? path + '?' + query : path), { headers: authHeaders(apiKey) })
+    if (!response.ok) throw await parseBatchImageError(response)
+    const page: BatchImageItemsResponse = await response.json()
+    for (const item of page.data) {
+      if (seen.has(item.custom_id)) throw new Error('Duplicate batch item in paginated response')
+      seen.add(item.custom_id)
+      data.push(item)
+    }
+    if (!page.has_more) return { ...page, data }
+    if (!page.data.length) throw new Error('Empty intermediate batch page')
+    params.set('cursor', String(data.length))
+  }
 }
 
 export async function cancelBatchImageJob(apiKey: string, batchId: string): Promise<BatchImageJob> {

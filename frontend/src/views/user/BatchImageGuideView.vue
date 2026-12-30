@@ -1534,8 +1534,15 @@ async function loadBatchJobs() {
 }
 
 function upsertJob(job: BatchImageJob, key: ApiKey) {
+  if (!filteredApiKeys.value.some(visible => visible.id === key.id)) return
   const next = toJobRow(job, key)
   const index = batchJobs.value.findIndex(item => item.id === job.id)
+  if ((filters.status && filters.status !== job.status) ||
+      (filters.downloaded && filters.downloaded !== String(Boolean(job.downloaded_at))) ||
+      (index < 0 && !next.task_name.toLowerCase().includes(filters.taskName.trim().toLowerCase()))) {
+    if (index >= 0) void loadBatchJobs()
+    return
+  }
   if (index >= 0) {
     const rows = [...batchJobs.value]
     rows[index] = { ...next, is_child: rows[index].is_child }

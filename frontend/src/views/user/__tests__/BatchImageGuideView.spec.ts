@@ -35,7 +35,7 @@ async function open(models = vi.fn().mockResolvedValue(['gemini-pro-image', 'gem
   const global = viewGlobals()
   const page = mount(BatchImageGuideView, { global: { ...global, stubs: {
     ...global.stubs, Select: true, SearchInput: true, teleport: true,
-    DataTable: { props: ['data'], template: '<div v-for="row in data" :key="row.id" :data-job="row.id"><slot name="cell-id" :row="row"/></div>' }
+    DataTable: { inheritAttrs: false, props: ['data'], template: '<div v-for="row in data" :key="row.id" :data-job="row.id"><slot name="cell-id" :row="row"/></div>' }
   } } })
   const button = (text: string) => page.findAll('button').find(b => b.text() === text)!
   await flushPromises()
@@ -220,6 +220,53 @@ it('keeps the latest filter results when an old request finishes and clears them
   expect(toast.showError).toHaveBeenCalledOnce()
 })
 
+it.each([
+  ['key', 0, '2'], ['status', 1, 'failed'], ['download', 2, 'true'], ['name', -1, 'unrelated']
+] as const)('keeps the %s filter on new submissions and subsequent polling', async (_, index, value) => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { page, button, gateway } = await open(undefined, false)
+  if (index < 0) {
+    const search = page.getComponent(SearchInput)
+    search.vm.$emit('update:modelValue', value)
+    search.vm.$emit('search', value)
+  } else {
+    const filter = page.findAllComponents(Select)[index]
+    filter.vm.$emit('update:modelValue', value)
+    filter.vm.$emit('change', value)
+  }
+  await flushPromises()
+  await button(labels.actions.createJob).trigger('click')
+  await page.get('[role=dialog] textarea').setValue('sky')
+  await button(labels.actions.submitJob).trigger('click')
+  await flushPromises()
+  expect(gateway.mock.calls.find(([path]) => path === url)?.[1].headers).toMatchObject({ Authorization: 'Bearer fixture-1' })
+  expect(page.find('[data-job]').exists()).toBe(false)
+  gateway.mockResolvedValueOnce(Response.json({ ...queued, status: 'completed', success_count: 2 }))
+  await vi.advanceTimersByTimeAsync(8000)
+  await flushPromises()
+  expect(page.get('[role=dialog]').text()).toContain(labels.status.completed)
+  expect(page.find('[data-job]').exists()).toBe(false)
+})
+
+it('refreshes the filtered list when a queued job completes without closing its detail', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { page, button, gateway } = await open(undefined, false)
+  const filter = page.findAllComponents(Select)[1]
+  filter.vm.$emit('update:modelValue', 'queued')
+  filter.vm.$emit('change', 'queued')
+  await flushPromises()
+  await button(labels.actions.createJob).trigger('click')
+  await page.get('[role=dialog] textarea').setValue('sky')
+  await button(labels.actions.submitJob).trigger('click')
+  await flushPromises()
+  expect(page.get('[data-job]').attributes('data-job')).toBe(queued.id)
+  gateway.mockResolvedValueOnce(Response.json({ ...queued, status: 'completed', success_count: 2 }))
+  await vi.advanceTimersByTimeAsync(8000)
+  await flushPromises()
+  expect(page.get('[role=dialog]').text()).toContain(labels.status.completed)
+  expect(page.find('[data-job]').exists()).toBe(false)
+})
+
 it('allows only one poll at a time, retries a failed refresh and shows final items and actual cost', async () => {
   const { page, gateway, release } = await polling()
   await vi.advanceTimersByTimeAsync(16000)
@@ -337,6 +384,42 @@ it('keeps a cancelled job at zero cost even if the last running poll arrives aft
   expect(gateway.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1)
   await vi.advanceTimersByTimeAsync(16000)
   expect(gateway.mock.calls.filter(([path]) => path === url + '/test-1')).toHaveLength(1)
+})
+
+it.each(['repeated page', 'empty page', 'network error'])('never offers a partial item list for retry after a %s', async failure => {
+  const { page, button, gateway } = await open()
+  await page.get('[role=dialog] textarea').setValue('sky')
+  const item = { status: 'failed', custom_id: 'first', prompt_preview: 'incomplete' }
+  gateway.mockResolvedValueOnce(Response.json({ ...queued, status: 'completed', fail_count: 2 }))
+    .mockResolvedValueOnce(Response.json({ data: [item], has_more: true }))
+  if (failure === 'repeated page') gateway.mockResolvedValueOnce(Response.json({ data: [item], has_more: true }))
+  else if (failure === 'empty page') gateway.mockResolvedValueOnce(Response.json({ data: [], has_more: true }))
+  else gateway.mockRejectedValueOnce(new Error('unavailable'))
+  await button(labels.actions.submitJob).trigger('click')
+  await flushPromises()
+  expect(gateway.mock.calls.filter(([path]) => path.includes('/items'))).toHaveLength(2)
+  expect(page.get('[role=dialog]').text()).not.toContain('incomplete')
+  expect(toast.showError).toHaveBeenCalledOnce()
+  expect(gateway.mock.calls.filter(([path]) => path === url)).toHaveLength(1)
+})
+
+it('shows and retries a failed item after one hundred successful items without repeating the first page', async () => {
+  const { page, button, gateway } = await open()
+  await page.get('[role=dialog] textarea').setValue('sky')
+  const first = Array.from({ length: 100 }, (_, i) => ({ status: 'succeeded', custom_id: 'ok-' + i, prompt_preview: 'done' }))
+  gateway.mockResolvedValueOnce(Response.json({ ...queued, status: 'completed', item_count: 101, success_count: 100, fail_count: 1 }))
+    .mockResolvedValueOnce(Response.json({ data: first, has_more: true }))
+    .mockResolvedValueOnce(Response.json({ data: [{ status: 'failed', custom_id: 'last', prompt_preview: 'retry sunset' }], has_more: false }))
+  await button(labels.actions.submitJob).trigger('click')
+  await flushPromises()
+  const detail = gateway.mock.calls.filter(([path]) => path.includes('/items'))
+  expect(detail.map(([path]) => path)).toEqual([url + '/test-1/items', url + '/test-1/items?cursor=100'])
+  expect(page.get('[role=dialog]').text()).toContain('retry sunset')
+  await button(labels.actions.retryFailedItems).trigger('click')
+  await flushPromises()
+  const posts = gateway.mock.calls.filter(([path]) => path === url)
+  expect(posts).toHaveLength(2)
+  expect(JSON.parse(String(posts[1][1].body)).items).toEqual([{ custom_id: expect.stringMatching(/^last_retry_/), prompt: 'retry sunset' }])
 })
 
 it('retries only the failed items once after an interrupted retry and keeps the original parent', async () => {
