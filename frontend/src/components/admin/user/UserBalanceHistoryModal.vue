@@ -35,29 +35,32 @@
             </p>
           </div>
         </div>
-        <!-- Row 2: notes + total recharged -->
-        <div class="mt-2.5 flex items-center justify-between border-t border-gray-200/60 pt-2.5 dark:border-dark-600/60">
-          <p class="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-dark-400" :title="user.notes || ''">
-            <template v-if="user.notes">{{ t('admin.users.notes') }}: {{ user.notes }}</template>
-            <template v-else>&nbsp;</template>
-          </p>
-          <p class="ml-4 flex-shrink-0 text-xs text-gray-500 dark:text-dark-400">
-            {{ t('admin.users.totalRecharged') }}: <span class="font-semibold text-emerald-600 dark:text-emerald-400">{{ loading || loadFailed ? '—' : '$' + totalRecharged.toFixed(2) }}</span>
-          </p>
-        </div>
+        <p v-if="user.notes" class="mt-2 truncate text-xs text-gray-500 dark:text-dark-400" :title="user.notes">
+          {{ t('admin.users.notes') }} {{ user.notes }}
+        </p>
+        <dl v-if="summary && !loading && !failed" class="mt-3 grid grid-cols-2 gap-3 border-t border-gray-200 pt-3 sm:grid-cols-5 dark:border-dark-600">
+          <div v-for="(amount, key) in summary" :key="key" class="min-w-0">
+            <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.users.' + key) }}</dt>
+            <dd class="mt-1 break-all text-sm font-semibold tabular-nums" :class="{ 'text-emerald-600 dark:text-emerald-400': key === 'totalRewards' }">{{ money(amount) }}</dd>
+          </div>
+        </dl>
       </div>
 
-      <!-- Type filter + Action buttons -->
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn btn-secondary text-sm" :aria-pressed="daily" @click="toggleDaily">
+          <Icon :name="daily ? 'chevronLeft' : 'gift'" size="sm" />
+          {{ t(daily ? 'admin.users.backToFunds' : 'admin.users.dailyRewards') }}
+        </button>
         <Select
+          v-if="!daily"
           v-model="typeFilter"
           :options="typeOptions"
-          class="w-56"
+          class="w-44"
           @change="loadHistory(1)"
         />
         <!-- Deposit button - matches menu style -->
         <button
-          v-if="!hideActions"
+          v-if="!hideActions && !daily"
           @click="emit('deposit')"
           class="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
         >
@@ -66,7 +69,7 @@
         </button>
         <!-- Withdraw button - matches menu style -->
         <button
-          v-if="!hideActions"
+          v-if="!hideActions && !daily"
           @click="emit('withdraw')"
           class="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
         >
@@ -85,11 +88,10 @@
         </svg>
       </div>
 
-      <p v-else-if="loadFailed" role="alert" class="py-8 text-center text-sm text-red-600">
+      <p v-else-if="failed" role="alert" class="py-6 text-center text-sm">
         {{ t('admin.users.failedToLoadBalanceHistory') }}
+        <button class="underline" @click="loadHistory(currentPage)">{{ t('common.refresh') }}</button>
       </p>
-
-      <!-- Empty state -->
       <div v-else-if="history.length === 0" class="py-8 text-center">
         <p class="text-sm text-gray-500">{{ t('admin.users.noBalanceHistory') }}</p>
       </div>
@@ -98,12 +100,12 @@
       <div v-else class="max-h-[28rem] space-y-3 overflow-y-auto">
         <div
           v-for="item in history"
-          :key="item.id"
+          :key="item.type + ':' + ('day' in item ? item.day : item.id)"
           class="rounded-xl border border-gray-200 bg-white p-4 dark:border-dark-600 dark:bg-dark-800"
         >
-          <div class="flex items-start justify-between">
+          <div class="flex items-start justify-between gap-2">
             <!-- Left: type icon + description -->
-            <div class="flex items-start gap-3">
+            <div class="flex min-w-0 items-start gap-3">
               <div
                 :class="[
                   'flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg',
@@ -118,19 +120,28 @@
                 </p>
                 <!-- Notes (admin adjustment reason) -->
                 <p
-                  v-if="item.notes"
+                  v-if="'notes' in item && item.notes"
                   class="mt-0.5 text-xs text-gray-500 dark:text-dark-400"
                   :title="item.notes"
                 >
                   {{ item.notes.length > 60 ? item.notes.substring(0, 55) + '...' : item.notes }}
                 </p>
-                <p class="mt-0.5 text-xs text-gray-400 dark:text-dark-500">
-                  {{ formatDateTime(item.used_at || item.created_at) }}
+                <p v-if="'day' in item && item.recharge" class="mt-1 text-xs text-gray-500 dark:text-dark-400">
+                  {{ t('admin.users.boxBasis', { amount: money(item.recharge) }) }} ·
+                  {{ item.rate_bps ? t('admin.users.boxRate', { rate: item.rate_bps / 100 }) :
+                    t('admin.users.boxEffective', { rate: +(item.value * 100 / item.recharge).toFixed(6) }) }}
+                </p>
+                <p v-if="'day' in item && item.streak_rewards?.length" class="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
+                  {{ t('admin.users.checkinBase', { amount: money(item.value - item.streak_rewards.reduce((sum, bonus) => sum + bonus.amount, 0)) }) }}
+                  <span v-for="bonus in item.streak_rewards" :key="bonus.days"> · {{ t('admin.users.streakRewards', { days: bonus.days, amount: money(bonus.amount) }) }}</span>
+                </p>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
+                  {{ 'credit_day' in item ? (item.credited_at ? formatDateTime(item.credited_at) : item.credit_day) : formatDateTime(item.used_at || item.created_at) }}
                 </p>
               </div>
             </div>
             <!-- Right: value -->
-            <div class="text-right">
+            <div class="max-w-[48%] break-all text-right tabular-nums">
               <p :class="['text-sm font-semibold', getValueColor(item)]">
                 {{ formatValue(item) }}
               </p>
@@ -141,7 +152,7 @@
                 {{ t('redeem.adminAdjustment') }}
               </p>
               <p
-                v-else
+                v-else-if="'code' in item && item.code"
                 class="font-mono text-xs text-gray-400 dark:text-dark-500"
               >
                 {{ item.code.slice(0, 8) }}...
@@ -191,10 +202,18 @@ const { t } = useI18n()
 
 const history = ref<BalanceHistoryItem[]>([])
 const loading = ref(false)
-const loadFailed = ref(false)
 const currentPage = ref(1)
 const total = ref(0)
-const totalRecharged = ref(0)
+const daily = ref(false)
+const failed = ref(false)
+const summary = ref<Record<string, number>>()
+const dollars = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })
+const money = (amount: number) => '$' + dollars.format(amount)
+
+function toggleDaily() {
+  daily.value = !daily.value
+  loadHistory(1)
+}
 const pageSize = 15
 const typeFilter = ref('')
 let requestVersion = 0
@@ -206,6 +225,8 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize) || 1)
 // Type filter options
 const typeOptions = computed(() => [
   { value: '', label: t('admin.users.allTypes') },
+  { value: 'membership_upgrade', label: t('admin.users.vipUpgrade') },
+  { value: 'membership_claim', label: t('admin.users.vipClaim') },
   { value: 'balance', label: t('admin.users.typeBalance') },
   { value: 'affiliate_balance', label: t('admin.users.typeAffiliateBalance') },
   { value: 'admin_balance', label: t('admin.users.typeAdminBalance') },
@@ -214,53 +235,63 @@ const typeOptions = computed(() => [
   { value: 'subscription', label: t('admin.users.typeSubscription') }
 ])
 
-const loadHistory = async (page: number) => {
+// Watch modal open
+watch([() => props.show, () => props.user?.id, () => props.user?.balance], ([v]) => {
+  requestVersion++
+  if (v && props.user) {
+    summary.value = undefined
+    daily.value = false
+    typeFilter.value = ''
+    loadHistory(1)
+  }
+}, { immediate: true })
+
+async function loadHistory(page: number) {
   if (!props.user) return
   const version = ++requestVersion
   loading.value = true
-  loadFailed.value = false
+  failed.value = false
+  total.value = 0
+  history.value = []
   currentPage.value = page
   try {
     const res = await adminAPI.users.getUserBalanceHistory(
       props.user.id,
       page,
       pageSize,
-      typeFilter.value || undefined
+      daily.value ? 'daily_rewards' : typeFilter.value || undefined
     )
     if (version !== requestVersion) return
     history.value = res.items || []
     total.value = res.total || 0
-    totalRecharged.value = res.total_recharged || 0
+    summary.value = {
+      totalRecharged: res.total_recharged,
+      memberRewards: res.rewards.membership,
+      checkinRewards: res.rewards.checkin,
+      boxRewards: res.rewards.box,
+      totalRewards: res.rewards.total
+    }
   } catch (error) {
     if (version !== requestVersion) return
-    loadFailed.value = true
-    history.value = []
-    total.value = 0
+    failed.value = true
     console.error('Failed to load balance history:', error)
   } finally {
     if (version === requestVersion) loading.value = false
   }
 }
 
-watch([() => props.show, () => props.user?.id, () => props.user?.balance], ([show, id]) => {
-  requestVersion++
-  if (show && id) {
-    typeFilter.value = ''
-    void loadHistory(1)
-  }
-}, { immediate: true })
-
 // Helper: check if admin type
 const isAdminType = (type: string) => type === 'admin_balance' || type === 'admin_concurrency'
 
 // Helper: check if balance type (includes admin_balance)
-const isBalanceType = (type: string) => type === 'balance' || type === 'admin_balance' || type === 'affiliate_balance'
+const isBalanceType = (type: string) => ['balance', 'admin_balance', 'affiliate_balance', 'membership_upgrade', 'membership_claim', 'box', 'legacy_box', 'checkin', 'makeup'].includes(type)
 
 // Helper: check if subscription type
 const isSubscriptionType = (type: string) => type === 'subscription'
 
 // Icon name based on type
 const getIconName = (item: BalanceHistoryItem) => {
+  if ('day' in item || item.type.startsWith('membership_')) return 'gift'
   if (isBalanceType(item.type)) return 'dollar'
   if (isSubscriptionType(item.type)) return 'badge'
   return 'bolt' // concurrency
@@ -307,7 +338,16 @@ const getValueColor = (item: BalanceHistoryItem) => {
 
 // Item title
 const getItemTitle = (item: BalanceHistoryItem) => {
+  if ('day' in item) {
+    if (item.type === 'makeup') return t('admin.users.makeupReward', { day: item.day })
+    if (item.type === 'checkin') return t('admin.users.dailyCheckin')
+    return t(item.type === 'box' ? 'admin.users.dailyBox' : 'admin.users.legacyBox')
+  }
   switch (item.type) {
+    case 'membership_upgrade':
+      return t('admin.users.vipUpgrade')
+    case 'membership_claim':
+      return t('admin.users.vipClaim')
     case 'balance':
       return t('redeem.balanceAddedRedeem')
     case 'affiliate_balance':
@@ -329,9 +369,9 @@ const getItemTitle = (item: BalanceHistoryItem) => {
 const formatValue = (item: BalanceHistoryItem) => {
   if (isBalanceType(item.type)) {
     const sign = item.value >= 0 ? '+' : ''
-    return `${sign}$${item.value.toFixed(2)}`
+    return sign + money(item.value)
   }
-  if (isSubscriptionType(item.type)) {
+  if ('validity_days' in item && isSubscriptionType(item.type)) {
     const days = item.validity_days || Math.round(item.value)
     const groupName = item.group?.name || ''
     return groupName ? `${days}d - ${groupName}` : `${days}d`
