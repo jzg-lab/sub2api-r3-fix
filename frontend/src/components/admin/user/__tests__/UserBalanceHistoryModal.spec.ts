@@ -11,7 +11,7 @@ enableAutoUnmount(afterEach)
 beforeEach(() => { mocks.getUserBalanceHistory.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 afterEach(() => vi.restoreAllMocks())
 function result(id: number) {
-  return { items: [{ id, type: 'admin_balance', value: id, notes: `History ${id}` }], total: 1, total_recharged: id }
+  return { items: [{ id, type: 'admin_balance', value: id, notes: `History ${id}` }], total: 1, total_recharged: id, rewards: { membership: 55, checkin: 5.3, box: 1.05, total: 61.35 } }
 }
 function deferred() {
   let resolve!: (value: ReturnType<typeof result>) => void
@@ -29,6 +29,42 @@ async function openDialog() {
 }
 
 describe('UserBalanceHistoryModal request ordering', () => {
+  it('only requests daily credits on demand, paginates them and returns to member credits', async () => {
+    const main = { ...result(1), items: [
+      { id: 1, type: 'membership_upgrade', value: 50, notes: 'Silver' },
+      { id: 2, type: 'membership_claim', value: 5 }
+    ] }
+    const daily = { ...main, total: 16, items: [
+      { type: 'makeup', day: '2026-12-01', credit_day: '2026-12-21', streak_rewards: [{ days: 7, amount: 5 }], value: 5.3 },
+      { type: 'box', day: '2026-12-21', credit_day: '2026-12-21', value: 1.05, recharge: 100, rate_bps: 105 }
+    ] }
+    mocks.getUserBalanceHistory.mockResolvedValueOnce(main).mockResolvedValueOnce(daily)
+      .mockResolvedValueOnce({ ...daily, items: [{ type: 'checkin', day: '2026-12-02', credit_day: '2026-12-02', value: 0.2 }] })
+      .mockResolvedValueOnce(main)
+    const w = await openDialog()
+    await flushPromises()
+    expect(mocks.getUserBalanceHistory).toHaveBeenCalledTimes(1)
+    expect(w.text()).toContain('vipUpgrade')
+    expect(w.text()).toContain('vipClaim')
+    expect(w.text()).toContain('$61.35')
+    expect(w.text()).not.toContain('makeupReward')
+    await w.get('[aria-pressed=false]').trigger('click')
+    await flushPromises()
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, 'daily_rewards')
+    expect(w.text()).not.toContain('vipClaim')
+    expect(w.text()).toContain('makeupReward')
+    expect(w.text()).toContain('streakRewards')
+    expect(w.text()).toContain('boxRate')
+    await w.findAll('button').find(b => b.text() === 'pagination.next')!.trigger('click')
+    await flushPromises()
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 2, 15, 'daily_rewards')
+    expect(w.text()).toContain('dailyCheckin')
+    await w.get('[aria-pressed=true]').trigger('click')
+    await flushPromises()
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, undefined)
+    expect(w.text()).toContain('vipClaim')
+  })
+
   it('keeps the new user history when an old response finishes later', async () => {
     const old = deferred()
     mocks.getUserBalanceHistory.mockReturnValueOnce(old.promise).mockResolvedValueOnce(result(20))

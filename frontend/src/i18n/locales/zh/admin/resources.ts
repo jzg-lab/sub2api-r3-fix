@@ -557,7 +557,7 @@ historyBindingProtected: '此代理仍被当前或历史 OpenAI 授权记录引�
 	  upstreamModelMismatchOnly: '仅不一致',
 	  upstreamModelMatchedOnly: '仅一致',
       ipAddress: 'IP',
-      clickToViewBalance: '点击查看充值记录',
+      clickToViewBalance: '点击查看资金明细',
       failedToLoadUser: '加载用户信息失败',
       userDeletedBadge: '已删除',
       tokenRanking: {

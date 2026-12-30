@@ -103,8 +103,8 @@ func (s *RedeemService) OpenDailyGiftBox(ctx context.Context, uid int64, day str
 	tier, rate := surpriseRate(draw.Int64())
 	rows, err := tx.Client().QueryContext(ctx, `
 WITH basis AS (SELECT $3::numeric AS amount), credited AS (
-    INSERT INTO user_daily_mystery_boxes(user_id,day,recharge,tier,reward)
-    SELECT $1,$2::date,amount,$5,
+    INSERT INTO user_daily_mystery_boxes(user_id,day,recharge,tier,rate_bps,reward)
+    SELECT $1,$2::date,amount,$5,$4::int,
            least(5000, greatest(ceil(amount*1000000)/100000000,
                        least(floor(amount*10000000)/100000000, round(amount*$4::int/10000,8))))
     FROM basis RETURNING user_id, reward

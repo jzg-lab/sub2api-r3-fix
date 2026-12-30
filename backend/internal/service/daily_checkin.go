@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	checkinWindowDays     = 7
 	checkinTokenTarget    = 100_000_000
 	checkinMinCents       = 10
 	checkinMaxCents       = 50
@@ -110,7 +109,7 @@ FROM (SELECT 1) AS anchor
 LEFT JOIN user_checkin_eligibility e ON e.user_id = $1
 LEFT JOIN user_daily_checkins c ON c.user_id=$1 AND c.day=$2::date
 LEFT JOIN user_daily_checkins m ON m.user_id=$1 AND m.makeup_on=$2::date`,
-		uid, today, now.Add(-30*24*time.Hour), next.AddDate(0, 0, -1), next, checkinWindowDays)
+		uid, today, now.Add(-30*24*time.Hour), next.AddDate(0, 0, -1), next, local.Day())
 	if err != nil {
 		return nil, err
 	}
@@ -157,8 +156,9 @@ func (state *DailyCheckin) updateProgress() {
 	if !state.CheckedIn {
 		state.Streak = int(state.streaks[1])
 	}
-	state.MakeupDays = make([]string, 0, checkinWindowDays)
-	for i := checkinWindowDays - 1; i >= 0; i-- {
+	days := len(state.streaks) - 1 // The last entry is the previous month’s final day.
+	state.MakeupDays = make([]string, 0, days)
+	for i := days - 1; i >= 0; i-- {
 		if state.streaks[i] == 0 {
 			state.MakeupDays = append(state.MakeupDays, state.NextDay.AddDate(0, 0, -1-i).Format(time.DateOnly))
 		}
@@ -225,7 +225,7 @@ func (s *RedeemService) claimCheckin(ctx context.Context, uid int64, day, today 
 		}
 		target, err := time.ParseInLocation(time.DateOnly, day, checkinZone)
 		if err != nil || !slices.Contains(state.MakeupDays, day) {
-			return nil, infraerrors.BadRequest("CHECKIN_DAY_UNAVAILABLE", "Select an unsigned date in the last seven days")
+			return nil, infraerrors.BadRequest("CHECKIN_DAY_UNAVAILABLE", "Select an unsigned date in the current Beijing month")
 		}
 		makeupOn = &today
 		offset = int(state.NextDay.Sub(target)/(24*time.Hour)) - 1
@@ -239,12 +239,11 @@ func (s *RedeemService) claimCheckin(ctx context.Context, uid int64, day, today 
 	if err != nil {
 		return nil, err
 	}
-	// At most six later dates can join, so none of them had earned a seven-day
-	// or longer bonus. Credit only thresholds newly crossed by the combined run.
+	// Both runs may have earned bonuses independently before the gap was filled.
 	combined := left + 1 + right
 	cents := checkinMinCents + draw.Int64()
 	makeupWeek := 0
-	if combined/7 > left/7 {
+	if combined/7 > left/7+right/7 {
 		cents += checkinWeekBonusCents
 		if makeupOn != nil {
 			makeupWeek = combined / 7 * 7
@@ -252,7 +251,7 @@ func (s *RedeemService) claimCheckin(ctx context.Context, uid int64, day, today 
 	}
 	creditedDays := pq.Int64Array{}
 	for _, tier := range state.Milestones {
-		if combined/tier.Days > left/tier.Days {
+		if combined/tier.Days > left/tier.Days+right/tier.Days {
 			cents += int64(tier.Reward) * 100
 			creditedDays = append(creditedDays, int64(tier.Days))
 		}

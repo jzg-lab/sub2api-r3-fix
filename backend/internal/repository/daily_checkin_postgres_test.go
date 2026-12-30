@@ -56,6 +56,13 @@ func TestDailyCheckinPostgres(t *testing.T) {
 	capMigration, err := migrations.FS.ReadFile("295_daily_mystery_box_cap.sql")
 	require.NoError(t, err)
 	exec(string(capMigration))
+	exec("INSERT INTO user_daily_checkins(user_id,day,streak,reward,makeup_on) VALUES (9,'2020-12-31',1,0.2,'2021-01-01')")
+	monthly, err := migrations.FS.ReadFile("313_monthly_makeup_rewards.sql")
+	require.NoError(t, err)
+	exec(string(monthly))
+	_, err = db.ExecContext(ctx, "INSERT INTO user_daily_checkins(user_id,day,streak,reward,makeup_on) VALUES (9,'2021-12-31',1,0.2,'2022-01-01')")
+	require.Error(t, err)
+	exec("INSERT INTO user_daily_checkins(user_id,day,streak,reward,makeup_on) VALUES (9,'2022-01-01',1,0.2,'2022-01-31')")
 	var historical float64
 	require.NoError(t, db.QueryRow("SELECT reward FROM user_daily_mystery_boxes WHERE day='2020-01-01'").Scan(&historical))
 	require.Equal(t, 6000.0, historical)
@@ -126,14 +133,18 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		exec("INSERT INTO usage_logs VALUES(7,now(),0,0,0,1)")
 		today := state(7).Today
 		require.False(t, state(7).Eligible)
-		require.Len(t, state(7).MakeupDays, 7)
+		current := state(7).NextDay.AddDate(0, 0, -1)
+		require.Len(t, state(7).MakeupDays, current.Day())
+		require.Equal(t, today[:8]+"01", state(7).MakeupDays[0])
+		_, err = s.ClaimMakeupCheckin(ctx, 7, current.AddDate(0, 0, -current.Day()).Format(time.DateOnly), today)
+		require.Error(t, err)
 		claim, err := s.ClaimMakeupCheckin(ctx, 7, today, today)
 		require.NoError(t, err)
 		require.False(t, claim.Permanent)
 		require.True(t, claim.CheckedIn)
 		require.Equal(t, claim.Reward, claim.Makeup.Reward)
 		require.Equal(t, state(7), claim)
-		require.Len(t, claim.MakeupDays, 6)
+		require.Len(t, claim.MakeupDays, current.Day()-1)
 		retry, err := s.ClaimDailyCheckin(ctx, 7)
 		require.NoError(t, err)
 		require.Equal(t, claim.Reward, retry.Reward)
@@ -150,7 +161,12 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		require.Equal(t, 6, normal.Streak)
 		today := normal.Today
 		day := func(offset int) string { return normal.NextDay.AddDate(0, 0, offset-1).Format(time.DateOnly) }
-		require.Equal(t, []string{day(-6)}, normal.MakeupDays)
+		if day(-6)[:7] != today[:7] {
+			_, err = s.ClaimMakeupCheckin(ctx, 10, day(-6), today)
+			require.Error(t, err)
+			return
+		}
+		require.Contains(t, normal.MakeupDays, day(-6))
 		for _, invalid := range []int{-7, -5, 0, 1} {
 			_, err = s.ClaimMakeupCheckin(ctx, 10, day(invalid), today)
 			require.Error(t, err)
@@ -166,7 +182,7 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		fixed, err := s.ClaimMakeupCheckin(ctx, 10, day(-6), today)
 		require.NoError(t, err)
 		require.Equal(t, 32, fixed.Streak)
-		require.Empty(t, fixed.MakeupDays)
+		require.NotContains(t, fixed.MakeupDays, day(-6))
 		require.Equal(t, normal.Reward, fixed.Reward)
 		require.InDelta(t, 55.30, fixed.Makeup.Reward, 0.2001)
 		require.Equal(t, 28, fixed.Makeup.WeekStreak)
@@ -190,7 +206,7 @@ func TestDailyCheckinPostgres(t *testing.T) {
 			}
 		}
 		require.Equal(t, 1, successes)
-		require.Len(t, state(11).MakeupDays, 6)
+		require.Len(t, state(11).MakeupDays, normal.NextDay.AddDate(0, 0, -1).Day()-1)
 		require.NoError(t, db.QueryRow("SELECT balance FROM users WHERE id=11").Scan(&balance))
 		require.Equal(t, state(11).Makeup.Reward, balance)
 	})
@@ -203,11 +219,39 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		before := state(12)
 		day := before.NextDay.AddDate(0, 0, -5).Format(time.DateOnly)
 		fixed, err := s.ClaimMakeupCheckin(ctx, 12, day, before.Today)
+		if day[:7] != before.Today[:7] {
+			require.Error(t, err)
+			return
+		}
 		require.NoError(t, err)
 		require.Equal(t, 7, fixed.Makeup.WeekStreak)
 		require.Equal(t, 1, fixed.Streak)
 		require.Equal(t, before.Reward, fixed.Reward)
 		require.Equal(t, state(12), fixed)
+	})
+	t.Run("first of month connects two runs without paying prior weeks twice", func(t *testing.T) {
+		exec("INSERT INTO users(id) VALUES (13); INSERT INTO usage_logs VALUES (13,now(),100000000,0,0,0)")
+		today := state(13).Today
+		first := today[:8] + "01"
+		exec(`INSERT INTO user_daily_checkins(user_id,day,streak,reward)
+		      VALUES(13,$1::date-1,7,5.2)`, first)
+		exec(`INSERT INTO user_daily_checkins(user_id,day,streak,reward)
+		      SELECT 13,$1::date+n,n,CASE WHEN n%7=0 THEN 5.2 ELSE 0.2 END FROM generate_series(1,$2::date-$1::date) n`, first, today)
+		fixed, err := s.ClaimMakeupCheckin(ctx, 13, first, today)
+		require.NoError(t, err)
+		count := fixed.NextDay.AddDate(0, 0, -1).Day()
+		require.Equal(t, count+7, fixed.Streak)
+		expected := 0.30
+		if count%7 == 0 {
+			expected += 5
+		} else {
+			require.Zero(t, fixed.Makeup.WeekStreak)
+		}
+		if count+7 >= 31 {
+			expected += 50
+		}
+		require.InDelta(t, expected, fixed.Makeup.Reward, 0.20001)
+		require.Equal(t, state(13), fixed)
 	})
 	_, err = s.ClaimDailyCheckin(ctx, 2)
 	require.Error(t, err)
@@ -366,7 +410,9 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		require.NotNil(t, after.Reward)
 		require.False(t, after.Available)
 		var basis, balance float64
-		require.NoError(t, db.QueryRow("SELECT recharge FROM user_daily_mystery_boxes WHERE user_id=2").Scan(&basis))
+		var rate int
+		require.NoError(t, db.QueryRow("SELECT recharge, rate_bps FROM user_daily_mystery_boxes WHERE user_id=2 AND credited_at IS NOT NULL").Scan(&basis, &rate))
+		require.InDelta(t, basis*float64(rate)/10000, *after.Reward, 0.00000001)
 		require.Equal(t, 109.99, basis)
 		require.GreaterOrEqual(t, *after.Reward, 1.0999)
 		require.LessOrEqual(t, *after.Reward, 10.999)
@@ -397,4 +443,65 @@ func TestDailyCheckinPostgres(t *testing.T) {
 		require.Equal(t, 5000.0, balance)
 	})
 
+}
+
+func TestAdminBalanceHistoryPostgres(t *testing.T) {
+	db := scopedAdminKeyTestDB(t)
+	ctx := t.Context()
+	_, err := db.ExecContext(ctx, `
+	CREATE TABLE redeem_codes(id bigserial,code text,type text,value numeric,status text,used_by bigint,used_at timestamptz,
+		notes text,created_at timestamptz DEFAULT now(),expires_at timestamptz,group_id bigint,validity_days int);
+	INSERT INTO redeem_codes(code,type,value,status,used_by,used_at) VALUES('card','balance',100,'used',9,'2026-02-02');
+	CREATE TABLE membership_settings(config jsonb);
+	INSERT INTO membership_settings VALUES('{"levels":[{"name":"Silver","id":"silver"}]}');
+	CREATE TABLE membership_events(id bigserial,user_id bigint,kind text,bonus numeric,level_id text,created_at timestamptz);
+	INSERT INTO membership_events(user_id,kind,bonus,level_id,created_at) VALUES
+	  (9,'online',15,'silver','2026-02-03'),(9,'upgrade',50,'silver','2026-02-04'),
+	  (9,'claim',10,NULL,'2026-02-04'),(8,'claim',123,NULL,'2026-02-04');
+	CREATE TABLE user_affiliate_ledger(id bigserial,user_id bigint,action text,amount numeric,created_at timestamptz);
+	INSERT INTO user_affiliate_ledger(user_id,action,amount,created_at) VALUES(9,'transfer',1,'2026-02-01');
+	CREATE TABLE user_daily_checkins(user_id bigint,day date,makeup_on date,credited_at timestamptz,reward numeric,milestone_days integer[]);
+	INSERT INTO user_daily_checkins VALUES (9,'2026-02-01','2026-02-16',NULL,55.2,'{31}'),(9,'2026-02-03',NULL,NULL,0.3,'{}');
+	CREATE TABLE user_daily_mystery_boxes(user_id bigint,day date,credited_at timestamptz,reward numeric,recharge numeric,rate_bps integer);
+	INSERT INTO user_daily_mystery_boxes VALUES (9,'2026-02-07',now(),5000,600000,105),(8,'2026-02-14',NULL,5,500,NULL);
+	CREATE TABLE user_daily_box_claims(user_id bigint,day date,cents int);
+	INSERT INTO user_daily_box_claims VALUES(9,'2025-12-31',11),(9,'2025-12-31',13);`)
+	require.NoError(t, err)
+	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	admin := service.NewAdminService(nil, nil, nil, nil, nil, nil, NewRedeemCodeRepository(client), nil, nil, nil, nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	page := func(filter string, n int) *service.BalanceHistory {
+		h, err := admin.GetUserBalanceHistory(ctx, 9, n, 2, filter)
+		require.NoError(t, err)
+		require.Equal(t, 100.0, h.TotalRecharged)
+		require.Equal(t, service.RewardSummary{Membership: 60, Checkin: 55.5, Box: 5000.24, Total: 5115.74}, h.Rewards)
+		return h
+	}
+	h := page("", 1)
+	require.Equal(t, int64(4), h.Total)
+	require.Nil(t, h.Daily)
+	require.Len(t, h.Codes, 2)
+	require.Equal(t, "membership_claim", h.Codes[0].Type)
+	require.Equal(t, "membership_upgrade", h.Codes[1].Type)
+	require.Equal(t, "Silver", h.Codes[1].Notes)
+	require.Equal(t, int64(1), page("membership_upgrade", 1).Total)
+	require.Equal(t, 10.0, page("membership_claim", 1).Codes[0].Value)
+	h = page("", 2)
+	require.Equal(t, "balance", h.Codes[0].Type)
+	require.Equal(t, "affiliate_balance", h.Codes[1].Type)
+	h = page("daily_rewards", 1)
+	require.Equal(t, int64(4), h.Total)
+	require.Equal(t, "makeup", h.Daily[0].Type)
+	require.Equal(t, "2026-02-16", h.Daily[0].CreditDay)
+	require.Equal(t, []service.StreakReward{{Days: 7, Amount: 5}, {Days: 31, Amount: 50}}, h.Daily[0].StreakRewards)
+	require.Equal(t, 105, h.Daily[1].RateBPS)
+	require.Equal(t, 600000.0, h.Daily[1].Recharge)
+	require.NotNil(t, h.Daily[1].CreditedAt)
+	h = page("daily_rewards", 2)
+	require.Empty(t, h.Daily[0].StreakRewards)
+	require.Equal(t, 0.24, h.Daily[1].Value)
+	require.Empty(t, page("daily_rewards", 3).Daily)
+	empty, err := admin.GetUserBalanceHistory(ctx, 99, 1, 2, "")
+	require.NoError(t, err)
+	require.Zero(t, empty.TotalRecharged)
+	require.Zero(t, empty.Rewards)
 }

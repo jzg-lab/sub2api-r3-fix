@@ -749,8 +749,11 @@ func (s *stubAdminService) ExpireRedeemCode(ctx context.Context, id int64) (*ser
 	return &code, nil
 }
 
-func (s *stubAdminService) GetUserBalanceHistory(ctx context.Context, userID int64, page, pageSize int, codeType string) ([]service.RedeemCode, int64, float64, error) {
-	return s.redeems, int64(len(s.redeems)), 100.0, nil
+func (s *stubAdminService) GetUserBalanceHistory(ctx context.Context, userID int64, page, pageSize int, codeType string) (*service.BalanceHistory, error) {
+	if codeType == "daily_rewards" {
+		return &service.BalanceHistory{Daily: []service.DailyReward{{Type: "makeup", Day: "2026-12-01", CreditDay: "2026-12-30", Value: 0.3}}, Total: 1, Rewards: service.RewardSummary{Checkin: 0.3, Total: 0.3}}, nil
+	}
+	return &service.BalanceHistory{Codes: s.redeems, Total: int64(len(s.redeems)), TotalRecharged: 100}, nil
 }
 
 func (s *stubAdminService) UpdateGroupSortOrders(ctx context.Context, updates []service.GroupSortOrderUpdate) error {
