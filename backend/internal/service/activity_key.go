@@ -25,6 +25,7 @@ func (k *APIKey) IsActivity() bool { return k != nil && k.BillingSource == APIKe
 // A request-local snapshot, never persisted to the auth cache. The gateway
 // loads it even when it can serve ordinary key details from cache.
 type ActivityAllowance struct {
+	Revision   int64
 	CampaignID int64
 	GroupID    int64
 	AdmittedAt time.Time
@@ -121,7 +122,7 @@ func (s *ActivityService) allowance(ctx context.Context, k *APIKey) (*ActivityAl
 		return nil, ErrActivityAllowance
 	}
 	a := &ActivityAllowance{}
-	err := s.db.QueryRowContext(ctx, `SELECT m.campaign_id,k.group_id,now(),lots.remaining,lots.next_expiry,c.settings->'metering'
+	err := s.db.QueryRowContext(ctx, `SELECT m.campaign_id,k.group_id,c.revision,now(),lots.remaining,lots.next_expiry,c.settings->'metering'
   FROM api_keys k JOIN activity_members m ON m.campaign_id=k.activity_campaign_id AND m.user_id=k.user_id
   JOIN activity_campaigns c ON c.id=m.campaign_id AND c.group_id=k.group_id AND c.state<>'draft'
   JOIN groups g ON g.id=k.group_id AND g.deleted_at IS NULL AND g.status='active'
@@ -130,7 +131,7 @@ func (s *ActivityService) allowance(ctx context.Context, k *APIKey) (*ActivityAl
    FROM activity_grants g WHERE g.campaign_id=m.campaign_id AND g.user_id=m.user_id AND `+activityUsableGrant+`) lots
   WHERE k.id=$1 AND k.user_id=$2 AND k.group_id=$3 AND k.key=$4 AND k.deleted_at IS NULL AND k.status='active'
    AND m.state='approved' AND k.billing_source='activity' AND k.route_group_ids IS NULL`, k.ID, k.UserID, *k.GroupID, k.Key).
-		Scan(&a.CampaignID, &a.GroupID, &a.AdmittedAt, &a.Remaining, &a.NextExpiry, &a.Metering)
+		Scan(&a.CampaignID, &a.GroupID, &a.Revision, &a.AdmittedAt, &a.Remaining, &a.NextExpiry, &a.Metering)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrActivityAllowance
 	}

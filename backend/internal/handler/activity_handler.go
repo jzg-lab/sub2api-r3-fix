@@ -129,10 +129,10 @@ func (h *ActivityHandler) Change(c *gin.Context) {
 		response.ErrorFrom(c, service.ErrActivityInvalid)
 		return
 	}
-	if change.Config.ClaimAliyun && (change.Action == "publish" || change.Action == "publish_hidden") {
-		if _, err := h.auth.ActivityAliyunConfig(c.Request.Context()); response.ErrorFrom(c, err) {
-			return
-		}
+	// The service checks under the campaign lock whether this save enables
+	// verification for a published preview. Drafts can precede provider setup.
+	if change.Config.ClaimAliyun && (change.Action == "publish" || change.Action == "publish_hidden" || change.Action == "save" && id > 0) {
+		_, change.AliyunConfigError = h.auth.ActivityAliyunConfig(c.Request.Context())
 	}
 	result, err := h.activities.Change(c.Request.Context(), actor, id, change)
 	if !response.ErrorFrom(c, err) {

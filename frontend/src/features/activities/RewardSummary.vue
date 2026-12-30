@@ -10,6 +10,10 @@
       </button>
     </header>
     <p v-if="history" class="group-name muted">{{ entry.group_name }}</p>
+    <p v-if="history && entry.metering_changed_at" class="mt-2 text-sm">
+      {{ t('activities.meterUpdated', { time: displayTime(entry.metering_changed_at) }) }}
+      {{ meteringText(entry.metering, t) }}
+    </p>
     <p v-if="summary.frozen" class="mt-3 flex items-center gap-2 text-sm text-amber-800 dark:text-amber-300">
       <Icon name="lock" size="sm" />{{ t('activities.freezeNotice.summary', { n: tokens(summary.frozen, locale) }) }}
     </p>
@@ -36,7 +40,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Activity, ActivityRewardEntry, ActivityRewardSummary } from '@/api/activities'
 import Icon from '@/components/icons/Icon.vue'
-import { displayTime, tokens, verificationLabel } from './format'
+import { displayTime, meteringText, tokens, verificationLabel } from './format'
 import InviteProgress from './InviteProgress.vue'
 
 const props = defineProps<{

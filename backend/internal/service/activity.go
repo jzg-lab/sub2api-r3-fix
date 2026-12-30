@@ -19,7 +19,7 @@ var (
 	ErrActivityGroup     = infraerrors.BadRequest("ACTIVITY_GROUP", "请选择已启用的标准分组，暂不支持组合分组")
 	ErrActivityMissing   = infraerrors.NotFound("ACTIVITY_MISSING", "找不到活动")
 	ErrActivityStale     = infraerrors.Conflict("ACTIVITY_STALE", "活动已更新，请刷新后重试")
-	ErrActivityLocked    = infraerrors.Conflict("ACTIVITY_LOCKED", "活动已发布或结束，请复制为新活动后修改")
+	ErrActivityLocked    = infraerrors.Conflict("ACTIVITY_LOCKED", "当前阶段不允许此修改，请刷新后检查活动时间、发放记录和奖励规则")
 	ErrActivityForbidden = infraerrors.Forbidden("ACTIVITY_FORBIDDEN", "活动功能不可用")
 )
 
@@ -37,14 +37,15 @@ func (s *ActivityService) Enabled() bool {
 }
 
 type ActivitySettings struct {
-	PreviewUserID int64                   `json:"preview_user_id,omitempty"`
-	ClaimAliyun   bool                    `json:"claim_aliyun,omitempty"`
-	Metering      *ActivityTokenRates     `json:"metering,omitempty"`
-	DailyBudget   int64                   `json:"daily_budget,omitempty"`
-	Title         string                  `json:"title"`
-	Description   string                  `json:"description"`
-	Theme         string                  `json:"theme"`
-	Rules         ActivityInvitationRules `json:"rules"`
+	MeteringChangedAt *time.Time              `json:"metering_changed_at,omitempty"`
+	PreviewUserID     int64                   `json:"preview_user_id,omitempty"`
+	ClaimAliyun       bool                    `json:"claim_aliyun,omitempty"`
+	Metering          *ActivityTokenRates     `json:"metering,omitempty"`
+	DailyBudget       int64                   `json:"daily_budget,omitempty"`
+	Title             string                  `json:"title"`
+	Description       string                  `json:"description"`
+	Theme             string                  `json:"theme"`
+	Rules             ActivityInvitationRules `json:"rules"`
 }
 
 type ActivityConfig struct {
@@ -71,9 +72,10 @@ type Activity struct {
 
 // The state and revision are never accepted as part of the editable settings.
 type ActivityChange struct {
-	Revision int64          `json:"revision"`
-	Action   string         `json:"action"`
-	Config   ActivityConfig `json:"config"`
+	AliyunConfigError error          `json:"-"`
+	Revision          int64          `json:"revision"`
+	Action            string         `json:"action"`
+	Config            ActivityConfig `json:"config"`
 }
 
 func ActivityTemplate() ActivityConfig {
@@ -115,7 +117,7 @@ func (a *Activity) forViewer(uid int64) {
 	a.PreviewUserID = 0
 }
 
-func (c ActivityConfig) validate() error {
+func (c ActivityConfig) validate(started bool) error {
 	// All amounts are integer token counts, also exact in browser number fields.
 	const maxTokens int64 = 9_007_199_254_740_991
 	if c.PreviewUserID < 0 || c.PreviewUserID > maxTokens || (c.PreviewUserID != 0 && !c.ClaimAliyun) ||
@@ -129,7 +131,7 @@ func (c ActivityConfig) validate() error {
 	var total int64
 	for _, step := range c.Rules.Inviter {
 		pair := step.Tokens + c.Rules.Newcomer.Tokens
-		if step.Tokens > maxTokens-total || pair > c.Budget || (c.DailyBudget > 0 && pair > c.DailyBudget) {
+		if step.Tokens > maxTokens-total || (!started && pair > c.Budget) || (c.DailyBudget > 0 && pair > c.DailyBudget) {
 			return ErrActivityInvalid
 		}
 		total += step.Tokens
@@ -137,10 +139,29 @@ func (c ActivityConfig) validate() error {
 	return nil
 }
 
-func (c ActivityConfig) sameCore(prev ActivityConfig) bool {
-	return c.PreviewUserID == prev.PreviewUserID && c.ClaimAliyun == prev.ClaimAliyun && c.GroupID == prev.GroupID && c.DailyBudget == prev.DailyBudget && c.StartsAt.Equal(prev.StartsAt) && c.Title == prev.Title &&
-		c.Description == prev.Description && c.Theme == prev.Theme && c.Rules.Newcomer == prev.Rules.Newcomer &&
-		slices.Equal(c.Rules.Inviter, prev.Rules.Inviter) && c.Metering.Effective() == prev.Metering.Effective()
+func (a Activity) checkAdjustment(c ActivityConfig, now time.Time) error {
+	if c.GroupID == 0 {
+		return ErrActivityGroup
+	}
+	if c.Budget < a.Issued+a.Reserved {
+		return infraerrors.Conflict("ACTIVITY_BUDGET_COMMITTED", "总奖池不能低于已发放和已预留的合计额度，请刷新后查看")
+	}
+	if c.GroupID != a.GroupID && (a.Issued > 0 || a.Reserved > 0) {
+		return ErrActivityLocked
+	}
+	// Use the stored clock even while paused or hidden. Moving the start
+	// must never unlock a running campaign or retroactively admit signups.
+	if now.Before(a.StartsAt) {
+		if !c.StartsAt.After(now) {
+			return ErrActivityLocked
+		}
+		return nil
+	}
+	if !c.StartsAt.Equal(a.StartsAt) || c.EndsAt.Before(a.EndsAt) || c.ClaimAliyun != a.ClaimAliyun ||
+		c.Rules.Newcomer != a.Rules.Newcomer || !slices.Equal(c.Rules.Inviter, a.Rules.Inviter) {
+		return ErrActivityLocked
+	}
+	return nil
 }
 
 func (a *Activity) apply(change ActivityChange, now time.Time) error {
@@ -158,10 +179,22 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 	c.EndsAt = c.EndsAt.UTC().Truncate(time.Microsecond)
 	switch change.Action {
 	case "save", "publish", "publish_hidden":
-		if a.State != "draft" && (change.Action != "save" || !c.sameCore(a.ActivityConfig) || c.EndsAt.Before(a.EndsAt) || c.Budget < a.Budget) {
-			return ErrActivityLocked
+		c.MeteringChangedAt = a.MeteringChangedAt
+		if a.State != "draft" {
+			if change.Action != "save" {
+				return ErrActivityLocked
+			}
+			if err := a.checkAdjustment(c, now); err != nil {
+				return err
+			}
+			if c.Metering.Effective() != a.Metering.Effective() {
+				c.MeteringChangedAt = &now
+			}
 		}
-		if err := c.validate(); err != nil {
+		if c.ClaimAliyun && (change.Action != "save" || (a.State != "draft" && !a.ClaimAliyun)) && change.AliyunConfigError != nil {
+			return change.AliyunConfigError
+		}
+		if err := c.validate(a.State != "draft" && !now.Before(a.StartsAt)); err != nil {
 			return err
 		}
 		if change.Action != "save" {
@@ -243,13 +276,14 @@ func readActivity(row interface{ Scan(...any) error }, now time.Time, extra ...a
 // A hidden campaign is never a public card. Its own participants only need
 // enough information to identify and use their existing rewards.
 type ActivityRewardEntry struct {
-	Metering  *ActivityTokenRates   `json:"metering,omitempty"`
-	ID        int64                 `json:"id"`
-	Title     string                `json:"title"`
-	GroupName string                `json:"group_name"`
-	Phase     string                `json:"phase"`
-	EndsAt    time.Time             `json:"ends_at"`
-	Summary   ActivityRewardSummary `json:"summary"`
+	MeteringChangedAt *time.Time            `json:"metering_changed_at,omitempty"`
+	Metering          *ActivityTokenRates   `json:"metering,omitempty"`
+	ID                int64                 `json:"id"`
+	Title             string                `json:"title"`
+	GroupName         string                `json:"group_name"`
+	Phase             string                `json:"phase"`
+	EndsAt            time.Time             `json:"ends_at"`
+	Summary           ActivityRewardSummary `json:"summary"`
 }
 
 type ActivityRewardSummary struct {
@@ -317,7 +351,7 @@ func (s *ActivityService) List(ctx context.Context, uid int64, admin bool) (Acti
 		}
 		if !admin && summary.State != "none" {
 			out.Rewards = append(out.Rewards, ActivityRewardEntry{
-				ID: a.ID, Title: a.Title, GroupName: a.GroupName, Phase: a.Phase, EndsAt: a.EndsAt, Summary: summary, Metering: a.Metering,
+				ID: a.ID, Title: a.Title, GroupName: a.GroupName, Phase: a.Phase, EndsAt: a.EndsAt, Summary: summary, Metering: a.Metering, MeteringChangedAt: a.MeteringChangedAt,
 			})
 		}
 		if admin || !a.Hidden {
@@ -347,10 +381,11 @@ func (s *ActivityService) Change(ctx context.Context, actor, id int64, change Ac
 			return a, err
 		}
 	}
-	if err = a.apply(change, time.Now()); err != nil {
+	prevPreview := a.PreviewUserID
+	if err = a.apply(change, time.Now().UTC()); err != nil {
 		return a, err
 	}
-	if a.PreviewUserID > 0 && (a.State == "draft" || change.Action == "publish" || change.Action == "publish_hidden") {
+	if a.PreviewUserID > 0 && (a.PreviewUserID != prevPreview || a.State == "draft" || change.Action == "publish" || change.Action == "publish_hidden") {
 		var active bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL)`, a.PreviewUserID).Scan(&active); err != nil {
 			return a, err

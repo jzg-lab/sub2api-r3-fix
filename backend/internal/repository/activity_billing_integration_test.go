@@ -546,3 +546,45 @@ func TestActivityThresholdDebitsFixedPack(t *testing.T) {
 	require.Equal(t, int64(20_000_000-360), f.summary(uid).Usable)
 	require.Equal(t, int64(20_000_000), f.summary(f.inviter).Usable)
 }
+
+func TestActivityAdjustmentPreservesAdmissionRatesAndDailySpend(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	uid := f.earn(2)
+	key := f.create(uid)
+	late := activityCmd(key, 100)
+	before, err := f.Public(ctx, f.id)
+	require.NoError(t, err)
+	cfg := before.ActivityConfig
+	cfg.Metering = service.ActivityTemplate().Metering
+	cfg.DailyBudget = 30_000_000
+	cfg.Budget = 100_000_000
+	change := service.ActivityChange{Action: "save", Revision: before.Revision, Config: cfg}
+	updated, err := f.Change(ctx, f.actor, f.id, change)
+	require.NoError(t, err)
+	require.NotNil(t, updated.MeteringChangedAt)
+	_, err = f.Change(ctx, f.actor, f.id, change)
+	require.ErrorIs(t, err, service.ErrActivityStale)
+	require.Equal(t, int64(20_000_000), updated.DailyCommitted)
+	next := f.register(activityBrowser(3))
+	require.ErrorIs(t, f.Unlock(ctx, f.id, next, activityBrowser(3), true), service.ErrActivityDailyLimit)
+	fresh, err := f.keys.GetByKey(ctx, key.Key)
+	require.NoError(t, err)
+	require.Equal(t, updated.Revision, fresh.Activity.Revision)
+	for _, tc := range []struct {
+		cmd   *service.UsageBillingCommand
+		debit int64
+	}{
+		{activityCmd(fresh, 100), 200}, {late, 100},
+	} {
+		res, err := f.usage.Apply(ctx, tc.cmd)
+		require.NoError(t, err)
+		require.Equal(t, tc.debit, res.ActivityTokensDebited)
+	}
+	_, err = f.usage.Apply(ctx, late)
+	require.NoError(t, err)
+	require.Equal(t, int64(10_000_000-300), f.summary(uid).Usable)
+	history, err := f.List(ctx, uid, false)
+	require.NoError(t, err)
+	require.NotNil(t, history.Rewards[0].MeteringChangedAt)
+}

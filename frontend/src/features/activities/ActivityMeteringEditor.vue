@@ -1,5 +1,5 @@
 <template>
-  <fieldset :disabled="locked" class="card min-w-0 space-y-4 p-5">
+  <fieldset class="card min-w-0 space-y-4 p-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2>{{ t('activities.meter.title') }}</h2>
       <select class="input !w-auto" :aria-label="t('activities.meter.title')" :value="threshold ? 'threshold' : rates ? 'weighted' : 'raw'"
@@ -46,7 +46,7 @@ import { useI18n } from 'vue-i18n'
 import type { ActivityTokenRates } from '@/types'
 import { baseRates, meteringText } from './format'
 
-defineProps<{ locked: boolean; pair: number }>()
+defineProps<{ pair: number }>()
 const rates = defineModel<ActivityTokenRates>()
 const { t, locale } = useI18n()
 const fields = ['input', 'output', 'cache_write', 'cache_read'] as const

@@ -14,6 +14,7 @@
           <p v-if="!full && item.phase !== 'upcoming'" class="group-name">{{ item.group_name }}</p>
           <p v-if="offer && full" class="brief">{{ offer }}</p>
           <p v-if="offer && mode === 'member'" class="reward text-sm">{{ meteringText(item.metering, t) }}</p>
+          <p v-if="item.metering_changed_at" class="reward text-sm">{{ t('activities.meterUpdated', { time: displayTime(item.metering_changed_at) }) }}</p>
           <p v-if="!full" class="timing"><Icon name="clock" size="sm" />{{ timeLabel }}</p>
           <p v-if="item.early_access" class="reward">{{ t('activities.previewNotice', { time: displayTime(item.starts_at) }) }}</p>
           <slot v-if="mode !== 'row'" />

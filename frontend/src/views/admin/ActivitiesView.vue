@@ -5,7 +5,7 @@
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 class="text-xl font-semibold">{{ draft ? t('activities.' + (source ? 'edit' : 'create')) : t('activities.campaigns') }}</h1>
-          <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-dark-300">{{ t('activities.' + (locked ? 'locked' : 'adminHint')) }}</p>
+          <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-dark-300">{{ t('activities.' + (published ? (started ? 'liveHint' : 'upcomingHint') : 'adminHint')) }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
           <button v-if="draft" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('activities.back') }}</button>
@@ -86,49 +86,53 @@
         <fieldset :disabled="busy" class="min-w-0 space-y-4">
           <section class="card space-y-4 p-5">
             <h2>{{ t('activities.basics') }}</h2>
-            <label>{{ t('activities.name') }}<input v-model.trim="draft.title" class="input" required maxlength="60" :disabled="locked" /></label>
-            <label>{{ t('activities.description') }}<textarea v-model.trim="draft.description" class="input" rows="2" maxlength="500" :disabled="locked" /></label>
+            <label>{{ t('activities.name') }}<input v-model.trim="draft.title" class="input" required maxlength="60" /></label>
+            <label>{{ t('activities.description') }}<textarea v-model.trim="draft.description" class="input" rows="2" maxlength="500" /></label>
             <div class="grid gap-3 sm:grid-cols-2">
               <label>{{ t('activities.theme') }}
-                <select v-model="draft.theme" class="input" :disabled="locked">
+                <select v-model="draft.theme" class="input">
                   <option v-for="name in themes" :key="name" :value="name">{{ t('activities.themes.' + name) }}</option>
                 </select>
               </label>
               <label>{{ t('activities.group') }}
-                <select v-model.number="draft.group_id" class="input" :disabled="locked">
-                  <option :value="0">{{ t('activities.noGroup') }}</option>
+                <select v-model.number="draft.group_id" class="input" :disabled="committed > 0">
+                  <option v-if="!published" :value="0">{{ t('activities.noGroup') }}</option>
                   <option v-for="group of groups" :key="group.id" :value="group.id">{{ group.name }}</option>
                 </select>
               </label>
-              <label>{{ t('activities.start') }}<input type="datetime-local" class="input" required :disabled="locked" :value="beijing(draft.starts_at)" @input="draft.starts_at = fromBeijing(($event.target as HTMLInputElement).value)" /></label>
-              <label>{{ t('activities.end') }}<input type="datetime-local" class="input" required :min="beijing(locked && source ? source.ends_at : draft.starts_at)" :value="beijing(draft.ends_at)" @input="draft.ends_at = fromBeijing(($event.target as HTMLInputElement).value)" /></label>
+              <label>{{ t('activities.start') }}<input type="datetime-local" class="input" required :disabled="started" :value="beijing(draft.starts_at)" @input="draft.starts_at = fromBeijing(($event.target as HTMLInputElement).value)" /></label>
+              <label>{{ t('activities.end') }}<input type="datetime-local" class="input" required :min="beijing(started && source ? source.ends_at : draft.starts_at)" :value="beijing(draft.ends_at)" @input="draft.ends_at = fromBeijing(($event.target as HTMLInputElement).value)" /></label>
             </div>
             <label class="space-x-2">
-              <input v-model="draft.claim_aliyun" type="checkbox" :disabled="locked" data-testid="claim-aliyun" />
+              <input v-model="draft.claim_aliyun" type="checkbox" :disabled="started" data-testid="claim-aliyun" />
               <span>{{ t('activities.claimOnly') }}</span>
             </label>
             <p v-if="draft.claim_aliyun" class="text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t('activities.claimHint') }}</p>
             <label v-if="draft.claim_aliyun">{{ t('activities.previewUser') }}
-              <input v-model.number="draft.preview_user_id" type="number" min="1" step="1" :max="Number.MAX_SAFE_INTEGER" class="input" :disabled="locked" />
+              <input v-model.number="draft.preview_user_id" type="number" min="1" step="1" :max="Number.MAX_SAFE_INTEGER" class="input" />
               <span class="text-xs font-normal leading-5 text-gray-500 dark:text-dark-300">{{ t('activities.previewHint') }}</span>
             </label>
             <label>{{ t('activities.budget') }}
-              <input v-model.number="draft.budget" required class="input" type="number" step="1" :min="locked ? source?.budget : 1" :max="Number.MAX_SAFE_INTEGER" />
+              <input v-model.number="draft.budget" required class="input" type="number" step="1" :min="Math.max(1, committed, started ? 0 : largestPair)" :max="Number.MAX_SAFE_INTEGER" />
               <span class="font-normal text-gray-500 dark:text-dark-300">{{ tokens(Number(draft.budget), locale) }} Token</span>
             </label>
+            <p v-if="published" class="input-hint">{{ t('activities.commitments', { total: tokens(committed, locale), today: tokens(source?.daily_committed ?? 0, locale) }) }}</p>
             <label>
-              <input type="checkbox" :checked="dailyEnabled" :disabled="locked" @change="toggleDaily" />
+              <input type="checkbox" :checked="dailyEnabled" @change="toggleDaily" />
               {{ t('activities.dailyBudget') }}
             </label>
             <label v-if="dailyEnabled">{{ t('activities.dailyAmount') }}
-              <input v-model.number="draft.daily_budget" class="input" type="number" required step="1" :disabled="locked"
+              <input v-model.number="draft.daily_budget" class="input" type="number" required step="1"
                 :min="largestPair" :max="draft.budget" />
               <span class="font-normal text-gray-500 dark:text-dark-300">{{ t('activities.dailyHint', { n: tokens(largestPair, locale) }) }}</span>
             </label>
           </section>
-          <ActivityMeteringEditor v-model="draft.metering" :locked="locked"
+          <p v-if="published" class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            {{ t('activities.currentMeter', { rule: meteringText(source?.metering, t) }) }}
+          </p>
+          <ActivityMeteringEditor v-model="draft.metering"
             :pair="Number(draft.rules.newcomer.tokens) + Number(draft.rules.inviter[0]?.tokens || 0)" />
-          <fieldset :disabled="locked" class="card min-w-0 space-y-4 p-5">
+          <fieldset :disabled="started" class="card min-w-0 space-y-4 p-5">
             <h2>{{ t('activities.newcomerReward') }}</h2>
             <div class="grid grid-cols-2 gap-3">
               <label>{{ t('activities.tokenCount') }}<input v-model.number="draft.rules.newcomer.tokens" required class="input" type="number" min="1" step="1" /></label>
@@ -136,7 +140,7 @@
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2>{{ t('activities.ladder') }}</h2>
-              <button v-if="!locked" type="button" class="btn btn-secondary btn-sm" @click="startBatch">{{ t('activities.batch') }}</button>
+              <button v-if="!started" type="button" class="btn btn-secondary btn-sm" @click="startBatch">{{ t('activities.batch') }}</button>
             </div>
             <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.ladderHint') }}</p>
             <div v-if="draft.rules.inviter.length > 16" class="flex flex-wrap gap-2">
@@ -155,7 +159,7 @@
                 <span class="tabular-nums">{{ tokens(total(draft.rules.inviter.slice(0, i + 1)), locale) }}</span>
               </div>
             </div>
-            <div v-if="!locked" class="flex flex-wrap gap-2">
+            <div v-if="!started" class="flex flex-wrap gap-2">
               <button type="button" class="btn btn-secondary btn-sm" :disabled="draft.rules.inviter.length >= 100" @click="addStep">{{ t('activities.addStep') }}</button>
               <button type="button" class="btn btn-secondary btn-sm" :disabled="draft.rules.inviter.length <= 1" @click="draft.rules.inviter.pop()">{{ t('activities.removeStep') }}</button>
             </div>
@@ -164,15 +168,15 @@
         </fieldset>
         <aside v-if="preview" class="min-w-0 space-y-4 xl:sticky xl:top-24">
           <h2>{{ t('activities.preview') }}</h2>
-          <p v-if="!locked" class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.privatePreview') }}</p>
+          <p v-if="!published" class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.privatePreview') }}</p>
           <ActivityCard :item="preview" />
           <button type="button" class="btn btn-secondary w-full" @click="showRules = true">{{ t('activities.view') }}</button>
         </aside>
         <div class="card sticky bottom-2 z-10 col-span-full flex flex-wrap items-center justify-end gap-3 p-3">
           <p v-if="problem" role="alert" class="mr-auto text-sm text-red-600 dark:text-red-300">{{ problem }}</p>
-          <p v-else-if="!locked && !draft.group_id" class="mr-auto text-sm text-gray-500 dark:text-dark-300">{{ t('activities.needGroup') }}</p>
-          <button class="btn btn-secondary" :disabled="busy" type="submit">{{ t('activities.' + (locked ? 'save' : 'saveDraft')) }}</button>
-          <button v-if="!locked && source" class="btn btn-primary" :disabled="busy || !draft.group_id" type="button" @click="confirmPublish">{{ t('activities.publish') }}</button>
+          <p v-else-if="!published && !draft.group_id" class="mr-auto text-sm text-gray-500 dark:text-dark-300">{{ t('activities.needGroup') }}</p>
+          <button class="btn btn-secondary" :disabled="busy" type="submit">{{ t('activities.' + (published ? 'save' : 'saveDraft')) }}</button>
+          <button v-if="!published && source" class="btn btn-primary" :disabled="busy || !draft.group_id" type="button" @click="confirmPublish">{{ t('activities.publish') }}</button>
         </div>
         <BaseDialog :show="showRules" :title="draft.title" width="wide" @close="showRules = false">
           <RewardRules v-if="preview" :item="preview" />
@@ -190,7 +194,7 @@
             <p class="rounded-lg bg-gray-50 p-3 leading-6 dark:bg-dark-800">{{ t('activities.' + (publishHidden ? 'hiddenHint' : 'visibleHint')) }}</p>
           </fieldset>
           <ActivityCaptchaStatus v-if="publishing" :claim-aliyun="draft.claim_aliyun" />
-          <p class="mt-2 text-sm leading-6">{{ t('activities.locked') }}</p>
+          <p class="mt-2 text-sm leading-6">{{ t('activities.publishHint') }}</p>
           <template #footer>
             <button type="button" class="btn btn-secondary" @click="publishing = false">{{ t('activities.back') }}</button>
             <button type="button" class="btn btn-primary" :disabled="busy" @click="save(publishHidden ? 'publish_hidden' : 'publish')">{{ t('activities.publish') }}</button>
@@ -240,7 +244,7 @@ import RewardRules from '@/features/activities/RewardRules.vue'
 import { activityAPI, type Action, type ActivityConfig, type Activity } from '@/api/activities'
 import { getAll } from '@/api/admin/groups'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
-import { beijing, copySettings, currentPhase, displayTime, fromBeijing, milestones, rewardBands, tokens, total } from '@/features/activities/format'
+import { beijing, copySettings, currentPhase, displayTime, fromBeijing, meteringText, milestones, rewardBands, tokens, total } from '@/features/activities/format'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -255,7 +259,7 @@ const dailyEnabled = ref(false)
 const largestPair = computed(() => draft.value ? Number(draft.value.rules.newcomer.tokens) +
   Math.max(...draft.value.rules.inviter.map(step => Number(step.tokens))) : 0)
 function toggleDaily() {
-  if (!draft.value || locked.value) return
+  if (!draft.value) return
   dailyEnabled.value = !dailyEnabled.value
   if (dailyEnabled.value) draft.value.daily_budget = Math.max(largestPair.value, Math.floor(draft.value.budget / 10))
   else delete draft.value.daily_budget
@@ -292,7 +296,9 @@ const publishing = ref(false)
 const notice = ref('')
 const problem = ref('')
 const stepUp = useStepUp()
-const locked = computed(() => !!source.value && source.value.state !== 'draft')
+const published = computed(() => !!source.value && source.value.state !== 'draft')
+const started = computed(() => published.value && !!source.value && now.value >= Date.parse(source.value.starts_at))
+const committed = computed(() => source.value ? source.value.issued + source.value.reserved : 0)
 const preview = computed<Activity | undefined>(() => {
   if (!draft.value) return
   const result: Activity = {
@@ -354,13 +360,13 @@ function closeReport() {
 }
 const batch = ref<{ from: number; to: number; tokens: number; hours: number }>()
 function startBatch() {
-  if (!draft.value || locked.value) return
+  if (!draft.value || started.value) return
   const bands = rewardBands(draft.value.rules.inviter)
   const { from, to, tokens, hours } = bands[bands.length - 1]
   batch.value = { from, to, tokens, hours }
 }
 function applyBatch() {
-  if (!batch.value || !draft.value || locked.value) return
+  if (!batch.value || !draft.value || started.value) return
   const { from, to, tokens, hours } = batch.value
   for (let i = from - 1; i < to; i++) draft.value.rules.inviter[i] = { tokens, hours }
   batch.value = undefined

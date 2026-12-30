@@ -19,6 +19,7 @@ export interface ActivityConfig {
 }
 export interface Activity extends ActivityConfig {
   early_access?: boolean
+  metering_changed_at?: string
   id: number
   revision: number
   phase: Phase
@@ -30,7 +31,7 @@ export interface Activity extends ActivityConfig {
   group_name: string
 }
 export type Action = 'save' | 'publish' | 'publish_hidden' | 'hide' | 'show' | 'pause' | 'resume' | 'shorten' | 'end_now'
-export type ActivityRewardEntry = Pick<Activity, 'id' | 'title' | 'group_name' | 'ends_at' | 'phase' | 'metering'> & {
+export type ActivityRewardEntry = Pick<Activity, 'id' | 'title' | 'group_name' | 'ends_at' | 'phase' | 'metering' | 'metering_changed_at'> & {
   summary?: ActivityRewardSummary
 }
 export interface ActivityList { items: Activity[]; rewards?: ActivityRewardEntry[]; now: string; template?: ActivityConfig }

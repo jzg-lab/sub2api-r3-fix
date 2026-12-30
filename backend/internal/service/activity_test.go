@@ -70,7 +70,7 @@ func TestActivityChallengePolicy(t *testing.T) {
 	require.Equal(t, 1, verifier.calls)
 }
 
-func TestActivityClockAndImmutablePublication(t *testing.T) {
+func TestActivityClockAndLiveAdjustments(t *testing.T) {
 	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	cfg := ActivityTemplate()
 	cfg.StartsAt, cfg.EndsAt = now, now.Add(24*time.Hour)
@@ -84,17 +84,26 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 	require.Equal(t, "active", a.phaseAt(now))
 	require.Equal(t, "ended", a.phaseAt(cfg.EndsAt))
 	require.ErrorIs(t, a.apply(ActivityChange{Action: "pause"}, now), ErrActivityStale)
+	changed := cfg
+	changed.Title, changed.Description, changed.Theme = "edited", "new", "jade"
+	changed.Metering = &ActivityTokenRates{CacheThreshold: 8000, BelowRate: 15000, HitRate: 7500}
+	changed.DailyBudget, changed.Budget, changed.PreviewUserID, changed.GroupID = 80_000_000, cfg.Budget-1, 2, 124
+	live := a
+	require.NoError(t, live.apply(ActivityChange{Revision: 2, Action: "save", Config: changed}, now))
+	require.Equal(t, &now, live.MeteringChangedAt)
+	require.Equal(t, changed.Metering, live.Metering)
+	live.Issued, live.Reserved = 30_000_000, 10_000_000
+	changed.DailyBudget = 0
+	changed.Budget = 39_999_999
+	require.Error(t, live.apply(ActivityChange{Revision: 3, Action: "save", Config: changed}, now))
+	changed.Budget = 40_000_000
+	changed.GroupID++
+	require.ErrorIs(t, live.apply(ActivityChange{Revision: 3, Action: "save", Config: changed}, now), ErrActivityLocked)
+	changed.GroupID--
+	require.NoError(t, live.apply(ActivityChange{Revision: 3, Action: "save", Config: changed}, now.Add(time.Second)))
+	require.Equal(t, &now, live.MeteringChangedAt)
 	for _, mutate := range []func(*ActivityConfig){
-		func(c *ActivityConfig) { c.Title += "!" },
 		func(c *ActivityConfig) { c.ClaimAliyun = false },
-		func(c *ActivityConfig) { c.Metering = nil },
-		func(c *ActivityConfig) { c.Metering.CacheThreshold++ },
-		func(c *ActivityConfig) { c.Metering.HitRate-- },
-		func(c *ActivityConfig) { c.Metering.BelowRate++ },
-		func(c *ActivityConfig) { c.Description += "!" },
-		func(c *ActivityConfig) { c.Theme = "jade" },
-		func(c *ActivityConfig) { c.Budget-- },
-		func(c *ActivityConfig) { c.GroupID++ },
 		func(c *ActivityConfig) { c.EndsAt = c.EndsAt.Add(-time.Minute) },
 		func(c *ActivityConfig) { c.StartsAt = c.StartsAt.Add(-time.Hour) },
 		func(c *ActivityConfig) { c.Rules.Inviter[0].Tokens++ },
@@ -121,20 +130,21 @@ func TestActivityClockAndImmutablePublication(t *testing.T) {
 	require.ErrorIs(t, a.apply(ActivityChange{Revision: 5, Action: "save", Config: cfg}, cfg.EndsAt), ErrActivityLocked)
 }
 
-func TestActivityDailyLimitOptionalAndLocked(t *testing.T) {
+func TestActivityDailyLimitOptionalAndEditable(t *testing.T) {
 	c := ActivityTemplate()
 	require.Zero(t, c.DailyBudget)
 	now := time.Now()
 	c.GroupID, c.StartsAt, c.EndsAt = 1, now, now.Add(time.Hour)
 	for _, limit := range []int64{-1, 79_999_999, c.Budget + 1} {
 		c.DailyBudget = limit
-		require.ErrorIs(t, c.validate(), ErrActivityInvalid)
+		require.ErrorIs(t, c.validate(false), ErrActivityInvalid)
 	}
 	c.DailyBudget = 80_000_000
 	a := Activity{State: "draft"}
 	require.NoError(t, a.apply(ActivityChange{Action: "publish", Config: c}, now))
 	c.DailyBudget = 0
-	require.ErrorIs(t, a.apply(ActivityChange{Action: "save", Revision: a.Revision, Config: c}, now), ErrActivityLocked)
+	require.NoError(t, a.apply(ActivityChange{Action: "save", Revision: a.Revision, Config: c}, now))
+	require.Zero(t, a.DailyBudget)
 }
 
 func TestActivityVisibilityIndependentOfPublicationAndClock(t *testing.T) {
@@ -160,8 +170,9 @@ func TestActivityVisibilityIndependentOfPublicationAndClock(t *testing.T) {
 	require.Equal(t, "active", a.phaseAt(start))
 	require.True(t, a.Hidden)
 	require.ErrorIs(t, change("publish", start), ErrActivityLocked)
-	c.Title = "cannot edit while hidden"
+	c.StartsAt = start.Add(time.Hour)
 	require.ErrorIs(t, change("save", start), ErrActivityLocked)
+	c.StartsAt = start
 	require.NoError(t, change("pause", start))
 	require.NoError(t, change("show", start))
 	require.Equal(t, "paused", a.Phase)
@@ -190,7 +201,7 @@ func TestActivityEarlyClosureNeedsAnExplicitAction(t *testing.T) {
 	require.Equal(t, "active", a.Phase)
 	require.Equal(t, "ended", a.phaseAt(now.Add(time.Hour)))
 	require.True(t, a.Hidden)
-	require.True(t, a.sameCore(c))
+	require.Equal(t, c.ActivitySettings, a.ActivitySettings)
 	require.ErrorIs(t, a.apply(ActivityChange{Action: "end_now", Revision: 7}, now), ErrActivityStale)
 	require.NoError(t, a.apply(ActivityChange{Action: "end_now", Revision: 8}, now))
 	require.Equal(t, "ended", a.Phase)
@@ -220,7 +231,7 @@ func TestActivityRejectsUnusableSettings(t *testing.T) {
 		cfg.StartsAt = time.Now()
 		cfg.EndsAt = cfg.StartsAt.Add(time.Hour)
 		mutate(&cfg)
-		require.ErrorIs(t, cfg.validate(), ErrActivityInvalid)
+		require.ErrorIs(t, cfg.validate(false), ErrActivityInvalid)
 	}
 }
 
@@ -268,4 +279,39 @@ func TestActivityUsageFunding(t *testing.T) {
 	require.Nil(t, buildUsageBillingCommand("test", log, p))
 	_, err = applyUsageBilling(t.Context(), "test", log, p, &billingDeps{}, nil)
 	require.ErrorIs(t, err, ErrBillingServiceUnavailable)
+}
+
+func TestActivityUpcomingMayEditRulesUntilOriginalStart(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	c := ActivityTemplate()
+	c.GroupID, c.StartsAt, c.EndsAt = 1, now.Add(time.Hour), now.Add(24*time.Hour)
+	a := Activity{State: "paused", Hidden: true, ActivityConfig: c}
+	c.Rules = NewYearInvitationRules()
+	c.Rules.Inviter[0].Tokens++
+	c.StartsAt = now.Add(-time.Minute)
+	save := func() error { return a.apply(ActivityChange{Action: "save", Config: c, Revision: a.Revision}, now) }
+	require.ErrorIs(t, save(), ErrActivityLocked)
+	c.StartsAt, c.EndsAt = now.Add(2*time.Hour), now.Add(4*time.Hour)
+	c.GroupID = 0
+	require.ErrorIs(t, save(), ErrActivityGroup)
+	c.GroupID = 2
+	require.NoError(t, save())
+	require.True(t, a.Hidden)
+	require.Equal(t, "paused", a.State)
+	require.Equal(t, c, a.ActivityConfig)
+	now = c.StartsAt
+	c.StartsAt = now.Add(time.Minute)
+	require.ErrorIs(t, save(), ErrActivityLocked)
+}
+
+func TestActivityUpcomingCaptchaConfiguration(t *testing.T) {
+	now := time.Now().UTC()
+	c := ActivityTemplate()
+	c.StartsAt, c.EndsAt, c.GroupID = now.Add(time.Hour), now.Add(2*time.Hour), 1
+	a := Activity{State: "published", ActivityConfig: c}
+	a.ClaimAliyun = false
+	change := ActivityChange{Action: "save", Config: c, AliyunConfigError: ErrAliyunCaptchaNotConfigured}
+	require.ErrorIs(t, a.apply(change, now), ErrAliyunCaptchaNotConfigured)
+	a.State = "draft"
+	require.NoError(t, a.apply(change, now))
 }

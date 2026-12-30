@@ -18,11 +18,15 @@ func debitActivityTokens(ctx context.Context, tx *sql.Tx, cmd *service.UsageBill
 		cmd.TeamCost != 0 || cmd.SubscriptionCost != 0 || cmd.SubscriptionID != nil || cmd.BalanceCost != 0 {
 		return 0, service.ErrUsageBillingRequestConflict
 	}
+	// Long requests keep the database rule observed at admission. Never
+	// trust rates supplied on the billing command or reprice an earlier turn.
 	var rates *service.ActivityTokenRates
-	err := tx.QueryRowContext(ctx, `SELECT c.settings->'metering' FROM api_keys k
-    JOIN activity_campaigns c ON c.id=k.activity_campaign_id AND c.group_id=k.group_id
-    WHERE k.id=$1 AND k.user_id=$2 AND k.activity_campaign_id=$3 AND k.group_id=$4 AND k.billing_source='activity'`,
-		cmd.APIKeyID, cmd.UserID, a.CampaignID, a.GroupID).Scan(&rates)
+	err := tx.QueryRowContext(ctx, `SELECT CASE WHEN c.revision=$5 THEN c.settings ELSE r.snapshot END->'metering'
+    FROM api_keys k JOIN activity_campaigns c ON c.id=k.activity_campaign_id AND c.group_id=k.group_id
+    LEFT JOIN activity_revisions r ON r.campaign_id=c.id AND r.revision=$5 AND c.revision>$5
+    WHERE k.id=$1 AND k.user_id=$2 AND k.activity_campaign_id=$3 AND k.group_id=$4 AND k.billing_source='activity'
+      AND (c.revision=$5 OR (r.revision IS NOT NULL AND r.snapshot->>'state' <> 'draft' AND (r.snapshot->>'group_id')::bigint=k.group_id))`,
+		cmd.APIKeyID, cmd.UserID, a.CampaignID, a.GroupID, a.Revision).Scan(&rates)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, service.ErrUsageBillingRequestConflict
 	}

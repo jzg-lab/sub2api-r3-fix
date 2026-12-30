@@ -566,17 +566,16 @@ it('uses the current invitation cap and the cache rate for a qualified theoretic
   wrapper.unmount()
 })
 
-it('previews and saves whole-request cache thresholds without repricing a published campaign', async () => {
+it('adjusts a published threshold in place without mutating the previous snapshot', async () => {
   const config = { ...item, metering: { cache_threshold: 8000, below_rate: 20000, hit_rate: 10000 },
     rules: { ...item.rules, inviter: [{ tokens: 1_000_000_000, hours: 72 }] } }
   vi.mocked(activityAPI.admin).mockResolvedValue({ items: [config], template: copySettings(config), now })
   const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
   const wrapper = mount(Admin, { global })
   await flushPromises()
-  await wrapper.findAll('button').find(b => b.text() === '续期与加预算')!.trigger('click')
-  expect(wrapper.get('[data-rate="cache_threshold"]').element.closest('fieldset')?.disabled).toBe(true)
-  await wrapper.findAll('button').find(b => b.text() === activities.back)!.trigger('click')
-  await wrapper.findAll('button').find(b => b.text() === activities.create)!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === activities.adjust)!.trigger('click')
+  expect(wrapper.get('[data-rate="cache_threshold"]').element.closest('fieldset')?.disabled).toBe(false)
+  expect(wrapper.text()).toContain('新请求使用新规则')
   expect(wrapper.text()).toContain('最高免费领 10 亿 Token')
   expect(wrapper.text()).toContain('单次缓存命中率 ≥ 80% 扣 1 倍，否则扣 2 倍')
   expect(wrapper.text()).not.toContain('理论最高')
@@ -589,21 +588,21 @@ it('previews and saves whole-request cache thresholds without repricing a publis
   expect(wrapper.text()).toContain('达标扣 7,500，未达标扣 15,000')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
+  expect(change).toHaveBeenCalledWith(item.id, item.revision, 'save', expect.anything())
   expect(change.mock.calls[0][3]?.metering).toEqual({ cache_threshold: 7525, below_rate: 15000, hit_rate: 7500 })
   expect(config.metering.cache_threshold).toBe(8000)
   wrapper.unmount()
 })
 
-it('previews the exact debit, saves basis points and locks the published rule', async () => {
+it('previews and saves weighted rates on a published campaign', async () => {
   const config = { ...item, metering: { ...baseRates, cache_read: 5000 } }
   vi.mocked(activityAPI.admin).mockResolvedValue({ items: [config], template: copySettings(config), now })
   const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
   const wrapper = mount(Admin, { global })
   await flushPromises()
-  await wrapper.findAll('button').find(b => b.text() === '续期与加预算')!.trigger('click')
-  expect(wrapper.get('[data-rate="cache_read"]').element.closest('fieldset')?.disabled).toBe(true)
-  await wrapper.findAll('button').find(b => b.text() === activities.back)!.trigger('click')
-  await wrapper.findAll('button').find(b => b.text() === activities.create)!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === activities.adjust)!.trigger('click')
+  expect(wrapper.get('[data-rate="cache_read"]').element.closest('fieldset')?.disabled).toBe(false)
+  expect(wrapper.text()).toContain('新请求使用新规则')
   expect(wrapper.text()).toContain('福利扣除 52,000 Token')
   const rate = wrapper.get<HTMLInputElement>('[data-rate="cache_read"]')
   await rate.setValue('0')
@@ -731,12 +730,33 @@ it('duplicates as a fresh draft, separates settings and filters ineligible group
   wrapper.unmount()
 })
 
-it('locks published fields, submits the revision and keeps edits on a conflict', async () => {
+it('allows full preview changes until the scheduled start and displays new rates to members', async () => {
+  const upcoming = { ...item, starts_at: '2027-01-04T00:00:00Z', claim_aliyun: true, preview_user_id: 2 }
+  vi.mocked(activityAPI.admin).mockResolvedValue({ items: [upcoming], now })
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === activities.adjust)!.trigger('click')
+  expect(wrapper.get('input[type=datetime-local]').attributes('disabled')).toBeUndefined()
+  expect(wrapper.get('[data-testid=claim-aliyun]').attributes('disabled')).toBeUndefined()
+  expect(wrapper.text()).toContain(activities.batch)
+  expect(wrapper.text()).not.toContain(activities.publish)
+  expect(wrapper.text()).toContain(activities.save)
+  wrapper.unmount()
+  const card = mount(ActivityCard, { global, props: { item: { ...item, metering_changed_at: now, metering: { cache_threshold: 9500, below_rate: 20000, hit_rate: 10000 } } } })
+  expect(card.text()).toContain('仅适用于新请求')
+  expect(card.text()).toContain('95%')
+  card.unmount()
+})
+
+it('locks started rewards, submits the revision and keeps edits on a conflict', async () => {
   const change = vi.spyOn(activityAPI, 'change').mockRejectedValue({ reason: 'ACTIVITY_STALE' })
   const wrapper = mount(Admin, { global })
   await flushPromises()
-  await wrapper.findAll('button').find(b => b.text() === '续期与加预算')!.trigger('click')
-  expect(wrapper.get('input[maxlength="60"]').attributes('disabled')).toBeDefined()
+  await wrapper.findAll('button').find(b => b.text() === activities.adjust)!.trigger('click')
+  expect(wrapper.get('input[maxlength="60"]').attributes('disabled')).toBeUndefined()
+  expect(wrapper.get('[data-testid=claim-aliyun]').attributes('disabled')).toBeDefined()
+  expect(wrapper.text()).not.toContain(activities.batch)
+  expect(wrapper.findAll('input[type="datetime-local"]')[0].attributes('disabled')).toBeDefined()
   expect(wrapper.findAll('input[type="datetime-local"]')[1].attributes('disabled')).toBeUndefined()
   await wrapper.get('form').trigger('submit')
   await flushPromises()
