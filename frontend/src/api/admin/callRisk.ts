@@ -13,6 +13,9 @@ export interface CallEvidence {
   user_id: number
   source: string
   keys: number
+  key_ids?: number[]
+  registration?: string
+  recent_cost?: number
   requests: number
   recent: number
   recent_tokens: number
@@ -28,6 +31,11 @@ export interface CallEvidence {
 
 export interface CallSignal {
   id: string
+  key_id?: number
+  key_name?: string
+  overlap?: number
+  owner_decision?: 'normal' | 'snooze'
+  recent_cost?: number
   level: 'high' | 'medium' | 'low'
   review?: { decision: Exclude<ReviewAction, 'restore'>; expires_at: string }
   rotation?: number
@@ -61,7 +69,7 @@ export interface CallRiskReport {
   high: number
   medium: number
   low: number
-  queue: { high: number; medium: number; low: number; handled: number }
+  queue: { high: number; medium: number; low: number; handled: number; confirmed?: number }
   signals: CallSignal[]
 }
 

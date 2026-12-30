@@ -507,11 +507,13 @@ watch(
 watch(
   () => filters.value.api_key_id,
   (apiKeyId) => {
+    if (apiKeyId && !apiKeyKeyword.value) apiKeyKeyword.value = '#' + apiKeyId
     if (!apiKeyId) {
       apiKeyKeyword.value = ''
       apiKeyResults.value = []
     }
-  }
+  },
+  { immediate: true }
 )
 
 watch(

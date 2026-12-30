@@ -10,6 +10,7 @@
             #{{ signal.inviter_id }} ↗
           </RouterLink>
           <b v-else class="anchor-name">#{{ signal.evidence[0].user_id }}</b>
+          <b v-if="signal.key_id" class="text-primary-700 dark:text-primary-300">Key #{{ signal.key_id }}</b>
         </div>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <path v-for="(row, i) of lanes" :key="i" :d="curve(i)" :class="{ fade: active && active !== row }"
@@ -23,6 +24,7 @@
           @mouseenter="active = row" @mouseleave="active = undefined" @focus="active = row" @blur="active = undefined"
           @click="emit('inspect', row)">
           <span class="flex items-center justify-between gap-1">
+            <i v-if="(signal.overlap || 0) & row.minutes" class="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white dark:ring-dark-800" :title="t('callRisk.duplicate')" />
             <b class="truncate font-semibold">{{ many ? row.source : t('callRisk.user', { id: row.user_id }) }}</b>
             <b class="tabular-nums">{{ share(row) }}</b>
           </span>
@@ -42,7 +44,7 @@
       </template>
     </div>
     <figcaption class="flex flex-wrap justify-between gap-1">
-      <span>{{ t('callRisk.ratioHint') }}</span>
+      <span>{{ t(signal.key_id ? 'callRisk.keyRatio' : 'callRisk.ratioHint') }}</span>
       <span v-if="signal.count > lanes.length">{{ t('callRisk.graphLimit', { shown: lanes.length, total: signal.count }) }}</span>
       <span v-else>{{ t('callRisk.inspectHint') }}</span>
     </figcaption>

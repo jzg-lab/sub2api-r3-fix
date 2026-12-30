@@ -214,6 +214,10 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	middleware2.SetAuditActor(c, user.ID, "")
+	if addr := ip.GetTrustedClientIP(c); addr == middleware2.SecurityClientIP(c) && len(middleware2.TrustedSourceTag(h.cfg, addr)) > 0 {
+		middleware2.SetAuditExtra(c, map[string]any{"registration_verified": true})
+	}
 	h.respondWithTokenPair(c, user)
 }
 

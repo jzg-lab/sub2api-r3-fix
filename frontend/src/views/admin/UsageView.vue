@@ -322,6 +322,7 @@ const applyRouteQueryFilters = () => {
   const queryStartDate = getSingleQueryValue(route.query.start_date)
   const queryEndDate = getSingleQueryValue(route.query.end_date)
   const queryUserId = getNumericQueryValue(route.query.user_id)
+  const queryKeyId = getNumericQueryValue(route.query.api_key_id)
   const queryGroupId = getNumericQueryValue(route.query.group_id)
   const queryBillingType = getNumericQueryValue(route.query.billing_type)
 
@@ -335,6 +336,7 @@ const applyRouteQueryFilters = () => {
   filters.value = {
     ...filters.value,
     user_id: queryUserId,
+    api_key_id: queryKeyId && Number.isSafeInteger(queryKeyId) && queryKeyId > 0 ? queryKeyId : undefined,
     group_id: queryGroupId && Number.isSafeInteger(queryGroupId) && queryGroupId > 0 ? queryGroupId : undefined,
     billing_type: queryBillingType != null && [0, 1, 2].includes(queryBillingType) ? queryBillingType : null,
     start_date: startDate.value,
