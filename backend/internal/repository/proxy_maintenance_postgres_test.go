@@ -62,7 +62,7 @@ func TestProxyMaintenancePostgresRefreshesAllConsumers(t *testing.T) {
 			case "remove_expiry":
 				current.ExpiresAt = nil
 			case "expire_now":
-				expiry := time.Now().Add(-time.Second)
+				expiry := time.Now().Add(-time.Second).Truncate(time.Microsecond)
 				current.ExpiresAt = &expiry
 			}
 			require.NoError(t, repo.Update(t.Context(), current))

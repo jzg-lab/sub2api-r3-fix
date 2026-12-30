@@ -143,7 +143,7 @@ func TestPluginResponseSettlementHasDeadline(t *testing.T) {
 			endSent: make(chan struct{}), settled: make(chan struct{}),
 		}
 		reader, writer := io.Pipe()
-		defer reader.Close()
+		defer func() { require.NoError(t, reader.Close()) }()
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
