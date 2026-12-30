@@ -70,7 +70,8 @@ export async function generate(
   value: number,
   groupId?: number | null,
   validityDays?: number,
-  expiresInDays?: number | null
+  expiresInDays?: number | null,
+  idempotencyKey?: string
 ): Promise<RedeemCode[]> {
   const payload: GenerateRedeemCodesRequest = {
     count,
@@ -89,7 +90,9 @@ export async function generate(
     payload.expires_in_days = expiresInDays
   }
 
-  const { data } = await apiClient.post<RedeemCode[]>('/admin/redeem-codes/generate', payload)
+  const { data } = await apiClient.post<RedeemCode[]>('/admin/redeem-codes/generate', payload, {
+    headers: { 'Idempotency-Key': idempotencyKey }
+  })
   return data
 }
 

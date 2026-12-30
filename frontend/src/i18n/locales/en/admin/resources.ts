@@ -294,6 +294,7 @@ historyBindingProtected: 'Current or historical OpenAI authorization records sti
       deleteAll: 'Delete All',
       generateCodesTitle: 'Generate Redeem Codes',
       generatedSuccessfully: 'Generated Successfully',
+      alreadyGenerated: 'These codes were already generated. Check the list before creating more.',
       codesCreated: '{count} redeem code(s) created',
       codeType: 'Code Type',
       amount: 'Amount ($)',

@@ -138,6 +138,7 @@ type RefundPlan struct {
 
 type RefundResult struct {
 	Success         bool    `json:"success"`
+	Pending         bool    `json:"pending"`
 	Warning         string  `json:"warning,omitempty"`
 	RequireForce    bool    `json:"require_force,omitempty"`
 	BalanceDeducted float64 `json:"balance_deducted,omitempty"`

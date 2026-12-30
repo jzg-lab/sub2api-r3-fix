@@ -175,10 +175,11 @@ describe('admin RedeemView batch update', () => {
     await wrapper.get('[data-test="batch-status-select"]').setValue('disabled')
     await wrapper.get('[data-test="batch-field-notes"]').setValue(true)
     await wrapper.get('[data-test="batch-notes-input"]').setValue('maintenance')
-    await wrapper.get('[data-test="batch-update-form"]').trigger('submit')
+    const form = wrapper.get('[data-test="batch-update-form"]')
+    await Promise.all([form.trigger('submit'), form.trigger('submit')])
     await flushPromises()
 
-    expect(batchUpdateRedeemCodes).toHaveBeenCalledWith([1], {
+    expect(batchUpdateRedeemCodes).toHaveBeenCalledExactlyOnceWith([1], {
       status: 'disabled',
       notes: 'maintenance'
     })

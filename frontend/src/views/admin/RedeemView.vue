@@ -275,14 +275,14 @@
     <!-- Generate Codes Dialog -->
     <Teleport to="body">
       <div v-if="showGenerateDialog" class="fixed inset-0 z-50 flex items-center justify-center">
-        <div class="fixed inset-0 bg-black/50" @click="showGenerateDialog = false"></div>
+        <div class="fixed inset-0 bg-black/50" @click="!generating && (showGenerateDialog = false)"></div>
         <div
           class="relative z-10 w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-dark-800"
         >
           <h2 class="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
             {{ t('admin.redeem.generateCodesTitle') }}
           </h2>
-          <form @submit.prevent="handleGenerateCodes" class="space-y-4">
+          <form :inert="generating" @submit.prevent="handleGenerateCodes" class="space-y-4">
             <div>
               <label class="input-label">{{ t('admin.redeem.codeType') }}</label>
               <Select v-model="generateForm.type" :options="typeOptions" />
@@ -397,7 +397,7 @@
               />
             </div>
             <div class="flex justify-end gap-3 pt-2">
-              <button type="button" @click="showGenerateDialog = false" class="btn btn-secondary">
+              <button type="button" @click="!generating && (showGenerateDialog = false)" class="btn btn-secondary">
                 {{ t('common.cancel') }}
               </button>
               <button type="submit" :disabled="generating" class="btn btn-primary">
@@ -615,6 +615,8 @@ import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
+import { useSubmissionKey } from '@/composables/useSubmissionKey'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
@@ -1025,7 +1027,10 @@ const buildBatchUpdateFields = (): BatchUpdateRedeemCodeFields | null => {
   return Object.keys(fields).length > 0 ? fields : null
 }
 
+const generationKey = useSubmissionKey(() => [showGenerateDialog.value, generateForm])
+
 const handleGenerateCodes = async () => {
+  if (generating.value) return
   // 订阅类型必须选择分组
   if (generateForm.type === 'subscription' && !generateForm.group_id) {
     appStore.showError(t('admin.redeem.groupRequired'))
@@ -1046,11 +1051,16 @@ const handleGenerateCodes = async () => {
       generateForm.value,
       generateForm.type === 'subscription' ? generateForm.group_id : undefined,
       generateForm.type === 'subscription' ? generateForm.validity_days : undefined,
-      expiresInDays
+      expiresInDays,
+      generationKey()
     )
     showGenerateDialog.value = false
-    generatedCodes.value = result
-    showResultDialog.value = true
+    if (result.some(row => row.code === '***')) {
+      appStore.showInfo(t('admin.redeem.alreadyGenerated'))
+    } else {
+      generatedCodes.value = result
+      showResultDialog.value = true
+    }
     // 重置表单
     generateForm.group_id = null
     generateForm.validity_days = 30
@@ -1058,7 +1068,7 @@ const handleGenerateCodes = async () => {
     generateForm.custom_expiry_days = 7
     loadCodes()
   } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.redeem.failedToGenerate'))
+    appStore.showError(extractApiErrorMessage(error, t('admin.redeem.failedToGenerate')))
     console.error('Error generating codes:', error)
   } finally {
     generating.value = false
@@ -1139,6 +1149,7 @@ const confirmDeleteUnused = async () => {
 }
 
 const handleBatchUpdate = async () => {
+  if (batchUpdating.value) return
   const ids = Array.from(selectedCodeIds.value)
   if (ids.length === 0) {
     appStore.showInfo(t('admin.redeem.selectCodesFirst'))

@@ -1621,6 +1621,11 @@ const loadUsers = async () => {
       return
     }
     users.value = response.items
+    if (balanceHistoryUser.value) {
+      const current = users.value.find(user => user.id === balanceHistoryUser.value?.id)
+      if (current) balanceHistoryUser.value = current
+      else closeBalanceHistoryModal()
+    }
     pagination.total = response.total
     pagination.pages = response.pages
     usageStats.value = {}
@@ -1641,6 +1646,8 @@ const loadUsers = async () => {
     if (errorInfo?.name === 'AbortError' || errorInfo?.name === 'CanceledError' || errorInfo?.code === 'ERR_CANCELED') {
       return
     }
+    if (signal.aborted) return
+    closeBalanceHistoryModal()
     const message = error.response?.data?.detail || error.message || t('admin.users.failedToLoad')
     appStore.showError(message)
     console.error('Error loading users:', error)

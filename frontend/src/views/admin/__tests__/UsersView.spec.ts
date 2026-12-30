@@ -107,6 +107,7 @@ const DataTableStub = {
         <slot :name="'header-' + col.key" :column="col" />
       </template>
       <div v-for="row in data" :key="row.id">
+        <div data-test="balance"><slot name="cell-balance" :value="row.balance" :row="row" /></div>
         <slot name="cell-last_used_at" :value="row.last_used_at" :row="row" />
         <div :data-test="'actions-' + row.id"><slot name="cell-actions" :row="row" /></div>
       </div>
@@ -150,6 +151,7 @@ const mountBulkDeleteView = () => mount(UsersView, {
       },
       EmptyState: true,
       GroupBadge: true,
+      RouterLink: true,
       Select: true,
       UserAttributesConfigModal: true,
       UserConcurrencyCell: true,
@@ -207,6 +209,26 @@ describe('admin UsersView', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('refreshes the open history and uses the new balance for a following withdrawal', async () => {
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await wrapper.get('[data-test=balance] button').trigger('click')
+    const history = wrapper.getComponent({ name: 'UserBalanceHistoryModal' })
+    history.vm.$emit('deposit')
+    await flushPromises()
+    const editor = wrapper.getComponent({ name: 'UserBalanceModal' })
+    expect(editor.props()).toMatchObject({ show: true, operation: 'add', user: { id: 42, balance: 0 } })
+    listUsers.mockResolvedValueOnce({ items: [createAdminUser({ balance: 25 })], total: 1, pages: 1 })
+    editor.vm.$emit('success')
+    editor.vm.$emit('close')
+    await flushPromises()
+    expect(history.props()).toMatchObject({ show: true, user: { id: 42, balance: 25 } })
+    history.vm.$emit('withdraw')
+    await flushPromises()
+    expect(editor.props()).toMatchObject({ show: true, operation: 'subtract', user: { id: 42, balance: 25 } })
+    wrapper.unmount()
   })
 
   it('cancels bulk deletion without deleting or clearing selected users', async () => {
@@ -363,6 +385,7 @@ describe('admin UsersView', () => {
           ConfirmDialog: true,
           EmptyState: true,
           GroupBadge: true,
+      RouterLink: true,
           Select: true,
           UserAttributesConfigModal: true,
           UserConcurrencyCell: true,
@@ -449,6 +472,7 @@ describe('admin UsersView', () => {
           ConfirmDialog: true,
           EmptyState: true,
           GroupBadge: true,
+      RouterLink: true,
           Select: true,
           UserAttributesConfigModal: true,
           UserConcurrencyCell: true,
@@ -527,6 +551,7 @@ describe('admin UsersView', () => {
           ConfirmDialog: true,
           EmptyState: true,
           GroupBadge: true,
+      RouterLink: true,
           Select: true,
           UserAttributesConfigModal: true,
           UserConcurrencyCell: true,

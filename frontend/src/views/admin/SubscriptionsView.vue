@@ -671,7 +671,7 @@
       :show="showExtendModal"
       :title="t('admin.subscriptions.adjustSubscription')"
       width="narrow"
-      @close="closeExtendModal"
+      @close="!submitting && closeExtendModal()"
     >
       <form
         v-if="extendingSubscription"
@@ -708,6 +708,10 @@
           <div class="flex items-center gap-2">
             <input
               v-model.number="extendForm.days"
+              :disabled="submitting"
+              min="-36500"
+              max="36500"
+              step="1"
               type="number"
               required
               class="input text-center"
@@ -719,7 +723,7 @@
       </form>
       <template #footer>
         <div v-if="extendingSubscription" class="flex justify-end gap-3">
-          <button @click="closeExtendModal" type="button" class="btn btn-secondary">
+          <button @click="closeExtendModal" :disabled="submitting" type="button" class="btn btn-secondary">
             {{ t('common.cancel') }}
           </button>
           <button
@@ -856,6 +860,8 @@ import { adminAPI } from '@/api/admin'
 import type { AdminUser, UserSubscription, Group, GroupPlatform, SubscriptionType } from '@/types'
 import type { SimpleUser } from '@/api/admin/usage'
 import type { SubscriptionBulkAction, SubscriptionBulkActionResult, BulkAssignSubscriptionResult } from '@/api/admin/subscriptions'
+import { useSubmissionKey } from '@/composables/useSubmissionKey'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import { useTableSelection } from '@/composables/useTableSelection'
 import BulkSubscriptionActionDialog from '@/components/admin/subscription/BulkSubscriptionActionDialog.vue'
 import type { Column } from '@/components/common/types'
@@ -1399,6 +1405,8 @@ const handleAssignSubscription = async () => {
   }
 }
 
+const extensionKey = useSubmissionKey(() => [showExtendModal.value, extendingSubscription.value?.id, extendForm.days])
+
 const handleExtend = (subscription: UserSubscription) => {
   extendingSubscription.value = subscription
   extendForm.days = 30
@@ -1411,12 +1419,17 @@ const closeExtendModal = () => {
 }
 
 const handleExtendSubscription = async () => {
-  if (!extendingSubscription.value) return
+  if (submitting.value || !extendingSubscription.value) return
+  const days = extendForm.days
+  if (!Number.isInteger(days) || days === 0 || Math.abs(days) > 36500) {
+    appStore.showError(t('admin.subscriptions.adjustOutOfRange'))
+    return
+  }
 
-  // 前端验证：调整后的过期时间必须在未来
-  if (extendingSubscription.value.expires_at) {
+  // Expired plans renew from today, so only a reduction can leave the plan expired.
+  if (days < 0 && extendingSubscription.value.expires_at) {
     const expiresAt = new Date(extendingSubscription.value.expires_at)
-    const newExpiresAt = new Date(expiresAt.getTime() + extendForm.days * 24 * 60 * 60 * 1000)
+    const newExpiresAt = new Date(expiresAt.getTime() + days * 24 * 60 * 60 * 1000)
     if (newExpiresAt <= new Date()) {
       appStore.showError(t('admin.subscriptions.adjustWouldExpire'))
       return
@@ -1425,14 +1438,12 @@ const handleExtendSubscription = async () => {
 
   submitting.value = true
   try {
-    await adminAPI.subscriptions.extend(extendingSubscription.value.id, {
-      days: extendForm.days
-    })
+    await adminAPI.subscriptions.extend(extendingSubscription.value.id, { days }, extensionKey())
     appStore.showSuccess(t('admin.subscriptions.subscriptionAdjusted'))
     closeExtendModal()
     loadSubscriptions()
   } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.subscriptions.failedToAdjust'))
+    appStore.showError(extractApiErrorMessage(error, t('admin.subscriptions.failedToAdjust')))
     console.error('Error adjusting subscription:', error)
   } finally {
     submitting.value = false

@@ -8,7 +8,7 @@ vi.mock('@/api/admin', () => ({ adminAPI: { users: mocks } }))
 vi.mock('@/utils/format', () => ({ formatDateTime: () => 'date' }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
-beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
+beforeEach(() => { mocks.getUserBalanceHistory.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 afterEach(() => vi.restoreAllMocks())
 function result(id: number) {
   return { items: [{ id, type: 'admin_balance', value: id, notes: `History ${id}` }], total: 1, total_recharged: id }
@@ -69,6 +69,24 @@ describe('UserBalanceHistoryModal request ordering', () => {
     pending.reject(new Error('Stale error'))
     await flushPromises()
     expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('reloads after an adjustment and never shows another customer’s totals on failure', async () => {
+    mocks.getUserBalanceHistory.mockResolvedValueOnce(result(21)).mockResolvedValueOnce(result(24))
+      .mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await openDialog()
+    await flushPromises()
+    expect(wrapper.text()).toContain('History 21')
+    await wrapper.setProps({ user: { id: 1, email: 'one@example.com', balance: 4 } as AdminUser })
+    await flushPromises()
+    expect(wrapper.text()).toContain('History 24')
+    await wrapper.setProps({ user: { id: 2, email: 'two@example.com', balance: 3 } as AdminUser })
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.users.failedToLoadBalanceHistory')
+    expect(wrapper.text()).not.toContain('admin.users.noBalanceHistory')
+    expect(wrapper.text()).not.toContain('History 24')
+    expect(wrapper.text()).not.toContain('$24.00')
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(2, 1, 15, undefined)
   })
 
   it('still reports current failures and ends loading', async () => {

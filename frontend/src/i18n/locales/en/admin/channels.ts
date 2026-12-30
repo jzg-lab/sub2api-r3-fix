@@ -798,7 +798,7 @@ export default {
       failedToRevoke: 'Failed to revoke subscription',
       failedToRestore: 'Failed to restore subscription',
       adjustWouldExpire: 'Remaining days after adjustment must be greater than 0',
-      adjustOutOfRange: 'Adjustment days must be between -36500 and 36500',
+      adjustOutOfRange: 'Enter a non-zero whole number of days from -36500 to 36500',
       pleaseSelectUser: 'Please select a user',
       pleaseSelectGroup: 'Please select a group',
       validityDaysRequired: 'Please enter a valid number of days (at least 1)',
