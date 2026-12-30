@@ -32,6 +32,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   apiClient.defaults.adapter = adapter
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -71,6 +72,7 @@ it('posts one balance adjustment, reuses its key on a lost response and starts f
 })
 
 it('blocks dismissal while adjusting a balance and issues a different key for an edited retry', async () => {
+  vi.stubGlobal('crypto', {})
   const page = mount(UserBalanceModal, { props: { show: true, user, operation: 'add' }, global: global() })
   const dialog = page.getComponent(BaseDialog)
   let fail!: (reason: Error) => void
@@ -91,6 +93,8 @@ it('blocks dismissal while adjusting a balance and issues a different key for an
   expect(write.mock.calls[1][2]).not.toBe(write.mock.calls[0][2])
   await page.get('button.btn-secondary').trigger('click')
   expect(page.emitted('close')).toHaveLength(1)
+  dialog.vm.$emit('close')
+  expect(page.emitted('close')).toHaveLength(2)
   expect(page.emitted('success')).toBeUndefined()
 })
 

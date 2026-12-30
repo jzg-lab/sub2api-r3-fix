@@ -231,6 +231,25 @@ describe('admin UsersView', () => {
     wrapper.unmount()
   })
 
+  it('keeps the refreshed balance if an earlier reload fails after it was cancelled', async () => {
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    await wrapper.get('[data-test=balance] button').trigger('click')
+    const history = wrapper.getComponent({ name: 'UserBalanceHistoryModal' })
+    const editor = wrapper.getComponent({ name: 'UserBalanceModal' })
+    let fail!: (error: Error) => void
+    listUsers.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      .mockResolvedValueOnce({ items: [createAdminUser({ balance: 25 })], total: 1, pages: 1 })
+    await wrapper.get('[data-test=sort-last-used]').trigger('click')
+    editor.vm.$emit('success')
+    await flushPromises()
+    fail(new Error('superseded'))
+    await flushPromises()
+    expect(history.props()).toMatchObject({ show: true, user: { id: 42, balance: 25 } })
+    expect(showError).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it.each(['missing', 'failed'])('closes the account history when the new balance is %s', async result => {
     const wrapper = mountBulkDeleteView()
     await flushPromises()

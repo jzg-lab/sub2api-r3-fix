@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { viewGlobals } from '@/__tests__/view'
 import { apiClient } from '@/api/client'
+import { listBatchImageItems } from '@/api/batchImage'
 import zh from '@/i18n/locales/zh'
 import SearchInput from '@/components/common/SearchInput.vue'
 import Select from '@/components/common/Select.vue'
@@ -198,7 +199,32 @@ it('merges pages without dropping lower-ranked jobs from either key or hiding a 
   expect(ids()).toEqual(first)
 })
 
-it('keeps the latest filter results when an old request finishes and clears them if a new query fails', async () => {
+it('makes a displaced record reachable on the next page after inserting into a full list', async () => {
+  const { page, button, gateway } = await open(undefined, false)
+  const jobs = Array.from({ length: 20 }, (_, i) => ({ ...queued, id: 'existing-' + i }))
+  gateway.mockResolvedValueOnce(Response.json({ data: jobs, has_more: false }))
+  page.getComponent(SearchInput).vm.$emit('search', '')
+  await flushPromises()
+  expect(button(zh.pagination.next).attributes('disabled')).toBeDefined()
+  await button(labels.actions.createJob).trigger('click')
+  await page.get('[role=dialog] textarea').setValue('sky')
+  await button(labels.actions.submitJob).trigger('click')
+  await flushPromises()
+  page.getComponent(BaseDialog).vm.$emit('close')
+  await flushPromises()
+  expect(page.findAll('[data-job]')).toHaveLength(20)
+  expect(page.find('[data-job=existing-19]').exists()).toBe(false)
+  expect(button(zh.pagination.next).attributes('disabled')).toBeUndefined()
+  gateway.mockResolvedValueOnce(Response.json({ data: [jobs[19]], has_more: false }))
+  await button(zh.pagination.next).trigger('click')
+  await flushPromises()
+  const [path, options] = gateway.mock.calls.slice(-2)[0]
+  expect(new URL(path).searchParams.get('cursor')).toBe('20')
+  expect(options.headers).toMatchObject({ Authorization: 'Bearer fixture-1' })
+  expect(page.get('[data-job]').attributes('data-job')).toBe('existing-19')
+})
+
+it.each(['success', 'failure'])('keeps the latest filter after a stale %s and clears results on a current error', async stale => {
   const { page, gateway } = await open(undefined, false)
   const filter = page.findAllComponents(Select)[0]
   const choose = async (id: string) => {
@@ -206,13 +232,16 @@ it('keeps the latest filter results when an old request finishes and clears them
     filter.vm.$emit('change', id)
     await flushPromises()
   }
-  let release!: (r: Response) => void
-  gateway.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
-    .mockResolvedValueOnce(Response.json({ data: [{ ...queued, id: 'new' }] }))
+  let release!: () => void
+  gateway.mockReturnValueOnce(new Promise((resolve, reject) => {
+    release = () => stale === 'success'
+      ? resolve(Response.json({ data: [{ ...queued, id: 'old' }] }))
+      : reject(new Error('old failure'))
+  })).mockResolvedValueOnce(Response.json({ data: [{ ...queued, id: 'new' }] }))
     .mockRejectedValueOnce(new Error('unavailable'))
   await choose('1')
   await choose('2')
-  release(Response.json({ data: [{ ...queued, id: 'old' }] }))
+  release()
   await flushPromises()
   expect(page.get('[data-job]').attributes('data-job')).toBe('new')
   await choose('1')
@@ -384,6 +413,16 @@ it('keeps a cancelled job at zero cost even if the last running poll arrives aft
   expect(gateway.mock.calls.filter(([path]) => path.endsWith('/cancel'))).toHaveLength(1)
   await vi.advanceTimersByTimeAsync(16000)
   expect(gateway.mock.calls.filter(([path]) => path === url + '/test-1')).toHaveLength(1)
+})
+
+it('preserves the failed-item filter on the next page and surfaces its HTTP error', async () => {
+  const gateway = vi.fn().mockResolvedValueOnce(Response.json({ data: [{ custom_id: 'first' }], has_more: true }))
+    .mockResolvedValueOnce(Response.json({ error: { code: 'BATCH_IMAGE_NOT_READY' } }, { status: 409 }))
+  vi.stubGlobal('fetch', gateway)
+  await expect(listBatchImageItems('fixture-1', queued.id, 'failed')).rejects.toMatchObject({ status: 409, code: 'BATCH_IMAGE_NOT_READY' })
+  expect(gateway.mock.calls.map(([path]) => path)).toEqual([
+    url + '/test-1/items?status=failed', url + '/test-1/items?status=failed&cursor=1'
+  ])
 })
 
 it.each(['repeated page', 'empty page', 'network error'])('never offers a partial item list for retry after a %s', async failure => {
