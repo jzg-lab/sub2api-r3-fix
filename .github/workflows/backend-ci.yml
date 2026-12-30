@@ -62,32 +62,22 @@ jobs:
           ref: ${{ needs.freeze.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Apple container syntax and fixture tests
-        run: |
-          /bin/bash -n deploy/apple-container.sh
-          /bin/bash deploy/tests/apple-container-test.sh
-      - name: Compose security fixture
-        run: /bin/sh deploy/tests/docker-compose-security-test.sh
-      - name: Gateway environment fixture
-        run: /bin/sh deploy/tests/docker-compose-gateway-env-test.sh
-      - name: Runtime resources fixture
-        run: /bin/sh deploy/tests/docker-runtime-resources-test.sh
-      - name: Caddy policy fixture
-        run: /bin/sh deploy/test-caddyfile-cache.sh
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Deployment controller unit tests
-        run: python3 -m unittest discover -s deploy/tests -p 'test_*.py'
-      - name: Candidate publication unit tests
-        run: python3 -m unittest discover -s tools -p 'test_*.py'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: python -m pip install -r .github/release-tools/requirements-release.txt
+      - name: Deployment, launchers, plugin UI and publication fixtures
+        run: make test-deploy
 
   test:
     needs: freeze
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
-      postgres:
+      postgres: &test-postgres
         image: postgres:18.1-alpine3.23
         env:
           POSTGRES_PASSWORD: postgres
@@ -115,6 +105,16 @@ jobs:
       - name: Verify Go version
         run: |
           go version | grep -q 'go1.27.5'
+      - name: Provision Nginx and FFmpeg before running tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nginx ffmpeg
+          command -v nginx
+          command -v ffmpeg
+      - name: Installer and Compose configuration fixtures
+        run: |
+          bash deploy/tests/install-github-token-test.sh
+          /bin/sh deploy/tests/docker-compose-simple-mode-env-test.sh
       - name: Unit tests including PostgreSQL and Redis regressions
         working-directory: backend
         env:
@@ -126,13 +126,8 @@ jobs:
           PROMPT_AUDIT_TEST_POSTGRES_DSN: host=/tmp/probe-pg-sock dbname=audit_test sslmode=disable
           PROMPT_AUDIT_TEST_REDIS_ADDR: 127.0.0.1:${{ job.services.redis.ports['6379'] }}
         run: ENTERPRISE_TEST_DSN="$SCOPED_ADMIN_TEST_DSN" make test-unit
-      - name: Real Nginx handoff with long-lived SSE and WebSocket
-        working-directory: backend
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends nginx
-          command -v nginx
-          go test -race -v ./internal/server -run '^TestLiveHandoffThroughNginx$' -count=1
+      - name: Native plugin, MCP OAuth, session soak and Nginx handoff under race detector
+        run: make -C backend test-extended
       - name: Integration tests
         working-directory: backend
         run: |
@@ -144,8 +139,12 @@ jobs:
 
   frontend:
     needs: freeze
+    env:
+      VITE_API_BASE_URL: /api/v1
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    services:
+      postgres: *test-postgres
     steps:
       - uses: actions/checkout@v6
         with:
@@ -174,6 +173,18 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - name: Exercise the built UI, real application and local provider fixtures
+        working-directory: backend
+        env:
+          PGUSER: postgres
+          SUB2API_TEST_POSTGRES_SOCKET: /tmp/probe-pg-sock
+          SUB2API_BROWSER_DIST: ${{ github.workspace }}/backend/internal/web/dist
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          command -v google-chrome
+          docker exec "$POSTGRES_CONTAINER" createdb -U postgres sub2api_test
+          go test -count=1 -tags=integration ./internal/profileacceptance
+          make test-e2e test-browser
       - name: Test embedded assets and build Linux application
         working-directory: backend
         run: |
@@ -213,6 +224,9 @@ jobs:
           version: v2.14.0
           args: --timeout=30m --new-from-rev=669ec02c6d720d86e3afe6a97a750dad776fad84
           working-directory: backend
+      - name: Check build-tagged end-to-end tests
+        working-directory: backend
+        run: golangci-lint run --build-tags=e2e,browser,e2e_live ./internal/integration
       - name: Preserve the full historical lint report
         if: always()
         working-directory: backend

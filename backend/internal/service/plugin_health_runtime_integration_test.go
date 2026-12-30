@@ -3,13 +3,9 @@ package service
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +13,7 @@ import (
 	"time"
 
 	pluginv1 "github.com/Wei-Shaw/sub2api/pkg/pluginapi/v1"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -36,35 +33,14 @@ func (c *injectedHealthTimeoutClient) Health(ctx context.Context, req *pluginv1.
 }
 
 func TestPluginHealthNativeStreamSurvivesTimeout(t *testing.T) {
-	binaryPath := os.Getenv("SUB2API_TEST_HEALTH_PLUGIN_BINARY")
-	if binaryPath == "" {
-		t.Skip("SUB2API_TEST_HEALTH_PLUGIN_BINARY is required for the isolated native process test")
-	}
-	require.True(t, filepath.IsAbs(binaryPath))
-	binary, err := os.ReadFile(binaryPath)
-	require.NoError(t, err)
-	sum := sha256.Sum256(binary)
-	installation := enabledBridgeInstallation()
-	installation.PluginKey = "lyunlong.codex.lb-cookie-pin"
-	installation.Version = "0.3.14"
-	installation.BinaryPath = binaryPath
-	installation.BinarySHA256 = hex.EncodeToString(sum[:])
-
-	// Keep Unix socket paths short enough for macOS. This root never touches
-	// the installed plugin, its state directory, or production accounts.
-	root, err := os.MkdirTemp("", "s2-health-")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	socketDir := filepath.Join(root, "runtime")
-	require.NoError(t, os.Mkdir(socketDir, 0700))
+	manager, installation := newCookiePinTestHost(t, "SUB2API_TEST_HEALTH_PLUGIN_BINARY")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	runtime, err := startPluginRuntime(ctx, installation, 10*time.Second, socketDir, nil)
+	runtime, err := manager.newRuntime(ctx, installation)
 	require.NoError(t, err)
 	t.Cleanup(runtime.kill)
 	api := &injectedHealthTimeoutClient{TransportPluginClient: runtime.api}
 	runtime.api = api
-	manager := NewPluginManager(&bridgeStatusRepo{installations: []*PluginInstallation{installation}}, nil, nil, PluginHostInfo{})
 	route := &pluginRoute{pluginID: installation.ID, runtime: runtime, rolloutPercent: 100}
 	manager.route.Store(route)
 	manager.runtimes[installation.ID] = runtime
@@ -77,11 +53,11 @@ func TestPluginHealthNativeStreamSurvivesTimeout(t *testing.T) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "event: response.created\ndata: {\"type\":\"response.created\"}\n\n")
-		w.(http.Flusher).Flush()
+		assert.NoError(t, http.NewResponseController(w).Flush())
 		select {
 		case <-release:
 			_, _ = io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n")
-			w.(http.Flusher).Flush()
+			assert.NoError(t, http.NewResponseController(w).Flush())
 		case <-r.Context().Done():
 		}
 	}))
@@ -105,7 +81,7 @@ func TestPluginHealthNativeStreamSurvivesTimeout(t *testing.T) {
 	first, err := reader.ReadString('\n')
 	require.NoError(t, err)
 	require.Equal(t, "event: response.created\n", first)
-	require.EqualValues(t, 1, runtime.inFlight.Load())
+	require.EqualValues(t, 2, runtime.inFlight.Load(), "both the plugin request and its reverse host stream are active")
 
 	api.timeout.Store(true)
 	require.Error(t, manager.reconcileOnce(ctx))

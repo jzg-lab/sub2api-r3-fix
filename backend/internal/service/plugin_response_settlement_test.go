@@ -49,7 +49,7 @@ func TestPluginResponseWaitsForServerSettlement(t *testing.T) {
 			}
 			reader, writer := io.Pipe()
 			body := &pluginResponseBody{reader: reader, cancel: cancel, done: func() {}}
-			defer body.Close()
+			defer func() { require.NoError(t, body.Close()) }()
 			go receivePluginResponseBody(stream, writer, make(chan error), cancel)
 			readDone := make(chan error, 1)
 			go func() {
@@ -87,7 +87,7 @@ func TestPluginResponseRejectsFramesAfterEnd(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			reader, writer := io.Pipe()
-			defer reader.Close()
+			defer func() { require.NoError(t, reader.Close()) }()
 			stream := &lifecycleStream{ctx: t.Context(), frames: []*pluginv1.ForwardResponse{
 				{Frame: &pluginv1.ForwardResponse_End{End: &pluginv1.ForwardResponseEnd{}}},
 				frame,
@@ -117,7 +117,7 @@ func TestPluginResponseSettlementCancellation(t *testing.T) {
 		endSent: make(chan struct{}), settled: make(chan struct{}),
 	}
 	reader, writer := io.Pipe()
-	defer reader.Close()
+	defer func() { require.NoError(t, reader.Close()) }()
 	done := make(chan error, 1)
 	go receivePluginResponseBody(stream, writer, nil, cancel)
 	go func() { _, err := io.ReadAll(reader); done <- err }()
@@ -143,7 +143,7 @@ func TestPluginResponseSettlementHasDeadline(t *testing.T) {
 			endSent: make(chan struct{}), settled: make(chan struct{}),
 		}
 		reader, writer := io.Pipe()
-		defer reader.Close()
+		defer func() { require.NoError(t, reader.Close()) }()
 		done := make(chan struct{})
 		go func() {
 			defer close(done)

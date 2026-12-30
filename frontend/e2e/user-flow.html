@@ -1,0 +1,106 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sub2API browser regression</title>
+<output>Starting browser regression</output>
+<iframe title="Sub2API" width="1366" height="900"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe')
+const status = document.querySelector('output')
+const doc = () => frame.contentDocument
+const find = selector => doc().querySelector(selector)
+const visible = element => element && element.getClientRects().length > 0
+
+async function wait(label, condition) {
+  status.textContent = label
+  const end = performance.now() + 12000
+  while (!condition()) {
+    if (performance.now() > end) throw new Error(label)
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+async function click(selector) {
+  await wait('Click ' + selector, () => visible(find(selector)) && !find(selector).disabled)
+  const control = find(selector)
+  control.scrollIntoView({block: 'center'})
+  await wait('Unobstructed ' + selector, () => {
+    const {left, top, width, height} = control.getBoundingClientRect()
+    return control.contains(doc().elementFromPoint(left + width / 2, top + height / 2))
+  })
+  control.click()
+}
+
+function fill(selector, value) {
+  const input = find(selector)
+  input.value = value
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+async function layout(width) {
+  await wait('Layout ' + width, () => {
+    const root = doc().documentElement
+    return frame.contentWindow.innerWidth === width && root.scrollWidth <= root.clientWidth + 1 &&
+      visible(find('main')) && find('main').clientWidth >= Math.min(width - 50, 800)
+  })
+}
+
+async function run() {
+  localStorage.setItem('sub2api_locale', 'zh')
+  frame.src = '/register'
+  await wait('Registration form', () => visible(find('#confirmPassword')))
+  const email = 'browser@example.com'
+  const password = 'Fixture-' + crypto.randomUUID()
+  fill('#email', email)
+  fill('#password', password)
+  fill('#confirmPassword', password + 'wrong')
+  await click('form [type=submit]')
+  await wait('Passwords do not match', () => doc().body.innerText.includes('不一致') || doc().body.innerText.includes('不匹配'))
+  fill('#confirmPassword', password)
+  await click('form [type=submit]')
+  await wait('Registered dashboard', () => doc().location.pathname === '/dashboard' && visible(find('main')))
+  await layout(1366)
+  await click('[data-tour=sidebar-my-keys]')
+  await click('[data-tour=keys-create-btn]')
+  await wait('Key form', () => visible(find('[data-tour=key-form-name]')))
+  fill('[data-tour=key-form-name]', 'desktop-test')
+  await click('[data-testid=smart-routing-groups] [aria-haspopup]')
+  const group = () => [...doc().querySelectorAll('[role=option]')].find(o => o.textContent.includes('UI Test Group'))
+  await wait('Selectable group', () => visible(group()) && group().getAttribute('aria-disabled') !== 'true')
+  group().click()
+  await wait('Billing source and selected group', () => find('input[name=funding]:checked') &&
+    find('[data-testid=smart-routing-groups] li')?.textContent.includes('UI Test Group'))
+  await click('[data-tour=key-form-submit]')
+  const saved = () => ['desktop-test', 'UI Test Group', '普通余额'].every(value => find('main')?.innerText.includes(value))
+  await wait('Saved key on desktop', saved)
+  await fetch('/__result', { method: 'POST', body: 'CREATED' })
+  await click('header [aria-label="用户菜单"]')
+  const logout = () => [...doc().querySelectorAll('button')].find(b => b.textContent.trim() === '退出登录')
+  await wait('Log out', () => visible(logout()))
+  logout().click()
+  await wait('Login form', () => doc().location.pathname === '/login' && visible(find('#email')))
+  frame.width = '390'
+  frame.height = '844'
+  fill('#email', email)
+  fill('#password', password)
+  await click('form [type=submit]')
+  await wait('Mobile dashboard', () => doc().location.pathname === '/dashboard' && visible(find('main')))
+  await layout(390)
+  await click('header [aria-label="切换菜单"]')
+  await click('[data-tour=sidebar-my-keys]')
+  await wait('Saved key on mobile', saved)
+  await layout(390)
+  await click('header [aria-label="切换菜单"]')
+  await click('nav a[href="/usage"]')
+  await wait('Billed request on mobile', () => doc().location.pathname === '/usage' &&
+    ['desktop-test', 'claude-sonnet-4', '普通余额', '$0.006000'].every(value => find('.signal-usage')?.innerText.includes(value)))
+  await layout(390)
+}
+
+try {
+  await run()
+  status.textContent = 'PASS'
+} catch (error) {
+  status.textContent = 'FAIL ' + status.textContent + ' — ' + error.message
+}
+await fetch('/__result', { method: 'POST', body: status.textContent })
+</script>

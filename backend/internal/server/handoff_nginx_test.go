@@ -103,6 +103,11 @@ error_log %s/error.log notice;
 events {}
 http {
   access_log off;
+  client_body_temp_path client_body;
+  proxy_temp_path proxy;
+  fastcgi_temp_path fastcgi;
+  uwsgi_temp_path uwsgi;
+  scgi_temp_path scgi;
   map $http_upgrade $connection_upgrade { default upgrade; '' close; }
   upstream app { include %s; }
   server { listen %s; location / {

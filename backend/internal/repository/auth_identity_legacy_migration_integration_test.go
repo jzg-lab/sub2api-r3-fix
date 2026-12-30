@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"testing"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
 
@@ -956,4 +958,58 @@ TRUNCATE TABLE
 RESTART IDENTITY CASCADE;
 `)
 	require.NoError(t, err)
+}
+
+func TestAuthPendingIdentityService_UpsertAdoptionDecision_ClearsLegacyNullSessionReference(t *testing.T) {
+	// Model the historic nullable column only inside the rollback-only test transaction.
+	tx := testEntTx(t)
+	client := tx.Client()
+	ctx := dbent.NewTxContext(t.Context(), tx)
+	_, err := client.ExecContext(ctx, "ALTER TABLE identity_adoption_decisions ALTER COLUMN pending_auth_session_id DROP NOT NULL")
+	require.NoError(t, err)
+	svc := service.NewAuthPendingIdentityService(client)
+	user := mustCreateUser(t, client, &service.User{})
+	identity, err := client.AuthIdentity.Create().
+		SetUserID(user.ID).
+		SetProviderType("wechat").
+		SetProviderKey("wechat-main").
+		SetProviderSubject("legacy-null-session").
+		SetMetadata(map[string]any{}).
+		Save(ctx)
+	require.NoError(t, err)
+
+	rows, err := client.QueryContext(ctx, `INSERT INTO identity_adoption_decisions
+		(identity_id, adopt_display_name, adopt_avatar, pending_auth_session_id)
+		VALUES ($1, TRUE, FALSE, NULL) RETURNING id`, identity.ID)
+	require.NoError(t, err)
+	require.True(t, rows.Next())
+	var legacyID int64
+	require.NoError(t, rows.Scan(&legacyID))
+	require.NoError(t, rows.Close())
+	require.NoError(t, rows.Err())
+
+	session, err := svc.CreatePendingSession(ctx, service.CreatePendingAuthSessionInput{
+		Intent: "bind_current_user",
+		Identity: service.PendingAuthIdentityKey{
+			ProviderType:    "wechat",
+			ProviderKey:     "wechat-main",
+			ProviderSubject: "legacy-null-session",
+		},
+	})
+	require.NoError(t, err)
+
+	decision, err := svc.UpsertAdoptionDecision(ctx, service.PendingIdentityAdoptionDecisionInput{
+		PendingAuthSessionID: session.ID,
+		IdentityID:           &identity.ID,
+		AdoptDisplayName:     false,
+		AdoptAvatar:          true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, session.ID, decision.PendingAuthSessionID)
+	require.NotNil(t, decision.IdentityID)
+	require.Equal(t, identity.ID, *decision.IdentityID)
+
+	reloadedLegacy, err := client.IdentityAdoptionDecision.Get(ctx, legacyID)
+	require.NoError(t, err)
+	require.Nil(t, reloadedLegacy.IdentityID)
 }

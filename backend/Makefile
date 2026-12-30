@@ -1,4 +1,4 @@
-.PHONY: build generate test test-unit test-integration test-integration-fast test-e2e
+.PHONY: build generate test test-unit test-integration test-integration-fast test-e2e test-e2e-local test-e2e-live test-extended test-cookie-pin test-browser
 
 VERSION ?= $(shell ./scripts/resolve-version.sh)
 LDFLAGS ?= -s -w -X main.Version=$(VERSION)
@@ -32,8 +32,28 @@ test-integration-fast:
 	test -n "$$packages"; \
 	go test -count=1 -tags=integration $$packages
 
-test-e2e:
-	./scripts/e2e-test.sh
+test-e2e test-e2e-local:
+	go test -tags=e2e -count=1 -v -timeout=6m ./internal/integration
 
-test-e2e-local:
-	go test -tags=e2e -v -timeout=300s ./internal/integration/...
+test-browser:
+	go test -tags=e2e,browser -count=1 -v -timeout=6m -run '^TestBrowser$$' ./internal/integration
+
+# Opt-in only. This can consume paid model quota.
+test-e2e-live:
+	go test -tags=e2e_live -count=1 -v -timeout=45m ./internal/integration
+
+test-extended: test-cookie-pin
+	go test -tags=mcp_go_client_oauth -count=1 -run '^TestMCPOAuthOfficialGoSDKInteroperability$$' ./internal/server/routes
+	SOAK_DURATION=2s SOAK_PACE_MS=15ms SOAK_OUT= go test -tags=soak -count=1 -run '^TestSoakCanaryCodexSession$$' ./internal/service
+	command -v nginx
+	go test -race -count=1 -run '^TestLiveHandoffThroughNginx$$' ./internal/server
+
+test-cookie-pin:
+	@set -eu; tmp=$$(mktemp -d /tmp/sub2api-pin.XXXXXXXX); trap 'rm -rf "$$tmp"' EXIT; \
+	(cd ../deploy/codex-lb-cookie-pin && go test -count=1 ./... && \
+		go build -trimpath -o "$$tmp/cookiepin" ./cmd/cookiepin && \
+		go run ./tools/testhost -plugin "$$tmp/cookiepin" -mock); \
+	SUB2API_TEST_EVIDENCE_BINARY="$$tmp/cookiepin" \
+	SUB2API_TEST_RESCUE_PLUGIN_BINARY="$$tmp/cookiepin" \
+	SUB2API_TEST_HEALTH_PLUGIN_BINARY="$$tmp/cookiepin" \
+	go test -count=1 -v ./internal/service -run '^Test(PluginHealthNativeStreamSurvivesTimeout|PluginRescuePauseLocalRuntime|PluginEvidenceCandidateProcess)$$'

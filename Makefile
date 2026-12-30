@@ -1,7 +1,8 @@
-.PHONY: build build-backend build-frontend test test-backend test-frontend test-frontend-critical
+.PHONY: build build-backend build-frontend test test-backend test-frontend test-frontend-critical test-full test-e2e test-browser test-deploy
 
 FRONTEND_CRITICAL_VITEST := \
 	src/i18n/__tests__/localeKeyCompleteness.spec.ts \
+	src/router/__tests__/guards.spec.ts \
 	src/api/__tests__/client.spec.ts \
 	src/api/__tests__/tokenRefresh.spec.ts \
 	src/api/__tests__/keys.bulkUpdate.spec.ts \
@@ -22,8 +23,13 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/admin/user/__tests__/UserPlatformQuotaModal.spec.ts \
 	src/views/user/__tests__/KeysView.spec.ts \
 	src/api/__tests__/channelMonitorV2.spec.ts \
+	src/views/auth/__tests__/AccountRecovery.spec.ts \
 	src/views/auth/__tests__/LinuxDoCallbackView.spec.ts \
 	src/views/auth/__tests__/WechatCallbackView.spec.ts \
+	src/views/admin/__tests__/AdminCreditActions.spec.ts \
+	src/views/user/__tests__/BatchImageGuideView.spec.ts \
+	src/views/admin/orders/__tests__/AdminOrdersView.spec.ts \
+	src/views/user/__tests__/UserOrdersView.actions.spec.ts \
 	src/views/user/__tests__/PaymentView.spec.ts \
 	src/views/user/__tests__/PaymentResultView.spec.ts \
 	src/views/user/__tests__/ChannelStatusView.mode.spec.ts \
@@ -60,3 +66,21 @@ test-frontend:
 
 test-frontend-critical:
 	@pnpm --dir frontend exec vitest run $(FRONTEND_CRITICAL_VITEST)
+
+# Always provision disposable databases for the full suite and local E2E.
+test-full test-e2e test-browser:
+	@bash tools/test-with-services.sh $@
+
+test-deploy:
+	/bin/bash -n deploy/apple-container.sh
+	/bin/bash deploy/tests/apple-container-test.sh
+	/bin/sh deploy/tests/docker-compose-security-test.sh
+	/bin/sh deploy/tests/docker-compose-gateway-env-test.sh
+	/bin/sh deploy/tests/docker-runtime-resources-test.sh
+	/bin/sh deploy/test-caddyfile-cache.sh
+	python3 -m unittest discover -s deploy -p 'test_*.py'
+	python3 -m unittest discover -s deploy/tests -p 'test_*.py'
+	python3 -m unittest discover -s deploy/auth-browser/tests -p 'test_*.py'
+	python3 -m unittest discover -s tools -p 'test_*.py'
+	python3 -m unittest discover -s .github/release-tools -p 'test_*.py'
+	node --test deploy/*.test.mjs deploy/auth-browser/tests/*.test.mjs deploy/codex-lb-cookie-pin/tools/*/*.test.mjs

@@ -34,11 +34,10 @@
 ### 开发工具
 
 ```bash
-# golangci-lint（CI 用 v2.13，本地建议装同一版以免版本差异带来的噪音）
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13
-
-# pnpm (前端包管理)
-npm install -g pnpm
+# 与 CI 对齐，使用 Go 1.27.5 和 Node.js 24
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+npm install -g pnpm@11.21.0
+pnpm --dir frontend install --frozen-lockfile
 ```
 
 ## 三、CI/CD 流水线
@@ -47,13 +46,13 @@ npm install -g pnpm
 
 | Workflow | 触发条件 | 检查内容 |
 |----------|----------|----------|
-| **backend-ci.yml** | push, pull_request | 单元测试 + 集成测试 + golangci-lint v2.13 |
+| **backend-ci.yml** | main 与 `codex/**` 推送、PR、手动触发 | 后端单测、集成与扩展测试、前端全量、端到端、浏览器、部署工具、构建和增量 lint |
 | **security-scan.yml** | push, pull_request, 每周一 | govulncheck + gosec + pnpm audit |
 | **release.yml** | tag `v*` | 构建发布（PR 不触发） |
 
 ### CI 要求
 
-- Go 版本必须是 **1.27.5**：三个 workflow 都用 `go-version-file: backend/go.mod` 取版本，随后硬断言 `go version | grep -q 'go1.27.5'`。升级 Go 时要同时改 `backend/go.mod`、`backend-ci.yml`（两处）、`release.yml`、`security-scan.yml` 里的这句断言，**以及三个 Dockerfile 里的 Go 构建镜像**（`Dockerfile` / `deploy/Dockerfile` 的 `ARG GOLANG_IMAGE`、`backend/Dockerfile` 的 `FROM golang:`）。前者漏了 CI 会在版本校验步骤直接失败；**后者漏了 CI 不会报，而是等到有人用这些 Dockerfile 构建时才失败**（`go.mod requires go >= X (running Y; GOTOOLCHAIN=local)`）。
+- Go 版本必须是 **1.27.5**：三个 workflow 都用 `go-version-file: backend/go.mod` 取版本，随后硬断言 `go version | grep -q 'go1.27.5'`。升级 Go 时要同时改 `backend/go.mod`、`backend-ci.yml`、`release.yml`、`security-scan.yml` 里的这句断言，**以及三个 Dockerfile 里的 Go 构建镜像**（`Dockerfile` / `deploy/Dockerfile` 的 `ARG GOLANG_IMAGE`、`backend/Dockerfile` 的 `FROM golang:`）。前者漏了 CI 会在版本校验步骤直接失败；**后者漏了 CI 不会报，而是等到有人用这些 Dockerfile 构建时才失败**（`go.mod requires go >= X (running Y; GOTOOLCHAIN=local)`）。
 - 前端使用 `pnpm install --frozen-lockfile`，必须提交 `pnpm-lock.yaml`
 
 ### 本地测试命令
@@ -67,12 +66,27 @@ npm install -g pnpm
 | 单个后端功能 | `(cd backend && go test -tags=unit -run '^TestGrokCredential' ./internal/service ./internal/handler)`，按实际名称和调用方调整，并核对没有误选空集 |
 | 计费、权限、订阅、迁移 | 补跑相关隔离数据库用例，验证并发、回滚、重复结算及权限边界。网关和调度另查流式、换号和超时 |
 | 跨模块或公共依赖 | `pnpm --dir frontend test:run` 或 `make -C backend test-unit`，后端单测后可用 `make -C backend test-integration-fast` 补跑含集成用例的包 |
+| 日常前端快测 | `make test-frontend-critical` 覆盖登录、路由、密钥、账号、管理调账、批量生图、订单、支付与关键设置。`make test-frontend` 还运行 lint 和类型检查 |
+| 应用端到端 | `make test-e2e` 编译并启动真实后端，验证迁移、注册、授权、换号计费、钱包及支付退款 |
+| 浏览器闭环 | `make test-browser` 重新构建前端并验证 Go 嵌入，桌面注册建密钥、后端调用扣费、手机宽度重新登录查用量 |
+| 合并前本地全量 | `make test-full` 依次运行后端 unit、integration、扩展、应用端到端、增量 lint、部署工具测试、前端 lint、类型检查、全量 Vitest、构建与浏览器闭环 |
 
-根目录 `make test` 包含后端单测、前后端 lint、前端类型检查和固定快测。固定快测不能代替改动专项或前端全量。
+`make test` 保留后端单测、整仓严格 lint 和 `make test-frontend`。历史 lint 问题也会阻断该命令。
+`make test-full` 和 CI 使用同一固定基线 `669ec02c6d720d86e3afe6a97a750dad776fad84` 检查后端新增问题，另对端到端构建标签运行 lint，本地要有该提交。
+前端覆盖率用 `pnpm --dir frontend test:coverage` 单独检查，语句、分支、函数和行各要求 80%。用例全通过不保证达到该门槛。
+
 PR 和开发分支 CI 在完整单测后按 `//go:build integration` 自动选包，包内测试全部执行。新集成用例使用这个标签。
 `main` 保留 `make -C backend test-integration` 整仓检查。合并和发布前仍须完成全量回归、构建与安全检查。
 
-**只使用可丢弃的测试实例。** CI 给单测分配独立 PostgreSQL 和 Redis。本地单测缺少以下配置时，对应专项会跳过。
+### 隔离环境与外部依赖
+
+根目录的 `make test-e2e`、`make test-browser` 和 `make test-full` 以普通用户运行，需要 Unix 系统、Go 和 PostgreSQL 服务端工具（`initdb`、`pg_ctl`、`createdb`，可经 `pg_config` 定位）。脚本在 `/tmp` 创建独立数据库，只监听临时 Unix 套接字，结束时销毁。浏览器测试另需前端依赖、Python 3 和本机 `ego-browser`。本地用临时构建目录和 Go overlay，避免改写已跟踪的 `backend/internal/web/dist`。GitHub Actions 使用独立服务、构建产物和无头 Chrome。
+
+全量另需 Bash 4+、Redis 或 Valkey 服务端、Nginx、FFmpeg、Docker Compose、golangci-lint。先在当前 Python 环境执行 `python3 -m pip install -r .github/release-tools/requirements-release.txt`。审计、集成和调度测试各用独立缓存。扩展测试会编译 Cookie Pin 并启动本机插件进程，另跑 MCP OAuth SDK 互操作、短时会话压力和带竞争检测的 Nginx 交接。
+
+默认端到端使用本地模型与支付模拟服务，其他集成用例可能访问公共网络。`make -C backend test-e2e-live` 单独运行，需明确指定 `BASE_URL` 及 `CLAUDE_API_KEY` 或 `GEMINI_API_KEY`，可能产生真实费用。生产数据克隆、签名插件包和需要外部凭据的可选用例不属于默认全量。
+
+**只使用可丢弃的测试实例。** CI 给单测分配独立 PostgreSQL 和 Redis。直接运行后端单测时，缺少以下配置会跳过相应专项。
 
 | 专项 | 配置 |
 |---|---|
