@@ -323,14 +323,16 @@ it('recolors paused starlight without moving it or waiting for the next frame in
 })
 
 it('uses the dedicated accretion disk view on the membership rail and honors pause', async () => {
-  load.mockResolvedValueOnce({ default: { rail: { surface: 'vortex' } } })
   root.dataset.page = '/vip'
   field.className = 'sky-stage'
   const stop = illuminate(root, null, rail, 6, 'high', slow)
   try {
     resize([size(rail, 256, 720)])
     await vi.dynamicImportSettled()
-    expect(prepare).toHaveBeenCalledWith(6, expect.any(AbortSignal), { surface: 'vortex' })
+    expect(load).not.toHaveBeenCalled()
+    expect(prepare).toHaveBeenCalledWith(6, expect.any(AbortSignal), expect.objectContaining({
+      maps: { flecks: expect.stringContaining('filaments.webp') }
+    }))
     tick(100)
     field.dataset.skyPaused = 'true'
     tick(500)

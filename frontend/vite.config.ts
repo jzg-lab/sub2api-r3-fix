@@ -146,8 +146,11 @@ export default defineConfig(({ mode }) => {
             return 'vendor-misc'
           }
 
-          // 应用代码：按入口点自动分包，不手动干预
-          // 这样可以避免循环依赖，同时保持合理的 chunk 数量
+          // 共用贴图的 URL 随 WebGL 渲染器加载，避免为每个 URL 单独请求一个脚本。
+          if (id.endsWith('/components/user/sky/renderer.ts') ||
+              /\/assets\/member\/textures\/(filaments|stellar|dust)\.webp$/.test(id)) {
+            return 'sky-renderer'
+          }
         }
       }
     }
