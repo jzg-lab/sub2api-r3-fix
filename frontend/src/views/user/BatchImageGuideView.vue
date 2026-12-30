@@ -895,7 +895,7 @@ const loadingKeys = ref(false)
 const loadingJobs = ref(false)
 const submitting = ref(false)
 const refreshing = ref(false)
-const cancelling = ref(false)
+const cancellingJobs = reactive(new Set<string>())
 const downloading = ref(false)
 const downloadingBatchId = ref('')
 const retryingBatchId = ref('')
@@ -908,6 +908,7 @@ const showCreateModal = ref(false)
 const showGuideModal = ref(false)
 const currentJob = ref<BatchImageJob | null>(null)
 const selectedBatchId = ref('')
+const cancelling = computed(() => cancellingJobs.has(selectedBatchId.value))
 const selectedBatchApiKeyId = ref(0)
 const items = ref<BatchImageDetailItem[]>([])
 const batchJobs = ref<BatchImageJobRow[]>([])
@@ -1705,7 +1706,7 @@ async function submitJob() {
 }
 
 async function refreshSelected(fromPoll = false) {
-  if (!selectedBatchId.value || refreshing.value || cancelling.value) return
+  if (!selectedBatchId.value || refreshing.value || (currentJob.value && cancelling.value)) return
   const key = keyForSelectedBatch() || requireApiKey()
   if (!key) return
   const request = ++pollSequence
@@ -1826,18 +1827,21 @@ async function cancelSelected() {
   const key = keyForSelectedBatch() || requireApiKey()
   if (!key) return
   if (!window.confirm(batchImageText('cancelConfirm'))) return
-  cancelling.value = true
+  const batchId = currentJob.value.id
+  const request = ++pollSequence
+  refreshing.value = false
+  cancellingJobs.add(batchId)
   try {
-    const job = await cancelBatchImageJob(key.key, currentJob.value.id)
-    if (job.id !== selectedBatchId.value) return
+    const job = await cancelBatchImageJob(key.key, batchId)
+    if (request !== pollSequence || job.id !== selectedBatchId.value) return
     if (TERMINAL_STATUSES.has(job.status)) stopPolling()
     currentJob.value = job
     upsertJob(job, key)
     appStore.showSuccess(batchImageText('cancelled'))
   } catch (error: any) {
-    appStore.showError(batchImageErrorMessage(error, batchImageText('cancelFailed')))
+    if (request === pollSequence) appStore.showError(batchImageErrorMessage(error, batchImageText('cancelFailed')))
   } finally {
-    cancelling.value = false
+    cancellingJobs.delete(batchId)
   }
 }
 

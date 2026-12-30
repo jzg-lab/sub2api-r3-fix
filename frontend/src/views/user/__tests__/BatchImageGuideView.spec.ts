@@ -381,6 +381,34 @@ it('ignores a late cancellation after the dialog is closed', async () => {
   expect(toast.showSuccess).toHaveBeenCalledOnce()
 })
 
+it.each(['same', 'other'])('can inspect the %s job while cancellation is pending without mixing requests', async which => {
+  const { page, gateway, button } = await open(undefined, false)
+  const other = { ...queued, id: 'second' }
+  gateway.mockResolvedValueOnce(Response.json({ data: [queued, other] }))
+  page.getComponent(SearchInput).vm.$emit('search', '')
+  await flushPromises()
+  const inspect = async (job: typeof queued) => {
+    gateway.mockResolvedValueOnce(Response.json(job))
+      .mockResolvedValueOnce(Response.json({ data: [{ custom_id: job.id + '-item' }] }))
+    await page.get('[data-job="' + job.id + '"] button').trigger('click')
+    await flushPromises()
+    expect(page.get('[role=dialog]').text()).toContain(job.id + '-item')
+  }
+  await inspect(queued)
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  let fail!: (error: Error) => void
+  gateway.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+  await button(labels.actions.cancelJob).trigger('click')
+  page.getComponent(BaseDialog).vm.$emit('close')
+  await flushPromises()
+  await inspect(which === 'same' ? queued : other)
+  expect(button(labels.actions.cancelJob).element.hasAttribute('disabled')).toBe(which === 'same')
+  fail(new Error('previous cancellation failed'))
+  await flushPromises()
+  expect(button(labels.actions.cancelJob).attributes('disabled')).toBeUndefined()
+  expect(toast.showError).not.toHaveBeenCalled()
+})
+
 it('does not reopen a closed job when a poll finishes and stops refreshing', async () => {
   const { page, gateway, release } = await polling()
   page.getComponent(BaseDialog).vm.$emit('close')
@@ -391,6 +419,27 @@ it('does not reopen a closed job when a poll finishes and stops refreshing', asy
   await vi.advanceTimersByTimeAsync(16000)
   expect(page.find('[role=dialog]').exists()).toBe(false)
   expect(gateway.mock.calls.filter(([path]) => path === url + '/test-1')).toHaveLength(1)
+})
+
+it('keeps polling until the provider actually cancels and discards the older poll', async () => {
+  const { page, button, gateway, release } = await polling()
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  gateway.mockRejectedValueOnce(new Error('cancel failed'))
+    .mockResolvedValueOnce(Response.json({ ...queued, status: 'processing_results' }))
+    .mockResolvedValueOnce(Response.json({ ...queued, status: 'cancelled' }))
+  const cancel = button(labels.actions.cancelJob)
+  await cancel.trigger('click')
+  await flushPromises()
+  expect(toast.showError).toHaveBeenCalledOnce()
+  expect(cancel.attributes('disabled')).toBeUndefined()
+  await cancel.trigger('click')
+  await flushPromises()
+  release()
+  await flushPromises()
+  expect(page.get('[role=dialog]').text()).toContain(labels.status.processingResults)
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(page.get('[role=dialog]').text()).toContain(labels.status.cancelled)
+  expect(cancel.attributes('disabled')).toBeDefined()
 })
 
 it('keeps a cancelled job at zero cost even if the last running poll arrives after cancellation', async () => {
