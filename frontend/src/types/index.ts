@@ -775,10 +775,20 @@ export type ActivityTokenRates = {
   cache_write: number
   cache_read: number
 }
+export type ActivityBenefitState = 'active' | 'frozen' | 'held' | 'expired' | 'spent' | 'unavailable'
 export type ApiKeyBillingSource = 'balance' | 'subscription' | 'activity'
 
 export interface ApiKey {
-  activity?: { campaign_id: number; remaining: number; next_expiry: string | null; metering?: ActivityTokenRates }
+  activity?: {
+    campaign_id: number
+    title: string
+    granted: number
+    used: number
+    remaining: number
+    state: ActivityBenefitState
+    next_expiry: string | null
+    metering?: ActivityTokenRates
+  }
   id: number
   user_id: number
   key: string

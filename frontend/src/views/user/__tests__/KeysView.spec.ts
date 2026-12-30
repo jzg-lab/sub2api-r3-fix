@@ -190,6 +190,7 @@ const DataTableStub = {
         </div>
         <slot name="cell-name" :value="row.name" :row="row" />
         <slot name="cell-group" :row="row" />
+        <div data-test="status"><slot name="cell-status" :row="row" :value="row.status" /></div>
         <slot name="cell-actions" :row="row" />
         <div data-test="current-concurrency">
           <slot name="cell-current_concurrency" :value="row.current_concurrency" :row="row" />
@@ -768,6 +769,35 @@ describe('user KeysView column settings', () => {
     expect(wrapper.find('input[name="funding"]:checked').exists()).toBe(false)
     expect(wrapper.find('input[value="activity"]').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it.each([
+    ['active', 25, 'Active', 'bg-emerald-500'],
+    ['active', 80, 'Active', 'bg-yellow-500'],
+    ['spent', 100, 'Quota exhausted', 'bg-red-500'],
+    ['expired', 25, 'Expired', 'bg-emerald-500'],
+    ['frozen', 25, 'activities.benefit.state.frozen', 'bg-emerald-500'],
+    ['held', 25, 'activities.benefit.state.held', 'bg-emerald-500']
+  ] as const)('shows shared reward usage for %s at %i percent without changing the switch', async (state, used, label, color) => {
+    const activity = { campaign_id: 31, title: 'New Year', granted: 100, used, remaining: state === 'active' ? 100 - used : 0, next_expiry: null, state }
+    const item = { ...createApiKey(), billing_source: 'activity', activity }
+    listKeys.mockResolvedValue({ items: [item, { ...item, id: 2, status: 'inactive' }], total: 2 })
+    const wrapper = await mountView()
+    expect(wrapper.findAll('[data-test="status"]').map(el => el.text())).toEqual([label, 'Inactive'])
+    for (const usage of wrapper.findAll('[data-test="usage"]')) {
+      expect(usage.text()).toContain('New Year')
+      expect(usage.text()).toContain(used + ' / 100 Token')
+      const bar = usage.get('[role="progressbar"]')
+      expect(bar.attributes('aria-valuenow')).toBe(String(used))
+      expect(bar.get('div').classes()).toContain(color)
+    }
+  })
+
+  it('keeps the existing USD quota display for regular keys', async () => {
+    listKeys.mockResolvedValue({ items: [{ ...createApiKey(), quota: 10, quota_used: 4 }], total: 1 })
+    const usage = (await mountView()).get('[data-test="usage"]')
+    expect(usage.text()).toContain('$4.00 / $10.00')
+    expect(usage.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('40')
   })
 
   it('keeps the assigned group and funding on an activity key while editing its name', async () => {

@@ -65,6 +65,7 @@ export default {
   callPrivacy: 'For personal use only. Pseudonymous network origins, timestamps and usage are checked for shared use and reviewed by admins. Origin data is deleted with the usage logs.',
   each: 'Each ', milestone: '{count} referrals · {amount} total', batch: 'Edit range', rangeFrom: 'First referral', rangeTo: 'Last referral (inclusive)',
   batchHint: 'Set the individual reward and validity for this range. You may extend the ladder. Other tiers stay unchanged. Save the draft to persist your changes.', applyBatch: 'Apply to draft',
+  sharedUsage: 'Used / granted',
   sharedTokens: 'Shared · {n} tokens left', nextExpiry: 'Next reward expiry', noTokens: 'No rewards available', checkBenefits: 'View campaign rewards',
   myProgress: 'My reward progress', rewardDetails: 'Reward details', useReward: 'Use rewards', verifyNow: 'Verify now',
   granted: 'Total credited', availableNow: 'Available now', pool: 'Pool remaining · {amount} of {budget} tokens',

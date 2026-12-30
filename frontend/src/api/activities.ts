@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { ActionCaptchaRequestProof, ActivityTokenRates } from '@/types'
+import type { ActionCaptchaRequestProof, ActivityBenefitState, ActivityTokenRates } from '@/types'
 
 export type Phase = 'draft' | 'upcoming' | 'active' | 'paused' | 'ended' | 'exhausted'
 export interface Step { tokens: number; hours: number }
@@ -49,7 +49,7 @@ export interface ActivityBenefit {
   usable: number
   expiring: number
   next_expiry: string | null
-  state: 'active' | 'frozen' | 'held' | 'expired' | 'spent' | 'unavailable'
+  state: ActivityBenefitState
   keys?: { id: number; name: string }[]
 }
 export interface ActivityKeyOptions {

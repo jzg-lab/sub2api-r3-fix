@@ -28,9 +28,11 @@ export function userMenu(settings: Partial<PublicSettings> | null, simple: boole
   add('work', '/monitor', 'nav.channelStatus', false, 'channelMonitor')
   add('tools', '/quality-test', 'qualityTest.title')
   add('tools', '/settings/mcp', 'mcp.title', false, 'mcp')
-  for (const tool of nativeTools) add('tools', tool.path, tool.titleKey)
+  const [online, ranking] = nativeTools
+  add('tools', online.path, online.titleKey)
   add('tools', '/teams', 'teams.title', true)
   add('tools', '/connect', 'guide.title')
+  add('tools', ranking.path, ranking.titleKey)
   add('billing', '/purchase', purchase, true, 'payment')
   add('billing', '/subscriptions', 'nav.mySubscriptions', true, 'subscription')
   add('billing', '/orders', 'nav.myOrders', true, 'payment')
@@ -60,7 +62,11 @@ export function menuRules(entries: UserMenuEntry[], saved: MenuRule[] = []) {
     if (paths.has(path)) rules.push({ ...rule, path })
   }
   for (const { path, group } of entries) {
-    if (!rules.some(r => r.path === path)) rules.push({ path, group, hidden: false })
+    if (rules.some(r => r.path === path)) continue
+    // Older saved menus predate these entries. Keep explicit positions and visibility.
+    const after = path === '/activities' ? '/vip' : path === '/token-ranking' ? '/connect' : undefined
+    const anchor = after ? rules.findIndex(r => r.path === after && r.group === group) : -1
+    rules.splice(anchor < 0 ? rules.length : anchor + 1, 0, { path, group, hidden: false })
   }
   return rules
 }

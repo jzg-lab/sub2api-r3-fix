@@ -50,7 +50,7 @@ it('uses only enabled entries in both user and admin menus, ignoring obsolete sa
   expect(groups.map(g => g.group)).toEqual(['work', 'tools', 'billing', 'benefits'])
   expect(groups[2].items.map(i => i.path)).toEqual(['/redeem'])
   expect(rules.map(r => r.path)).toEqual(groups.flatMap(g => g.items.map(i => i.path)))
-  expect(groups.find(g => g.group === 'tools')?.items.map(i => i.path)).toEqual(['/quality-test', '/online', '/token-ranking', '/teams', '/connect'])
+  expect(groups.find(g => g.group === 'tools')?.items.map(i => i.path)).toEqual(['/quality-test', '/online', '/teams', '/connect', '/token-ranking'])
   expect(userMenu({}, true, k => k).some(i => i.path === '/redeem')).toBe(false)
 })
 
@@ -233,4 +233,18 @@ it('waits for the gallery before fetching thumbnails, preserves the camera and u
   expect(view.get('.amount').text()).toBe('$15')
   view.unmount()
   localStorage.removeItem('member-effects:7:singularity')
+})
+
+it('inserts new links beside their anchors in legacy menus and respects explicit overrides', () => {
+  const entries = userMenu({}, false, key => key)
+  const legacy = [
+    { path: '/vip', group: 'benefits', hidden: false },
+    { path: '/activities/checkin', group: 'benefits', hidden: false },
+    { path: '/connect', group: 'tools', hidden: false },
+    { path: '/teams', group: 'tools', hidden: false }
+  ] as const
+  const paths = menuRules(entries, [...legacy]).map(item => item.path)
+  expect(paths.slice(0, 6)).toEqual(['/vip', '/activities', '/activities/checkin', '/connect', '/token-ranking', '/teams'])
+  const saved = menuRules(entries, [{ path: '/activities', group: 'work', hidden: true }, ...legacy])
+  expect(saved.filter(item => item.path === '/activities')).toEqual([{ path: '/activities', group: 'work', hidden: true }])
 })

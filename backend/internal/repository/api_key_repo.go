@@ -477,7 +477,13 @@ func (r *apiKeyRepository) apiKeyListByUserIDQuery(userID int64, filters service
 		))
 	}
 	if filters.Status != "" {
-		q = q.Where(apikey.StatusEQ(filters.Status))
+		if r.client.Driver().Dialect() == dialect.Postgres {
+			q = q.Where(func(s *entsql.Selector) {
+				s.Where(entsql.P(func(b *entsql.Builder) { b.WriteString(service.ActivityKeyListStatusSQL + " = ").Arg(filters.Status) }))
+			})
+		} else {
+			q = q.Where(apikey.StatusEQ(filters.Status))
+		}
 	}
 	if filters.GroupID != nil {
 		if *filters.GroupID == 0 {
@@ -502,6 +508,23 @@ func (r *apiKeyRepository) ListByUserID(ctx context.Context, userID int64, param
 		WithGroup().
 		Offset(params.Offset()).
 		Limit(params.Limit())
+	// Only the default order demotes unusable activity keys. Explicit column
+	// sorts retain their direction across the whole result set.
+	if r.client.Driver().Dialect() == dialect.Postgres {
+		sortBy := strings.ToLower(strings.TrimSpace(params.SortBy))
+		desc := params.NormalizedSortOrder(pagination.SortOrderDesc) == pagination.SortOrderDesc
+		if (sortBy == "created_at" || sortBy == "") && desc {
+			keysQuery = keysQuery.Order(func(s *entsql.Selector) {
+				s.OrderExpr(entsql.Expr("(api_keys.activity_campaign_id IS NOT NULL AND " + service.ActivityKeyListStatusSQL + " IN ('expired','quota_exhausted')) ASC"))
+			})
+		} else if sortBy == "status" {
+			direction := " ASC"
+			if desc {
+				direction = " DESC"
+			}
+			keysQuery = keysQuery.Order(func(s *entsql.Selector) { s.OrderExpr(entsql.Expr(service.ActivityKeyListStatusSQL + direction)) })
+		}
+	}
 	for _, order := range apiKeyListOrder(params) {
 		keysQuery = keysQuery.Order(order)
 	}

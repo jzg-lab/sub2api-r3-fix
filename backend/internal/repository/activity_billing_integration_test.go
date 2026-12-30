@@ -588,3 +588,73 @@ func TestActivityAdjustmentPreservesAdmissionRatesAndDailySpend(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, history.Rewards[0].MeteringChangedAt)
 }
+
+func TestActivityKeyListSharedProgressAndRecovery(t *testing.T) {
+	f, ctx := newActivityKeyFixture(t), t.Context()
+	f.earn(2)
+	var ordinary int64
+	require.NoError(t, integrationDB.QueryRowContext(ctx, `INSERT INTO api_keys(user_id,name,key,status) VALUES($1,'ordinary',$2,'active') RETURNING id`, f.inviter, uuid.NewString()).Scan(&ordinary))
+	t.Cleanup(func() {
+		_, err := integrationDB.Exec("DELETE FROM api_keys WHERE id=$1", ordinary)
+		require.NoError(t, err)
+	})
+	key := f.create(f.inviter)
+	second := f.create(f.inviter)
+	lot := f.progress(f.inviter).Grants[0]
+	change := func(fields string) {
+		t.Helper()
+		_, err := integrationDB.Exec("UPDATE activity_grants SET "+fields+" WHERE id=$1", lot.ID)
+		require.NoError(t, err)
+	}
+	list := func(status string, size int) []service.APIKey {
+		t.Helper()
+		rows, _, err := f.keys.List(ctx, f.inviter, pagination.PaginationParams{Page: 1, PageSize: size, SortBy: "created_at", SortOrder: "desc"}, service.APIKeyListFilters{Status: status})
+		require.NoError(t, err)
+		return rows
+	}
+	change("used=12,held=15")
+	rows := list("active", 10)
+	require.Len(t, rows, 3)
+	require.Equal(t, second.ID, rows[0].ID)
+	require.Equal(t, key.ID, rows[1].ID)
+	require.Equal(t, rows[0].ActivitySummary, rows[1].ActivitySummary)
+	summary := rows[0].ActivitySummary
+	require.NotEmpty(t, summary.Title)
+	require.Equal(t, lot.Tokens, summary.Granted)
+	require.Equal(t, int64(12), summary.Used)
+	require.Equal(t, lot.Tokens-27, summary.Remaining)
+	change("held=tokens-used")
+	require.Equal(t, "held", list("held", 10)[0].ActivitySummary.State)
+	change("held=0,state='frozen'")
+	require.Equal(t, "frozen", list("frozen", 10)[0].ActivitySummary.State)
+	change("state='active',used=tokens")
+	require.Equal(t, ordinary, list("", 1)[0].ID)
+	require.Len(t, list("active", 10), 1)
+	require.Equal(t, "spent", list("quota_exhausted", 10)[0].ActivitySummary.State)
+	change("used=12,granted_at=now()-interval '2 days',expires_at=now()-interval '1 day'")
+	require.Equal(t, ordinary, list("", 1)[0].ID)
+	require.Equal(t, "expired", list("expired", 10)[0].ActivitySummary.State)
+	require.NoError(t, f.keys.Delete(ctx, second.ID, f.inviter))
+	f.earn(3)
+	rows = list("active", 10)
+	require.Len(t, rows, 2)
+	require.Equal(t, key.ID, rows[0].ID)
+	summary = rows[0].ActivitySummary
+	require.Equal(t, "active", summary.State)
+	require.Equal(t, int64(25_000_000), summary.Granted)
+	require.Equal(t, int64(12), summary.Used)
+	require.Equal(t, int64(15_000_000), summary.Remaining)
+
+	// Key-specific expiry still wins after the campaign receives more credit.
+	_, err := integrationDB.Exec("UPDATE api_keys SET expires_at=now()-interval '1 minute' WHERE id=$1", key.ID)
+	require.NoError(t, err)
+	require.Equal(t, key.ID, list("expired", 10)[0].ID)
+	require.Equal(t, ordinary, list("", 1)[0].ID)
+	rows, _, err = f.keys.List(ctx, f.inviter, pagination.PaginationParams{Page: 1, PageSize: 1, SortBy: "status", SortOrder: "desc"}, service.APIKeyListFilters{})
+	require.NoError(t, err)
+	require.Equal(t, key.ID, rows[0].ID)
+	_, err = integrationDB.Exec("UPDATE api_keys SET status='inactive',expires_at=NULL WHERE id=$1", key.ID)
+	require.NoError(t, err)
+	require.Equal(t, key.ID, list("inactive", 10)[0].ID)
+	require.Len(t, list("active", 10), 1)
+}

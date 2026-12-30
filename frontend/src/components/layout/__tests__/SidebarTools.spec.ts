@@ -54,7 +54,7 @@ it('keeps the admin guide with the native tools, separate from billing and benef
   ])
   const tools = sections[1]
   expect(tools.findAll('a').map(a => a.attributes('to'))).toEqual([
-    '/quality-test', '/online', '/token-ranking', '/teams', '/custom/other'
+    '/quality-test', '/online', '/teams', '/token-ranking', '/custom/other'
   ])
   expect(view.find('a[to="/admin/teams"]').exists()).toBe(true)
   const toggle = tools.get('button[aria-expanded]')

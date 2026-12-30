@@ -28,12 +28,17 @@ type ActivityBenefit struct {
 }
 
 // Aggregate before joining keys. A user may have several keys sharing a lot.
-const activityBenefitRows = `WITH lots AS (
+const activityBenefitLots = `WITH lots AS (
  SELECT g.*,g.tokens-g.used-g.held AS unused,
   min(g.expires_at) FILTER (WHERE ` + activityUsableGrant + `) OVER (PARTITION BY g.campaign_id,g.user_id) AS next_expiry
  FROM activity_grants g JOIN activity_campaigns c ON c.id=g.campaign_id
- WHERE g.granted_at<=now() AND c.state<>'draft' AND (NOT c.hidden OR $2)
- AND ($1::bigint=0 OR g.user_id=$1) AND ($3::bigint=0 OR g.campaign_id=$3) AND ($4::bigint=0 OR c.group_id=$4)
+ WHERE g.granted_at<=now() AND c.state<>'draft'
+`
+
+const activityBenefitFilter = `AND (NOT c.hidden OR $2)
+ AND ($1::bigint=0 OR g.user_id=$1) AND ($3::bigint=0 OR g.campaign_id=$3) AND ($4::bigint=0 OR c.group_id=$4)`
+
+const activityBenefitTotals = `
 ), totals AS (
  SELECT g.user_id,g.campaign_id,sum(g.tokens) granted,sum(g.used) used,sum(g.held) held,
   COALESCE(sum(g.unused) FILTER (WHERE g.state='frozen' AND g.expires_at>now()),0) frozen,
@@ -48,7 +53,9 @@ const activityBenefitRows = `WITH lots AS (
        WHEN t.held>0 THEN 'held' WHEN t.used=t.granted THEN 'spent' ELSE 'expired' END state
  FROM totals t JOIN activity_campaigns c ON c.id=t.campaign_id JOIN groups p ON p.id=c.group_id
  JOIN activity_members m ON m.user_id=t.user_id AND m.campaign_id=t.campaign_id JOIN users u ON u.id=t.user_id
-)
+)`
+
+const activityBenefitRows = activityBenefitLots + activityBenefitFilter + activityBenefitTotals + `
 SELECT campaign_id,title,group_id,group_name,user_id,granted,used,held,frozen,usable,next_expiry,expiring,state,metering,
  CASE WHEN NOT $2 AND $5='' THEN (SELECT json_agg(json_build_object('id',k.id,'name',k.name) ORDER BY k.id)
  FROM api_keys k WHERE k.user_id=b.user_id AND k.activity_campaign_id=b.campaign_id AND k.deleted_at IS NULL) END,

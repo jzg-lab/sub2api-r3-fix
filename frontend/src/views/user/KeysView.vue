@@ -224,9 +224,14 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <div v-if="row.billing_source === 'activity'" class="text-sm">
+            <div v-if="row.billing_source === 'activity'" class="min-w-56 max-w-64 text-sm">
               <div v-if="row.activity" class="font-medium tabular-nums">
-                {{ row.activity.remaining ? t('activities.sharedTokens', { n: row.activity.remaining.toLocaleString() }) : t('activities.noTokens') }}
+                <p class="max-w-64 truncate" :title="row.activity.title">{{ row.activity.title }}</p>
+                <KeyQuotaProgress v-if="row.activity.granted > 0" activity :label="t('activities.sharedUsage')"
+                  :used="row.activity.used" :total="row.activity.granted">
+                  {{ row.activity.used.toLocaleString() }} / {{ row.activity.granted.toLocaleString() }} Token
+                </KeyQuotaProgress>
+                <p class="mt-1 text-xs">{{ t('activities.sharedTokens', { n: row.activity.remaining.toLocaleString() }) }}</p>
                 <p class="mt-0.5 max-w-56 whitespace-normal text-xs font-normal text-gray-500 dark:text-dark-300">
                   #{{ row.activity.campaign_id }} · {{ meteringText(row.activity.metering, t) }}
                 </p>
@@ -257,31 +262,9 @@
                   ${{ (usageStats[row.id]?.total_actual_cost ?? 0).toFixed(4) }}
                 </span>
               </div>
-              <!-- Quota progress (if quota is set) -->
-              <div v-if="row.quota > 0" class="mt-1.5">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-gray-500 dark:text-gray-400">{{ t('keys.quota') }}:</span>
-                  <span :class="[
-                    'font-medium',
-                    row.quota_used >= row.quota ? 'text-red-500' :
-                    row.quota_used >= row.quota * 0.8 ? 'text-yellow-500' :
-                    'text-gray-900 dark:text-white'
-                  ]">
-                    ${{ row.quota_used?.toFixed(2) || '0.00' }} / ${{ row.quota?.toFixed(2) }}
-                  </span>
-                </div>
-                <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
-                  <div
-                    :class="[
-                      'h-full rounded-full transition-all',
-                      row.quota_used >= row.quota ? 'bg-red-500' :
-                      row.quota_used >= row.quota * 0.8 ? 'bg-yellow-500' :
-                      'bg-primary-500'
-                    ]"
-                    :style="{ width: Math.min((row.quota_used / row.quota) * 100, 100) + '%' }"
-                  />
-                </div>
-              </div>
+              <KeyQuotaProgress v-if="row.quota > 0" :label="t('keys.quota')" :used="row.quota_used ?? 0" :total="row.quota">
+                ${{ row.quota_used?.toFixed(2) || '0.00' }} / ${{ row.quota.toFixed(2) }}
+              </KeyQuotaProgress>
             </div>
           </template>
 
@@ -404,15 +387,9 @@
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
           </template>
 
-          <template #cell-status="{ value }">
-            <span :class="[
-              'badge',
-              value === 'active' ? 'badge-success' :
-              value === 'quota_exhausted' ? 'badge-warning' :
-              value === 'expired' ? 'badge-danger' :
-              'badge-gray'
-            ]">
-              {{ t('keys.status.' + value) }}
+          <template #cell-status="{ row }">
+            <span class="badge" :class="keyBadge(row).color">
+              {{ t(keyBadge(row).label) }}
             </span>
           </template>
 
@@ -1307,6 +1284,7 @@ import GroupChannelBadges from '@/components/keys/GroupChannelBadges.vue'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { useKeyGroupStatus } from '@/features/channel-monitor-v2/useKeyGroupStatus'
 import GroupProviderFilter from '@/components/keys/GroupProviderFilter.vue'
+import KeyQuotaProgress from '@/components/keys/KeyQuotaProgress.vue'
 import KeyFundingPicker from '@/components/keys/KeyFundingPicker.vue'
 import { activityAPI, type ActivityBenefit } from '@/api/activities'
 import { meteringText } from '@/features/activities/format'
@@ -1636,12 +1614,28 @@ const groupFilterOptions = computed(() => [
   ...groups.value.map((g) => ({ value: g.id, label: g.name }))
 ])
 
+// The switch still edits the stored key status. A new grant can restore a
+// depleted activity key, but must never re-enable a manually disabled key.
+function keyBadge(key: ApiKey) {
+  let status = key.status
+  if (key.billing_source === 'activity' && status === 'active') {
+    const state = key.activity?.state ?? (key.activity?.remaining ? 'active' : 'unavailable')
+    if (key.expires_at && new Date(key.expires_at) <= now.value) status = 'expired'
+    else if (state === 'spent') status = 'quota_exhausted'
+    else if (state === 'expired') status = 'expired'
+    else if (state !== 'active') return { label: 'activities.benefit.state.' + state, color: 'badge-gray' }
+  }
+  const color = { active: 'badge-success', quota_exhausted: 'badge-warning', expired: 'badge-danger', inactive: 'badge-gray' }
+  return { label: 'keys.status.' + status, color: color[status] }
+}
+
 const statusFilterOptions = computed(() => [
   { value: '', label: t('keys.allStatus') },
   { value: 'active', label: t('keys.status.active') },
   { value: 'inactive', label: t('keys.status.inactive') },
   { value: 'quota_exhausted', label: t('keys.status.quota_exhausted') },
-  { value: 'expired', label: t('keys.status.expired') }
+  { value: 'expired', label: t('keys.status.expired') },
+  ...['frozen', 'held', 'unavailable'].map(value => ({ value, label: t('activities.benefit.state.' + value) }))
 ])
 
 const onFilterChange = () => {
@@ -2412,7 +2406,15 @@ onMounted(() => {
   loadUserGroupRates()
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
-  resetTimer = setInterval(() => { now.value = new Date() }, 60000)
+  resetTimer = setInterval(() => {
+    const previous = now.value.getTime()
+    now.value = new Date()
+    // Re-read at a lot boundary. Another valid lot may still cover this key.
+    if (!loading.value && apiKeys.value.some(key => {
+      const expires = key.activity?.next_expiry
+      return expires && previous < Date.parse(expires) && Date.parse(expires) <= now.value.getTime()
+    })) void loadApiKeys()
+  }, 60000)
 })
 
 onUnmounted(() => {

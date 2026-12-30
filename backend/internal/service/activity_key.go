@@ -141,8 +141,21 @@ func (s *ActivityService) allowance(ctx context.Context, k *APIKey) (*ActivityAl
 	return a, nil
 }
 
+// ActivityKeyListStatusSQL is for the personal api_keys query only. Filter and
+// order before pagination without changing the stored enable/disable switch.
+const ActivityKeyListStatusSQL = `CASE
+ WHEN api_keys.activity_campaign_id IS NULL OR api_keys.status<>'active' THEN api_keys.status
+ WHEN api_keys.expires_at<=now() THEN 'expired'
+ ELSE COALESCE((` + activityBenefitLots + `
+ AND g.user_id=api_keys.user_id AND g.campaign_id=api_keys.activity_campaign_id` + activityBenefitTotals + `
+ SELECT CASE WHEN state='spent' THEN 'quota_exhausted' ELSE state END FROM benefits),'unavailable') END`
+
 // ActivityKeySummary is display-only. It must never be used to authorize spending.
 type ActivityKeySummary struct {
+	Title      string              `json:"title"`
+	Granted    int64               `json:"granted"`
+	Used       int64               `json:"used"`
+	State      string              `json:"state"`
 	Metering   *ActivityTokenRates `json:"metering,omitempty"`
 	CampaignID int64               `json:"campaign_id"`
 	Remaining  int64               `json:"remaining"`
@@ -163,11 +176,12 @@ func (s *APIKeyService) fillActivityKeySummaries(ctx context.Context, uid int64,
 	if len(visible) == 0 {
 		return nil
 	}
-	rows, err := s.activities.db.QueryContext(ctx, `SELECT k.id,k.activity_campaign_id,COALESCE(sum(g.tokens-g.used-g.held),0),min(g.expires_at),c.settings->'metering'
- FROM api_keys k JOIN activity_campaigns c ON c.id=k.activity_campaign_id LEFT JOIN activity_grants g ON g.campaign_id=k.activity_campaign_id AND g.user_id=k.user_id
- AND `+activityUsableGrant+`
- WHERE k.user_id=$1 AND k.activity_campaign_id IS NOT NULL AND k.deleted_at IS NULL
- GROUP BY k.id,k.activity_campaign_id,c.id`, uid)
+	// Include hidden campaigns for the owner's existing keys. Like the benefits
+	// page, count settled usage against all issued lots, including expired ones.
+	rows, err := s.activities.db.QueryContext(ctx, activityBenefitLots+` AND g.user_id=$1`+activityBenefitTotals+`
+ SELECT k.id,b.campaign_id,b.title,b.granted,b.used,b.usable,b.next_expiry,b.metering,b.state
+ FROM benefits b JOIN api_keys k ON k.activity_campaign_id=b.campaign_id AND k.user_id=b.user_id
+ WHERE k.user_id=$1 AND k.deleted_at IS NULL`, uid)
 	if err != nil {
 		return err
 	}
@@ -175,7 +189,7 @@ func (s *APIKeyService) fillActivityKeySummaries(ctx context.Context, uid int64,
 	for rows.Next() {
 		var id int64
 		var summary ActivityKeySummary
-		if err := rows.Scan(&id, &summary.CampaignID, &summary.Remaining, &summary.NextExpiry, &summary.Metering); err != nil {
+		if err := rows.Scan(&id, &summary.CampaignID, &summary.Title, &summary.Granted, &summary.Used, &summary.Remaining, &summary.NextExpiry, &summary.Metering, &summary.State); err != nil {
 			return err
 		}
 		if key := visible[id]; key != nil {

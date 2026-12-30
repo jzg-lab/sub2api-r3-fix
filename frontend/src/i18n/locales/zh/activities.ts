@@ -65,6 +65,7 @@ export default {
   callPrivacy: '仅限本人使用。系统会用脱敏的网络出口、调用时间和用量识别集中代用，并交由管理员复核。出口信息随使用记录清理。',
   each: '每人 ', milestone: '{count} 人累计 {amount}', batch: '批量设置', rangeFrom: '从第几人开始', rangeTo: '至第几人（含）',
   batchHint: '统一修改区间内每位好友带来的奖励与有效时长，可向后增加档位。区间外的配置保持不变，保存草稿后生效。', applyBatch: '应用到草稿',
+  sharedUsage: '已用 / 累计到账',
   sharedTokens: '本期共用 · 剩余 {n} Token', nextExpiry: '最近一笔到期', noTokens: '暂无可用奖励', checkBenefits: '查看活动额度',
   myProgress: '我的奖励进度', rewardDetails: '奖励明细', useReward: '使用奖励', verifyNow: '去验证',
   granted: '累计到账', availableNow: '当前可用', pool: '奖池剩余 {amount} / {budget} Token',
