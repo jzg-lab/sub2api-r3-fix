@@ -560,7 +560,7 @@ historyBindingProtected: 'Current or historical OpenAI authorization records sti
 	  upstreamModelMismatchOnly: 'Mismatched only',
 	  upstreamModelMatchedOnly: 'Matched only',
       ipAddress: 'IP',
-      clickToViewBalance: 'Click to view balance history',
+      clickToViewBalance: 'View account history',
       failedToLoadUser: 'Failed to load user info',
       userDeletedBadge: 'Deleted',
       tokenRanking: {

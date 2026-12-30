@@ -24,12 +24,12 @@ function render() {
 afterEach(() => { vi.clearAllMocks(); vi.useRealTimers() })
 
 describe('daily check-in', () => {
-  const usage = { ...state, today: '2027-01-02', permanent: false, eligible: false, token_target: 100000000,
-    makeup_days: ['2026-12-27', '2027-01-02'], today_tokens: 100000000 }
+  const usage = { ...state, today: '2027-01-28', permanent: false, eligible: false, token_target: 100000000,
+    makeup_days: ['2027-01-01', '2027-01-28'], today_tokens: 100000000 }
   const makeup = { day: usage.today, reward: 5.33, week_streak: 7, milestones: [] }
   it('allows a deliberate choice of today without recharge after reaching the token target', async () => {
     vi.mocked(getDailyCheckin).mockResolvedValueOnce({ ...usage, today_tokens: 99999999 }).mockResolvedValueOnce(usage)
-    vi.mocked(claimMakeupCheckin).mockResolvedValue({ ...usage, ...received, makeup, makeup_days: ['2026-12-27'] })
+    vi.mocked(claimMakeupCheckin).mockResolvedValue({ ...usage, ...received, makeup, makeup_days: ['2027-01-01'] })
     const w = render()
     await flushPromises()
     expect(w.text()).toContain('近 30 天内兑卡、在线付费或收到管理员加款即可签到')
@@ -39,7 +39,7 @@ describe('daily check-in', () => {
     await w.get('[aria-labelledby="makeup-title"] button').trigger('click')
     await flushPromises()
     expect(w.get('button.btn-primary').element.disabled).toBe(true)
-    await w.get('[aria-label="2027-01-02"]').trigger('click')
+    await w.get('[aria-label="2027-01-28"]').trigger('click')
     await w.get('[aria-labelledby="makeup-title"] .btn-primary').trigger('click')
     await flushPromises()
     expect(claimMakeupCheckin).toHaveBeenCalledWith(usage.today, usage.today)
@@ -48,24 +48,31 @@ describe('daily check-in', () => {
     w.unmount()
   })
 
-  it('repairs a previous month after normal check-in and recovers only the make-up deposit', async () => {
-    const previous = { ...usage, ...received, today: usage.today, makeup_days: ['2026-12-27'] }
-    const record = { ...makeup, day: '2026-12-27', reward: 0.24, week_streak: 0 }
+  it('repairs the first of the current month after normal check-in and recovers only the make-up deposit', async () => {
+    const previous = { ...usage, ...received, today: usage.today, makeup_days: ['2027-01-01'] }
+    const record = { ...makeup, day: '2027-01-01', reward: 0.24, week_streak: 0 }
     vi.mocked(getDailyCheckin).mockResolvedValueOnce(previous).mockResolvedValueOnce({ ...previous, makeup: record, makeup_days: [] })
     vi.mocked(claimMakeupCheckin).mockRejectedValueOnce(new Error('offline'))
     const w = render()
     await flushPromises()
-    expect(w.findAll('.makeup-day')).toHaveLength(7)
-    expect(w.get('[aria-label="2027-01-02"]').element.disabled).toBe(true)
-    await w.get('[aria-label="2026-12-27"]').trigger('click')
+    expect(w.findAll('.makeup-day')).toHaveLength(31)
+    expect(w.get('[aria-label="2027-01-29"]').element.disabled).toBe(true)
+    await w.get('[aria-label="上个月"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[aria-label="2026-12-31"]').element.disabled).toBe(true)
+    expect(w.find('#makeup-title').exists()).toBe(false)
+    await w.get('[aria-label="下个月"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[aria-label="2027-01-28"]').element.disabled).toBe(true)
+    await w.get('[aria-label="2027-01-01"]').trigger('click')
     await w.get('[aria-labelledby="makeup-title"] .btn-primary').trigger('click')
     await flushPromises()
-    expect(claimMakeupCheckin).toHaveBeenCalledWith('2026-12-27', usage.today)
+    expect(claimMakeupCheckin).toHaveBeenCalledWith('2027-01-01', usage.today)
     await w.get('button').trigger('click')
     await flushPromises()
     expect(w.get('[role=dialog]').text()).toContain('$0.24')
     expect(w.get('[role=dialog]').text()).not.toContain('$5.33')
-    expect(getCheckinMonth).toHaveBeenCalledTimes(2)
+    expect(getCheckinMonth).toHaveBeenCalledTimes(4)
     w.unmount()
   })
 

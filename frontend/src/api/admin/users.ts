@@ -281,7 +281,7 @@ export async function getUserUsageStats(
 /**
  * Balance history item returned from the API
  */
-export interface BalanceHistoryItem {
+export type BalanceHistoryItem = DailyReward | {
   id: number
   code: string
   type: string
@@ -297,9 +297,20 @@ export interface BalanceHistoryItem {
   group?: { id: number; name: string } | null
 }
 
-// Balance history response extends pagination with total_recharged summary
+export interface DailyReward {
+  type: 'checkin' | 'makeup' | 'box' | 'legacy_box'
+  day: string
+  credit_day: string
+  credited_at?: string
+  value: number
+  streak_rewards?: { days: number; amount: number }[]
+  recharge?: number
+  rate_bps?: number
+}
+
 export interface BalanceHistoryResponse extends PaginatedResponse<BalanceHistoryItem> {
   total_recharged: number
+  rewards: { membership: number; checkin: number; box: number; total: number }
 }
 
 /**
@@ -307,7 +318,7 @@ export interface BalanceHistoryResponse extends PaginatedResponse<BalanceHistory
  * @param id - User ID
  * @param page - Page number
  * @param pageSize - Items per page
- * @param type - Optional type filter (balance, affiliate_balance, admin_balance, concurrency, admin_concurrency, subscription)
+ * @param type - Optional type filter or daily_rewards for the separate check-in and box history
  * @returns Paginated balance history with total_recharged
  */
 export async function getUserBalanceHistory(

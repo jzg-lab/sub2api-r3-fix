@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
+
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
 	"github.com/Wei-Shaw/sub2api/ent/authidentitychannel"
@@ -725,59 +727,173 @@ func (s *adminServiceImpl) GetUserUsageStats(ctx context.Context, userID int64, 
 	}, nil
 }
 
-// GetUserBalanceHistory returns paginated balance/concurrency change records for a user.
-func (s *adminServiceImpl) GetUserBalanceHistory(ctx context.Context, userID int64, page, pageSize int, codeType string) ([]RedeemCode, int64, float64, error) {
-	params := pagination.PaginationParams{Page: page, PageSize: pageSize}
-	if codeType == RedeemTypeAffiliateBalance {
-		codes, total, err := s.listAffiliateBalanceHistory(ctx, userID, params)
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		totalRecharged, err := s.redeemCodeRepo.SumPositiveBalanceByUser(ctx, userID)
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		return codes, total, totalRecharged, nil
-	}
-
-	if codeType == "" {
-		return s.getAllUserBalanceHistory(ctx, userID, params)
-	}
-
-	codes, result, err := s.redeemCodeRepo.ListByUserPaginated(ctx, userID, params, codeType)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	total := result.Total
-	// Aggregate total recharged amount (only once, regardless of type filter)
-	totalRecharged, err := s.redeemCodeRepo.SumPositiveBalanceByUser(ctx, userID)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	return codes, total, totalRecharged, nil
+type BalanceHistory struct {
+	Codes          []RedeemCode
+	Daily          []DailyReward
+	Total          int64
+	TotalRecharged float64
+	Rewards        RewardSummary
 }
 
-func (s *adminServiceImpl) getAllUserBalanceHistory(ctx context.Context, userID int64, params pagination.PaginationParams) ([]RedeemCode, int64, float64, error) {
-	needed := params.Offset() + params.Limit()
-	if needed < params.Limit() {
-		needed = params.Limit()
+type RewardSummary struct {
+	Membership float64 `json:"membership"`
+	Checkin    float64 `json:"checkin"`
+	Box        float64 `json:"box"`
+	Total      float64 `json:"total"`
+}
+
+type StreakReward struct {
+	Days   int `json:"days"`
+	Amount int `json:"amount"`
+}
+
+type DailyReward struct {
+	Type          string         `json:"type"`
+	Day           string         `json:"day"`
+	CreditDay     string         `json:"credit_day"`
+	CreditedAt    *time.Time     `json:"credited_at,omitempty"`
+	Value         float64        `json:"value"`
+	StreakRewards []StreakReward `json:"streak_rewards,omitempty"`
+	Recharge      float64        `json:"recharge,omitempty"`
+	RateBPS       int            `json:"rate_bps,omitempty"`
+}
+
+func (s *adminServiceImpl) GetUserBalanceHistory(ctx context.Context, userID int64, page, pageSize int, codeType string) (*BalanceHistory, error) {
+	params := pagination.PaginationParams{Page: page, PageSize: pageSize}
+	var history BalanceHistory
+	var err error
+	history.TotalRecharged, err = s.redeemCodeRepo.SumPositiveBalanceByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	// Count only money claimed, never the bonus accrued on the original top-up.
+	rows, err := s.entClient.QueryContext(ctx, `
+WITH m AS (SELECT coalesce(sum(bonus),0) amount, count(*) FILTER (WHERE $2='' OR 'membership_'||kind=$2) n
+           FROM membership_events WHERE user_id=$1 AND kind IN ('upgrade','claim')),
+     c AS (SELECT coalesce(sum(reward),0) amount, count(*) n FROM user_daily_checkins WHERE user_id=$1),
+     b AS (SELECT coalesce(sum(reward),0) amount, count(*) n FROM user_daily_mystery_boxes WHERE user_id=$1),
+     old AS (SELECT coalesce(sum(cents),0)/100.0 amount, count(DISTINCT day) n FROM user_daily_box_claims WHERE user_id=$1)
+SELECT m.amount,c.amount,b.amount+old.amount,m.amount+c.amount+b.amount+old.amount,c.n+b.n+old.n,
+       m.n+(SELECT count(*) FROM user_affiliate_ledger WHERE user_id=$1 AND action='transfer' AND $2 IN ('','affiliate_balance'))
+FROM m,c,b,old`, userID, codeType)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, sql.ErrNoRows
+	}
+	var dailyCount, ledgerCount int64
+	r := &history.Rewards
+	if err := rows.Scan(&r.Membership, &r.Checkin, &r.Box, &r.Total, &dailyCount, &ledgerCount); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 
-	redeemCodes, redeemTotal, err := s.listRedeemBalanceHistoryForMerge(ctx, userID, needed)
-	if err != nil {
-		return nil, 0, 0, err
+	switch codeType {
+	case "daily_rewards":
+		history.Total = dailyCount
+		history.Daily, err = s.dailyRewards(ctx, userID, params)
+	case "", RedeemTypeAffiliateBalance, "membership_upgrade", "membership_claim":
+		offset, limit := params.Offset(), params.Limit()
+		if codeType == "" {
+			offset, limit = 0, offset+limit
+		}
+		history.Total = ledgerCount
+		history.Codes, err = s.balanceLedger(ctx, userID, codeType, offset, limit)
+		if err == nil && codeType == "" {
+			var codes []RedeemCode
+			var count int64
+			codes, count, err = s.listRedeemBalanceHistoryForMerge(ctx, userID, limit)
+			history.Total += count
+			history.Codes = mergeBalanceHistoryCodes(codes, history.Codes, params)
+		}
+	default:
+		var result *pagination.PaginationResult
+		history.Codes, result, err = s.redeemCodeRepo.ListByUserPaginated(ctx, userID, params, codeType)
+		if err == nil {
+			history.Total = result.Total
+		}
 	}
-	affiliateCodes, affiliateTotal, err := s.listAffiliateBalanceHistoryForMerge(ctx, userID, needed)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	codes := mergeBalanceHistoryCodes(redeemCodes, affiliateCodes, params)
+	return &history, err
+}
 
-	totalRecharged, err := s.redeemCodeRepo.SumPositiveBalanceByUser(ctx, userID)
+func (s *adminServiceImpl) balanceLedger(ctx context.Context, uid int64, filter string, offset, limit int) ([]RedeemCode, error) {
+	rows, err := s.entClient.QueryContext(ctx, `
+SELECT id,kind,amount,created_at,notes FROM (
+  SELECT id,'affiliate_balance' AS kind,amount,created_at,'' AS notes
+  FROM user_affiliate_ledger WHERE user_id=$1 AND action='transfer'
+  UNION ALL
+  SELECT id,'membership_'||kind,bonus,created_at,coalesce(
+      (SELECT l->>'name' FROM membership_settings, jsonb_array_elements(config->'levels') l WHERE l->>'id'=level_id),
+      level_id,'')
+  FROM membership_events WHERE user_id=$1 AND kind IN ('upgrade','claim')
+) ledger WHERE $2='' OR kind=$2 ORDER BY created_at DESC,kind,id DESC OFFSET $3 LIMIT $4`, uid, filter, offset, limit)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, err
 	}
-	return codes, redeemTotal + affiliateTotal, totalRecharged, nil
+	defer func() { _ = rows.Close() }()
+	var codes []RedeemCode
+	for rows.Next() {
+		c := RedeemCode{Status: StatusUsed, UsedBy: &uid}
+		if err := rows.Scan(&c.ID, &c.Type, &c.Value, &c.CreatedAt, &c.Notes); err != nil {
+			return nil, err
+		}
+		if c.Type == RedeemTypeAffiliateBalance {
+			c.Code = fmt.Sprintf("AFF-%d", c.ID)
+			c.ID = -c.ID
+		}
+		c.UsedAt = &c.CreatedAt
+		codes = append(codes, c)
+	}
+	return codes, rows.Err()
+}
+
+func (s *adminServiceImpl) dailyRewards(ctx context.Context, uid int64, params pagination.PaginationParams) ([]DailyReward, error) {
+	rows, err := s.entClient.QueryContext(ctx, `
+SELECT kind,to_char(day,'YYYY-MM-DD'),to_char(credit_day,'YYYY-MM-DD'),credited_at,reward,milestone_days,recharge,rate FROM (
+  SELECT CASE WHEN makeup_on IS NULL THEN 'checkin' ELSE 'makeup' END kind,
+         day,coalesce(makeup_on,day) credit_day,credited_at,reward,milestone_days,0::numeric recharge,0 rate
+  FROM user_daily_checkins WHERE user_id=$1
+  UNION ALL
+  SELECT 'box',day,day,credited_at,reward,NULL,recharge,coalesce(rate_bps,0)
+  FROM user_daily_mystery_boxes WHERE user_id=$1
+  UNION ALL
+  SELECT 'legacy_box',day,day,NULL,sum(cents)/100.0,NULL,0,0
+  FROM user_daily_box_claims WHERE user_id=$1 GROUP BY day
+) rewards ORDER BY credit_day DESC,credited_at DESC NULLS LAST,day DESC,kind OFFSET $2 LIMIT $3`, uid, params.Offset(), params.Limit())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]DailyReward, 0, params.Limit())
+	for rows.Next() {
+		var d DailyReward
+		var milestones pq.Int64Array
+		if err := rows.Scan(&d.Type, &d.Day, &d.CreditDay, &d.CreditedAt, &d.Value, &milestones, &d.Recharge, &d.RateBPS); err != nil {
+			return nil, err
+		}
+		// A repair can change old streak lengths. Recover the paid weekly bonus from the immutable credit.
+		if d.Type == "checkin" || d.Type == "makeup" {
+			remaining := d.Value
+			for _, tier := range checkinMilestones(0, milestones) {
+				if tier.Credited {
+					remaining -= float64(tier.Reward)
+					d.StreakRewards = append(d.StreakRewards, StreakReward{Days: tier.Days, Amount: tier.Reward})
+				}
+			}
+			if remaining >= checkinWeekBonusCents/100.0 {
+				d.StreakRewards = append([]StreakReward{{Days: 7, Amount: checkinWeekBonusCents / 100}}, d.StreakRewards...)
+			}
+		}
+		items = append(items, d)
+	}
+	return items, rows.Err()
 }
 
 func (s *adminServiceImpl) listRedeemBalanceHistoryForMerge(ctx context.Context, userID int64, needed int) ([]RedeemCode, int64, error) {
@@ -807,111 +923,6 @@ func (s *adminServiceImpl) listRedeemBalanceHistoryForMerge(ctx context.Context,
 		out = out[:needed]
 	}
 	return out, total, nil
-}
-
-func (s *adminServiceImpl) listAffiliateBalanceHistoryForMerge(ctx context.Context, userID int64, needed int) ([]RedeemCode, int64, error) {
-	if needed <= 0 {
-		return nil, 0, nil
-	}
-
-	var (
-		out   []RedeemCode
-		total int64
-	)
-	for page := 1; len(out) < needed; page++ {
-		params := pagination.PaginationParams{Page: page, PageSize: 1000}
-		codes, currentTotal, err := s.listAffiliateBalanceHistory(ctx, userID, params)
-		if err != nil {
-			return nil, 0, err
-		}
-		total = currentTotal
-		out = append(out, codes...)
-		if len(codes) < params.Limit() || int64(len(out)) >= total {
-			break
-		}
-	}
-	if len(out) > needed {
-		out = out[:needed]
-	}
-	return out, total, nil
-}
-
-func (s *adminServiceImpl) listAffiliateBalanceHistory(ctx context.Context, userID int64, params pagination.PaginationParams) ([]RedeemCode, int64, error) {
-	if s == nil || s.entClient == nil || userID <= 0 {
-		return nil, 0, nil
-	}
-
-	rows, err := s.entClient.QueryContext(ctx, `
-SELECT id,
-       amount::double precision,
-       created_at
-FROM user_affiliate_ledger
-WHERE user_id = $1
-  AND action = 'transfer'
-ORDER BY created_at DESC, id DESC
-OFFSET $2
-LIMIT $3`, userID, params.Offset(), params.Limit())
-	if err != nil {
-		return nil, 0, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	codes := make([]RedeemCode, 0, params.Limit())
-	for rows.Next() {
-		var id int64
-		var amount float64
-		var createdAt time.Time
-		if err := rows.Scan(&id, &amount, &createdAt); err != nil {
-			return nil, 0, err
-		}
-		usedBy := userID
-		usedAt := createdAt
-		codes = append(codes, RedeemCode{
-			ID:        -id,
-			Code:      fmt.Sprintf("AFF-%d", id),
-			Type:      RedeemTypeAffiliateBalance,
-			Value:     amount,
-			Status:    StatusUsed,
-			UsedBy:    &usedBy,
-			UsedAt:    &usedAt,
-			CreatedAt: createdAt,
-		})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-
-	total, err := countAffiliateBalanceHistory(ctx, s.entClient, userID)
-	if err != nil {
-		return nil, 0, err
-	}
-	return codes, total, nil
-}
-
-func countAffiliateBalanceHistory(ctx context.Context, client *dbent.Client, userID int64) (int64, error) {
-	rows, err := client.QueryContext(ctx, `
-SELECT COUNT(*)
-FROM user_affiliate_ledger
-WHERE user_id = $1
-  AND action = 'transfer'`, userID)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var total sql.NullInt64
-	if rows.Next() {
-		if err := rows.Scan(&total); err != nil {
-			return 0, err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if !total.Valid {
-		return 0, nil
-	}
-	return total.Int64, nil
 }
 
 func mergeBalanceHistoryCodes(redeemCodes, affiliateCodes []RedeemCode, params pagination.PaginationParams) []RedeemCode {

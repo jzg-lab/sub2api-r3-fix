@@ -28,6 +28,7 @@ func setupAdminRouter() (*gin.Engine, *stubAdminService) {
 	router.PUT("/api/v1/admin/users/:id", userHandler.Update)
 	router.DELETE("/api/v1/admin/users/:id", userHandler.Delete)
 	router.POST("/api/v1/admin/users/:id/balance", userHandler.UpdateBalance)
+	router.GET("/api/v1/admin/users/:id/balance-history", userHandler.GetBalanceHistory)
 	router.GET("/api/v1/admin/users/:id/api-keys", userHandler.GetUserAPIKeys)
 	router.GET("/api/v1/admin/users/:id/usage", userHandler.GetUserUsage)
 
@@ -67,6 +68,22 @@ func setupAdminRouter() (*gin.Engine, *stubAdminService) {
 	router.GET("/api/v1/admin/redeem-codes/:id/stats", redeemHandler.GetStats)
 
 	return router, adminSvc
+}
+
+func TestUserBalanceHistoryDailyRewards(t *testing.T) {
+	router, _ := setupAdminRouter()
+	for _, filter := range []string{"", "?type=daily_rewards"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/1/balance-history"+filter, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		if filter == "" {
+			require.NotContains(t, rec.Body.String(), "credit_day")
+			require.Contains(t, rec.Body.String(), `"total_recharged":100`)
+		} else {
+			require.Contains(t, rec.Body.String(), `"credit_day":"2026-12-30"`)
+			require.Contains(t, rec.Body.String(), `"checkin":0.3`)
+		}
+	}
 }
 
 func TestUserHandlerEndpoints(t *testing.T) {
