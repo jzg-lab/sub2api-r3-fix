@@ -32,6 +32,10 @@ func RegisterUserRoutes(
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			if h.Admin != nil && h.Admin.CallRisk != nil {
+				user.GET("/key-warnings", panelRateLimiter.Heavy(), h.Admin.CallRisk.MyWarnings)
+				user.POST("/key-warnings", panelRateLimiter.Heavy(), h.Admin.CallRisk.MyWarnings)
+			}
 			user.GET("/wallet-activity", h.Usage.WalletActivity)
 			user.GET("/membership", h.Redeem.GetMembership)
 			user.POST("/membership/claim", h.Redeem.ClaimMembership)

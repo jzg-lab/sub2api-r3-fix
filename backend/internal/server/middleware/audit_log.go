@@ -60,7 +60,7 @@ var auditExtraAllowedKeys = map[string]struct{}{
 	"http_status": {}, "latency_ms": {}, "token_applied": {}, "retryable": {},
 	"event_id": {}, "requested_count": {}, "deleted_events": {}, "deleted_jobs": {},
 	"matched_count": {}, "snapshot_max_id": {}, "filter_hash": {}, "confirm": {},
-	"risk_sample": {}, "risk_high": {}, "risk_medium": {}, "risk_low": {}, "risk_coverage": {},
+	"registration_verified": {}, "risk_sample": {}, "risk_high": {}, "risk_medium": {}, "risk_low": {}, "risk_coverage": {},
 }
 
 // SetAuditExtra adds allowlisted, scalar details to the current audit entry.

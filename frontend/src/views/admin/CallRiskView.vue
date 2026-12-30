@@ -35,12 +35,12 @@
           <div class="stat">
             <span class="label"><i class="dot urgent-dot" />{{ t('callRisk.high') }}</span>
             <strong :class="{ 'urgent-text': report.queue.high }">{{ number(report.queue.high) }}</strong>
-            <span class="hint">{{ t('callRisk.highHint') }}</span>
+            <span class="hint">{{ t(activity ? 'callRisk.highHint' : 'callRisk.overlap') }}</span>
           </div>
           <div class="stat">
             <span class="label"><i class="dot watch-dot" />{{ t('callRisk.medium') }}</span>
             <strong>{{ number(report.queue.medium) }}</strong>
-            <span class="hint">{{ t('callRisk.mediumHint') }}</span>
+            <span class="hint">{{ t(activity ? 'callRisk.mediumHint' : 'callRisk.oneKey') }}</span>
           </div>
           <div class="stat">
             <span class="label"><Icon name="users" size="sm" />{{ t('callRisk.flagged') }}</span>
@@ -69,11 +69,12 @@
           <nav class="inbox" :aria-label="t('callRisk.queue')">
             <button v-for="name in queues" :key="name" type="button" :data-queue="name"
               :aria-pressed="queue === name" @click="chooseQueue(name)">
-              {{ t('callRisk.' + name) }} <b>{{ number(counts[name]) }}</b>
+              {{ t('callRisk.' + (!activity && name === 'low' ? 'onlyWatch' : name)) }} <b>{{ number(counts[name]) }}</b>
             </button>
           </nav>
           <p class="hint flex flex-wrap items-center gap-x-3">
             <span class="inline-flex items-center gap-1"><Icon name="clock" size="xs" />{{ t('callRisk.window') }}</span>
+            <span v-if="!activity" class="inline-flex items-center gap-1 text-teal-700 dark:text-teal-300"><Icon name="checkCircle" size="xs" />{{ t('callRisk.confirmed') }} {{ report.queue.confirmed || 0 }}</span>
             <span>{{ t('callRisk.sourceCount', { n: number(report.sources) }) }}</span>
             <span>{{ t('callRisk.updated', { time: displayTime(report.as_of) }) }}</span>
           </p>
@@ -88,9 +89,9 @@
         </div>
         <RiskObservations v-if="showHistory" :params="params" />
         <aside v-if="showRules" class="card space-y-2 p-4 leading-6">
-          <p v-for="kind in kinds" :key="kind"><b class="mr-2">{{ t('callRisk.' + kind) }}</b>{{ t('callRisk.why.' + kind) }}</p>
-          <p>{{ t('callRisk.grading') }}</p>
-          <p>{{ t('callRisk.rotationRule') }} <span v-if="activity">{{ t('callRisk.spendRule') }}</span></p>
+          <p v-for="kind in kinds" :key="kind"><b class="mr-2">{{ title(kind) }}</b>{{ why(kind) }}</p>
+          <p>{{ t(activity ? 'callRisk.grading' : 'callRisk.dailyGrade') }}</p>
+          <p v-if="activity">{{ t('callRisk.rotationRule') }} {{ t('callRisk.spendRule') }}</p>
           <p>{{ t('callRisk.reviewRule') }}</p>
           <p class="hint">{{ t('callRisk.limits') }}</p>
         </aside>
@@ -118,7 +119,13 @@
               <div class="flex flex-wrap items-center justify-between gap-2 p-4">
                 <h2 class="font-semibold">{{ t('callRisk.queue') }} <span class="hint ml-1">{{ visible.length }}</span></h2>
                 <select v-model="filter" :aria-label="t('callRisk.queue')" class="input !w-auto !px-2 !py-1.5 !text-xs" @change="selectedIndex = 0">
-                  <option v-for="tab in filters" :key="tab" :value="tab">{{ t('callRisk.' + tab) }}</option>
+                  <option v-for="tab in filters" :key="tab" :value="tab">{{ t('callRisk.' + (!activity && tab === 'spread' ? 'oneKey' : tab)) }}</option>
+                </select>
+              </div>
+              <div v-if="!activity" class="flex flex-wrap gap-2 px-4 pb-3">
+                <input v-model.trim="search" type="search" :aria-label="t('callRisk.search')" :placeholder="t('callRisk.search')" class="input min-w-0 !w-auto flex-1 !px-2 !py-1.5 !text-xs" @input="selectedIndex = 0" />
+                <select v-model="feedback" :aria-label="t('callRisk.owner')" class="input !w-auto !px-2 !py-1.5 !text-xs" @change="selectedIndex = 0">
+                  <option v-for="state in ['allStates','unconfirmed','deferred','confirmed','noNotice']" :key="state" :value="state">{{ t('callRisk.' + state) }}</option>
                 </select>
               </div>
               <p v-if="report.signals.length < counts[queue]" class="hint px-4 pb-3">{{ t('callRisk.truncated', { total: counts[queue], shown: report.signals.length }) }}</p>
@@ -126,10 +133,18 @@
               <div class="queue">
                 <button v-for="(row, index) in visible" :key="row.id" class="signal" :aria-pressed="index === selectedIndex" @click="select(index)">
                   <span class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="severity" :class="row.level">{{ t('callRisk.' + row.level) }}</span>
+                    <span class="severity" :class="row.level">{{ t('callRisk.' + (!activity && row.level === 'low' ? 'onlyWatch' : row.level)) }}</span>
                     <time class="hint tabular-nums">{{ shortTime(row.last_at) }}</time>
                   </span>
-                  <span class="mt-2 block font-semibold">{{ t('callRisk.' + row.kind) }}</span>
+                  <template v-if="row.key_id">
+                    <span class="mt-2 block truncate font-semibold" :title="row.key_name">Key #{{ row.key_id }}{{ row.key_name ? ' · ' + row.key_name : '' }}</span>
+                    <span class="mt-1 block text-xs">{{ t('callRisk.sourceN', { n: row.count }) }} · {{ t(row.overlap ? 'callRisk.overlap' : 'callRisk.oneKey') }}</span>
+                    <span class="hint mt-1 flex justify-between">
+                      <span :class="{ 'text-teal-700 dark:text-teal-300': row.owner_decision === 'normal' }">{{ t('callRisk.' + ownerState(row)) }}</span>
+                      <span>{{ t('callRisk.keyCost') }} {{ cost(row.recent_cost) }}</span>
+                    </span>
+                  </template>
+                  <span v-else class="mt-2 block font-semibold">{{ title(row.kind) }}</span>
                   <span v-if="row.review" class="hint mt-1 block">{{ t('callRisk.' + row.review.decision) }}</span>
                   <span v-if="row.campaign_id" class="hint mt-1 block truncate">{{ campaignName(row.campaign_id) }}</span>
                   <span class="mt-2 flex flex-wrap justify-between gap-1 text-xs tabular-nums">
@@ -143,16 +158,18 @@
               <h3 class="inline-flex items-center gap-1.5 font-medium"><Icon name="shield" size="sm" />{{ t('callRisk.nextTitle') }}</h3>
               <p class="hint">{{ t('callRisk.next.' + selected.kind) }}</p>
               <p v-if="activity" class="hint">{{ t('callRisk.periodHint') }}</p>
-              <p v-else class="hint">{{ t('callRisk.readOnly') }}</p>
+              <p v-else class="hint">{{ t('callRisk.dailyLogs') }}</p>
             </aside>
           </div>
           <section v-if="selected" ref="detail" class="card detail min-w-0 scroll-mt-24 space-y-3 p-4" :aria-label="t('callRisk.selected')">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="severity" :class="selected.level">{{ t('callRisk.' + selected.level) }}</span>
-                  <h2 class="text-base font-semibold">{{ t('callRisk.' + selected.kind) }}</h2>
+                  <span class="severity" :class="selected.level">{{ t('callRisk.' + (!activity && selected.level === 'low' ? 'onlyWatch' : selected.level)) }}</span>
+                  <h2 class="text-base font-semibold">{{ title(selected.kind) }}</h2>
+                  <span v-if="selected.key_id" class="hint">{{ t('callRisk.' + ownerState(selected)) }}</span>
                 </div>
+                <p v-if="selected.key_id" class="mt-1 break-all font-medium">Key #{{ selected.key_id }}{{ selected.key_name ? ' · ' + selected.key_name : '' }}</p>
                 <p v-if="selected.campaign_id" class="mt-1 flex flex-wrap items-center gap-x-3 font-medium">
                   {{ campaignName(selected.campaign_id) }}
                   <button v-if="campaign !== selected.campaign_id" class="link" @click="focusCampaign(selected.campaign_id)">{{ t('callRisk.campaignCalls') }}</button>
@@ -166,7 +183,7 @@
               </div>
             </div>
             <div class="hint">
-              {{ t('callRisk.why.' + selected.kind) }}
+              {{ why(selected.kind) }}
               <span v-if="selected.also_shared">{{ t('callRisk.alsoShared') }}</span>
             </div>
             <div class="review-row">
@@ -184,22 +201,31 @@
             <CallFlow :signal="selected" @inspect="inspect" />
             <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <h3 class="font-semibold">{{ t('callRisk.evidence') }}</h3>
+              <span v-if="selected.overlap" class="inline-flex items-center gap-1.5 text-xs text-rose-700 dark:text-rose-300"><i class="dot urgent-dot" />{{ t('callRisk.aligned') }}</span>
               <span class="hint">{{ t('callRisk.minuteHint') }}</span>
             </div>
             <p v-if="selected.evidence.length < selected.count" class="hint">{{ t('callRisk.truncated', { total: selected.count, shown: selected.evidence.length }) }}</p>
             <ol class="divide-y divide-gray-100 dark:divide-dark-700">
               <li v-for="(row, i) of selected.evidence" :key="row.user_id + row.source" tabindex="-1"
-                :data-row="i" class="evidence" :class="{ focused: inspected === row }">
+                :data-row="i" class="evidence" :class="{ aligned: !activity && spread, focused: inspected === row, concurrent: (selected.overlap || 0) & row.minutes }">
                 <div class="who">
                   <span v-if="row.turn" class="turn" :style="{ backgroundColor: laneColor(i) }">{{ row.turn }}</span>
                   <strong>{{ spread ? origin(row.source) : user(row.user_id) }}</strong>
-                  <p class="hint">{{ t('callRisk.keys', { n: row.keys }) }}</p>
+                  <template v-if="!activity">
+                    <span v-if="(selected.overlap || 0) & row.minutes" class="ml-1 text-xs font-medium text-rose-700 dark:text-rose-300">{{ t('callRisk.duplicate') }}</span>
+                    <p v-if="!spread" class="flex max-w-56 flex-wrap gap-2">
+                      <RouterLink v-for="key in row.key_ids" :key="key" class="link" :to="usage(row.user_id, undefined, key)">Key #{{ key }}</RouterLink>
+                    </p>
+                    <p v-if="!spread" class="hint">{{ t('callRisk.register') }} · {{ row.registration || t('callRisk.unknown') }}</p>
+                    <p v-if="row.registration === row.source" class="text-xs text-teal-700 dark:text-teal-300">{{ t('callRisk.matches') }}</p>
+                  </template>
+                  <p v-else class="hint">{{ t('callRisk.keys', { n: row.keys }) }}</p>
                   <p v-if="row.near_limit" class="text-xs text-amber-700 dark:text-amber-300">{{ t('callRisk.nearLimit') }}</p>
                 </div>
                 <div class="timing">
                   <div class="minutes" :style="{ '--lane': laneColor(i) }" role="img" :aria-label="t('callRisk.recentCalls', { n: row.recent })">
                     <span v-for="(time, minute) of minutes" :key="minute" :title="time + ' · ' + t(row.minutes & (1 << minute) ? 'callRisk.activeMinute' : 'callRisk.blankMinute')"
-                      :class="{ lit: row.minutes & (1 << minute) }" />
+                      :class="{ lit: row.minutes & (1 << minute), collision: (selected.overlap || 0) & row.minutes & (1 << minute) }" />
                   </div>
                   <span class="hint flex flex-wrap justify-between gap-x-2 tabular-nums">
                     <span>{{ t('callRisk.recentCalls', { n: number(row.recent) }) }}</span>
@@ -207,6 +233,7 @@
                   </span>
                 </div>
                 <div class="usage tabular-nums">
+                  <span v-if="!activity" class="hint block">{{ t('callRisk.keyCost') }} · {{ cost(row.recent_cost) }}</span>
                   <strong class="text-sm" :title="number(row.tokens)">{{ compact(row.tokens) }} Token</strong>
                   <span class="hint block" :title="t('callRisk.tokenRatio', { used: number(row.tokens), total: number(row.total_tokens) })">
                     {{ t('callRisk.accountBreakdown', { calls: number(row.requests), share: percent(row.tokens, row.total_tokens) }) }}
@@ -228,14 +255,15 @@
             <div v-if="spread" class="reward single-reward">
               <div class="flex flex-wrap items-center gap-x-4">
                 <strong>{{ user(selected.evidence[0].user_id) }}</strong>
+                <span v-if="!activity" class="hint">{{ t('callRisk.register') }} · {{ selected.evidence[0].registration || t('callRisk.unknown') }}</span>
                 <span v-if="activity" class="amount">{{ rewardLabel(selected.evidence[0]) }}</span>
-                <RouterLink class="link" :to="usage(selected.evidence[0].user_id, selected.campaign_id)">{{ t('callRisk.logs') }}</RouterLink>
+                <RouterLink class="link" :to="usage(selected.evidence[0].user_id, selected.campaign_id, selected.key_id)">{{ t('callRisk.logs') }}</RouterLink>
                 <RouterLink v-if="activity && selected.campaign_id" class="link" :to="rewards(selected.campaign_id, selected.evidence[0].user_id)">{{ t('callRisk.review') }}</RouterLink>
               </div>
               <button v-if="canFreeze(selected.evidence[0])" class="freeze" @click="freeze = selected.evidence[0]"><Icon name="lock" size="xs" />{{ t('callRisk.freeze') }}</button>
             </div>
             <p class="hint">{{ t('callRisk.interval') }}</p>
-            <p class="hint mobile-note">{{ t('callRisk.next.' + selected.kind) }} {{ t(activity ? 'callRisk.periodHint' : 'callRisk.readOnly') }}</p>
+            <p class="hint mobile-note">{{ t('callRisk.next.' + selected.kind) }} {{ t(activity ? 'callRisk.periodHint' : 'callRisk.dailyLogs') }}</p>
           </section>
         </div>
         <p v-if="!showRules" class="hint">{{ t('callRisk.limits') }}</p>
@@ -256,7 +284,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
 import { getAllIncludingInactive } from '@/api/admin/groups'
 import { activityAPI, type Activity } from '@/api/activities'
-import { getCallRisk, type CallRiskFilter, type CallRiskReport, type CallEvidence, type RiskQueue, type ReviewAction } from '@/api/admin/callRisk'
+import { getCallRisk, type CallRiskFilter, type CallRiskReport, type CallEvidence, type CallSignal, type RiskQueue, type ReviewAction } from '@/api/admin/callRisk'
 import { displayTime } from '@/features/activities/format'
 import CallFlow, { laneColor } from './risk/CallFlow.vue'
 import CallRiskReview from './risk/CallRiskReview.vue'
@@ -295,6 +323,12 @@ const detail = ref<HTMLElement>()
 const freeze = ref<CallEvidence>()
 const inspected = ref<CallEvidence>()
 const selectedIndex = ref(0)
+const search = ref('')
+const feedback = ref('allStates')
+const title = (kind: string) => t('callRisk.' + (!activity.value && kind === 'many_sources' ? 'oneKey' : kind))
+const why = (kind: string) => t(!activity.value && kind === 'many_sources' ? 'callRisk.dailyRule' : 'callRisk.why.' + kind)
+const cost = (amount?: number) => amount == null ? '—' : '$' + amount.toFixed(2)
+const ownerState = (s: CallSignal) => !s.key_id ? 'noNotice' : s.owner_decision === 'normal' ? 'confirmed' : s.owner_decision === 'snooze' ? 'deferred' : 'unconfirmed'
 const matching = computed(() => campaigns.value.filter(item => !group.value || group.value === item.group_id))
 const counts = computed(() => {
   const q = report.value?.queue
@@ -309,6 +343,10 @@ const empty = computed(() => {
   return counts.value.low || counts.value.handled ? 'caughtUp' : 'quiet'
 })
 const visible = computed(() => (report.value?.signals ?? []).filter(s => {
+  const query = search.value.replace(/^#/, '').toLowerCase()
+  if (!activity.value && feedback.value !== 'allStates' && ownerState(s) !== feedback.value) return false
+  if (!activity.value && query && !s.key_name?.toLowerCase().includes(query) && String(s.key_id) !== query && !s.evidence.some(e =>
+    String(e.user_id) === query || e.key_ids?.some(id => String(id) === query))) return false
   switch (filter.value) {
     case 'high': case 'medium': return s.level === filter.value
     case 'invite_cluster': return s.kind === 'invite_cluster'
@@ -337,13 +375,14 @@ const campaignName = (id: number) => {
   return title ? title + ' · #' + id : t('callRisk.campaign', { id })
 }
 const details = computed(() => selected.value ? [
+  ...(!activity.value ? [{label:'amount30',value:cost(selected.value.recent_cost)}] : []),
   { label: 'amount', value: compact(selected.value.tokens) + ' Token' },
   { label: 'requests', value: number(selected.value.requests) }
 ] : [])
 const rewards = (id: number, uid: number) => ({ path: '/admin/activities', query: { campaign: id, user_id: uid } })
-function usage(uid: number, id?: number) {
+function usage(uid: number, id?: number, keyID?: number) {
   const groupID = group.value || campaigns.value.find(c => c.id === id)?.group_id
-  return { path: '/admin/usage', query: { user_id: uid, group_id: groupID || undefined, billing_type: activity.value ? 2 : undefined } }
+  return { path: '/admin/usage', query: { user_id: uid, api_key_id: keyID, group_id: groupID || undefined, billing_type: activity.value ? 2 : undefined } }
 }
 function select(index: number) {
   selectedIndex.value = index
@@ -403,7 +442,11 @@ async function load(message = '') {
   const previous = message && selected.value
   report.value = undefined
   selectedIndex.value = 0
-  if (!previous) filter.value = 'allSignals'
+  if (!previous) {
+    filter.value = 'allSignals'
+    search.value = ''
+    feedback.value = 'allStates'
+  }
   try {
     const data = await getCallRisk(params.value, request.signal)
     if (request.signal.aborted) return
@@ -548,4 +591,14 @@ onBeforeUnmount(() => {
   .evidence .reward > div { display:block; }
   .minutes span { height:.8rem; }
 }
+@container (min-width: 650px) {
+  .evidence.aligned { grid-template-columns: 12rem minmax(0,1fr) 9rem; }
+}
+@container (max-width: 649px) {
+  .evidence.aligned { grid-template-columns:minmax(0,1fr) auto; }
+  .evidence.aligned .timing { grid-row:2; grid-column:1/-1; }
+  .evidence.aligned .usage { text-align:right; }
+}
+.minutes span.collision { @apply bg-rose-500 dark:bg-rose-400; }
+.concurrent .who strong { @apply text-rose-800 dark:text-rose-300; }
 </style>
