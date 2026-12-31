@@ -1,5 +1,12 @@
 # 版本与合并记录
 
+## 活动中心宣传和扣量说明（北京时间 2026-12-31）
+
+- 用户确认只发布 r17.60，不增加后台自由编辑。合并前 main 与 origin/main 均为 `a22f8eacdada1c1ffd8592718a2abeb9e6c6ae07`。快进合入本项目 codex/activity-invite-copy 的 `44fb67afe50fa4600c76e9f3d3278e280f23d041` 及 `992c461746f07ff0d828cba3c024a58d5b509e56`。无外部上游合并。
+- 邀请页、活动卡、海报与复制话术同步显示首邀双方合计、各自奖励和个人邀请上限。已参加者的全部活动、进行中及我的奖励摘要不展示扣量和调整时间，在活动规则内查看。未改奖励、账本、扣量算法、活动配置或插件。
+- 本地 make test-full（含 4163 项前端测试、后端单测和集成、Nginx race、浏览器）、Linux amd64、内嵌与安全门槛通过。独立冻结构建补齐 docs/legal 后与工作树 330 份文件一致。前端依赖报告 4 低危和 8 中危，无高危，不改依赖。
+- 审核提交 `6cf907e3a2de96aff1d0d856c22ad2c76d954731`。[主线 #227](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/52917870059) 成功，登记 `bee6f44438e42a138e85de50437ebdd2421f8eb5`。标签 `deployment-candidate/r17.60` 对应 `007ea75e644b796fc890c53e9cc6bfebdf9f4df7`，仅 VERSION 与审核源码不同。生产验收见部署状态。
+
 ## 元旦 GPT Sol 奖励与五档缓存扣量（北京时间 2026-12-31）
 
 - 用户确认本项目分支 `codex/activity-sol-tiers` 合并、推送、上线和原期补差。合并前本地与远程 main 为 `1f5361800c9e022a7af8fbdba9106bebd90e2c55`，快进合入功能提交 `15b7faa542f0b5aefd11f88b3395613b504bff36`。线上基线 r17.58 `c113a52d809ebab137ef0dd0c0464f7c408c0eea`。未同步外部版本，未改数据库结构、部署工具或依赖。
