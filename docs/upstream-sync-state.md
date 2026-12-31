@@ -1,5 +1,11 @@
 # 版本与合并记录
 
+## 活动与会员主线发布及两项开发依赖修补（北京时间 2026-12-31）
+
+- 用户要求部署本项目 GitHub `main`，包括活动命中率、活动 Key、侧栏与已合入的会员主题改动。初始功能源 `79add4d0676f426cd5fbcbd452d0d68c96cfc034`，审核提交 `03d9a03ef0e868db5de29e7fdd358af9d7687daf`。推送检查 [#221](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/52881371699) 及专项 [#222](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/52881422240) 均在前端安全检查失败。终止 #222 剩余任务。保留 `r17.57` 占号 `7ebb239ba57ef999cbf21027965a56694bb37a99`，未登记或上线。
+- 用户批准仅修补 ws 与 js-yaml。复查两批公告后，前端间接开发依赖 ws 从 8.23.0 升至 8.23.4，js-yaml 从 4.3.2 升至 4.3.3。修补提交 `9c2ea35796113e771e7627e2e0389cbd037dd0d0`，审核提交 `b398c1f015f0372d24a788bb3bec005a33388359`。未同步上游，未变更其他包、审计例外、版本工作流、迁移或生产配置。冻结安装、生产构建、嵌入测试通过，330 份文件与修补前相同。前端审计高危及严重为零，剩余中危 5、低危 3，生产依赖审计为零。
+- 本地首次复跑遇到 Go 链接缓存文件缺失，使用独立缓存重跑 `make test-full` 成功，含单测、集成、扩展、双槽交接、应用与浏览器端到端、两轮静态检查、工具和 478 个文件的 4,160 项前端测试。保留构建分块提示。已验证跨修订结算和共享额度恢复。自动 #223 在串行排队时被专项取代，[专项 #224](https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/52885168815) 八项通过。登记提交 `2f2008c2ac07a59e0e1ed6360b727eff8af27464`。固定标签 `deployment-candidate/r17.58` 为 `c113a52d809ebab137ef0dd0c0464f7c408c0eea`，父提交为修补源，仅 VERSION 不同。生产制品与交接见[部署状态](deployment-state.md)。
+
 ## 活动计费调整、活动 Key 进度和用户侧栏（北京时间 2026-12-30）
 
 - 用户确认本次合并并上传全部三项，解除已发布活动调整的暂缓推送安排。推送前 GitHub `jzg-lab/sub2api-r3-fix` 的 `main` 为 `c6223e6b40fdcb57be06ecdca8dea7a5c8c9e722`，本地合并前 `main` 为 `0792e66868d7676ae40c5ad8eed8686f079b6cb8`，已包含 `codex/activity-live-settings` 的 `439346d337c36e370d6e6dbc7e764ac8f7a38393` 及上述远端历史。项目分支 `codex/activity-key-progress` 功能提交为 `832959b92d66d6d683d7a55b5cd2eb30801726da`，按合并源码重建内嵌前端，快进合并结果为 `2e98684ed366a53efb949f96b6eec37a0751cee0`。
