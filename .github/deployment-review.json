@@ -1,22 +1,20 @@
 {
   "status": "approved",
-  "channel": "special",
-  "source": "15b7faa542f0b5aefd11f88b3395613b504bff36",
-  "previous_source": "c113a52d809ebab137ef0dd0c0464f7c408c0eea",
+  "channel": "ordinary",
+  "source": "992c461746f07ff0d828cba3c024a58d5b509e56",
+  "previous_source": "00321c9d90a5ae43104c32658f2323e1cfa234fe",
   "official_version": "0.2.30",
   "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
   "integration_source": "407a6e011592367c4f120483c0652f1619308cbf",
   "official_evidence": "沿用 docs/upstream-sync-state.md 中官方 v0.2.30 整合来源及项目基线，未更新上游。",
-  "reviewed_by": "Codex，按站长确认的元旦活动升级、原活动补差与上线范围核对 r17.58 至本项目提交。",
-  "summary": "GPT Sol 元旦活动首邀双方各 5000 万，15 人邀请累计 10 亿，开放可调整的五档缓存扣量。旧活动保持原规则，元旦首期按批准的专项步骤补差。",
-  "evidence": "已逐项核对 r17.58 至源码的 332 条路径，未动数据库结构、迁移、依赖、部署工具和插件。重建 330 个嵌入文件。覆盖五档边界、无输入、跨版本延后结算、重试、待解锁、封顶后新人、余额隔离及可编辑阶梯。隔离补差和防重演练通过。解决原风控集成夹具账号编号碰撞，复跑仓储整包通过，未改风控逻辑。冻结安装、生产构建、内嵌检查、Linux amd64 编译、Go 可达漏洞与前端高危门槛通过。原活动已确认第 8 版、GPT Sol 三模型、原分组与千亿预算。以专项 CI 登记结果为准。",
+  "reviewed_by": "Codex，按站长确认的元旦邀请宣传和活动列表前端修复范围核对生产 r17.59 至本次源码。",
+  "summary": "邀请卡、高清邀请函和复制文案突出首邀双方共领、各自金额和个人累计上限。活动列表只展示奖励进度，扣量说明在查看活动规则中展示。",
+  "evidence": "核对 318 条生产差异路径，业务修改仅活动 Vue、文案、测试和内嵌资源。已领用户五档规则更新前后整页复现并通过，核对海报和二维码。make test-full 含 4163 项前端测试、集成、Nginx race 及浏览器通过。冻结安装与两次生产构建 330 个文件逐一匹配，embed、Linux amd64、Go 可达漏洞和前端高危检查通过。无接口、账本、活动数据、配置、依赖、插件或部署工具变更，r17.59 支持相同五档规则，可回退到该版。",
   "compatibility": {
-    "data": "reviewed_change",
+    "data": "unchanged",
     "config": "unchanged",
     "plugins": "unchanged",
     "runtime": "unchanged",
-    "rollback": "conditional"
-  },
-  "special_plan": "全量测试后用托管控制器验收、备份与协议 3 交接。旧请求和后台完全排空后，仅升级活动 1 的第 8 版。核实三款 Sol 与原快照。行锁下按序号补有效及待解锁批次和待审核预留，保留冻结、已用、时间与原归属。核对总池、日承诺与新修订，原请求不重算。",
-  "rollback_plan": "写入新规则前可以按受管流程恢复 r17.58。保存五档配置后旧版不能解析该规则，禁止一键回退。故障时暂停新增及活动调用并排空，保全补差后的权益、在途请求和历史账本。优先前向修复，仅在人工核账并验证目标版兼容所有已保存规则后恢复。"
+    "rollback": "compatible"
+  }
 }
