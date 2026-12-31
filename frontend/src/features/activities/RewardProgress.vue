@@ -21,7 +21,11 @@
     </div>
     <div v-if="totals.usable > 0 || progress.key_count" class="space-y-3 rounded-xl border border-emerald-200 p-4 dark:border-emerald-900">
       <p class="text-sm leading-relaxed">{{ t('activities.keyHint', { group: item.group_name }) }}</p>
-      <p class="text-xs text-emerald-700 dark:text-emerald-300">{{ meteringText(item.metering, t) }}</p>
+      <details v-if="!('rules' in item)" class="text-xs">
+        <summary class="cursor-pointer">{{ t('activities.view') }}</summary>
+        <p v-if="item.metering_changed_at">{{ t('activities.meterUpdated', { time: displayTime(item.metering_changed_at) }) }}</p>
+        <p>{{ meteringText(item.metering, t) }}</p>
+      </details>
       <BenefitKeyActions :id="item.id" :count="progress.key_count || 0" :can-create="totals.usable > 0" />
     </div>
     <div v-if="progress.can_unlock" class="space-y-3">

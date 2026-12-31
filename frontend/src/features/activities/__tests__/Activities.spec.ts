@@ -135,6 +135,30 @@ it('filters, shows the real reward table and keeps both daily shortcuts', async 
   wrapper.unmount()
 })
 
+it('shows updated cache tiers only after opening the rules, even for a credited member', async () => {
+  const campaign = { ...item, metering_changed_at: now, metering: {
+    cache_tiers: [9000, 8000, 7000, 6000].map((threshold, i) => ({ threshold, rate: (i + 1) * 10000 })),
+    below_rate: 50000
+  } }
+  vi.spyOn(activityAPI, 'list').mockResolvedValue({
+    now, items: [campaign], rewards: [{ ...campaign, summary: credited }]
+  })
+  const wrapper = mount(Activities, { global })
+  try {
+    await flushPromises()
+    for (const tab of ['全部活动', '进行中', '我的奖励', '全部活动']) {
+      await wrapper.findAll('.filter').find(b => b.text() === tab)!.trigger('click')
+      expect(wrapper.get('.reward-summary .amount strong').text()).toBe('9,999,712')
+      expect(wrapper.text()).not.toMatch(/缓存|扣量|×5|90%/)
+    }
+    await wrapper.get('.rules-link').trigger('click')
+    const rules = wrapper.get('[role=dialog]').text()
+    expect(rules).toContain('扣量规则已于')
+    expect(rules).toContain('单次缓存命中率 ≥90% ×1')
+    expect(rules).toContain('<60% ×5')
+  } finally { wrapper.unmount() }
+})
+
 it('distinguishes my review, pending friends and earned tiers without joining or polling each card', async () => {
   const list = vi.spyOn(activityAPI, 'list').mockResolvedValue({
     now, items: [item], rewards: [reward(item, summary)]
