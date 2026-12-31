@@ -7,14 +7,14 @@
             <span class="status">{{ t(item.early_access ? 'activities.earlyAccess' : 'activities.phase.' + item.phase) }}</span>
             <h2>{{ item.title }}</h2>
           </div>
-          <p v-if="full || item.phase === 'active' || item.phase === 'upcoming'" class="headline">{{ t(offer ? 'activities.meter.headline' : 'activities.upTo', { amount: tokens(total(item.rules.inviter), locale) }) }}</p>
-          <p v-if="full" class="reward">{{ t('activities.inviteTarget', { count: item.rules.inviter.length }) }}</p>
-          <p v-if="full" class="brief">{{ item.description }}</p>
-          <p v-if="full" class="reward">{{ t('activities.newcomerLine', { amount: tokens(item.rules.newcomer.tokens, locale), hours: item.rules.newcomer.hours }) }}</p>
+          <template v-if="(full || item.phase === 'active' || item.phase === 'upcoming') && copy.headline">
+            <p class="headline">{{ copy.headline }}</p>
+            <p class="split">{{ copy.split }}</p>
+            <p class="cap">{{ copy.cap }}</p>
+          </template>
+          <p v-if="full" class="brief">{{ copy.models || item.description }}</p>
+          <p v-if="full" class="reward">{{ copy.pool }}</p>
           <p v-if="!full && item.phase !== 'upcoming'" class="group-name">{{ item.group_name }}</p>
-          <p v-if="offer && full" class="brief">{{ offer }}</p>
-          <p v-if="offer && mode === 'member'" class="reward text-sm">{{ meteringText(item.metering, t) }}</p>
-          <p v-if="item.metering_changed_at" class="reward text-sm">{{ t('activities.meterUpdated', { time: displayTime(item.metering_changed_at) }) }}</p>
           <p v-if="!full" class="timing"><Icon name="clock" size="sm" />{{ timeLabel }}</p>
           <p v-if="item.early_access" class="reward">{{ t('activities.previewNotice', { time: displayTime(item.starts_at) }) }}</p>
           <slot v-if="mode !== 'row'" />
@@ -35,11 +35,11 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { Activity } from '@/api/activities'
-import { available, benefitOffer, displayTime, meteringText, tokens, total } from './format'
+import { available, displayTime, invitationCopy, tokens } from './format'
 
 const props = defineProps<{ item: Activity; mode?: 'discover' | 'member' | 'row' }>()
 const { t, locale } = useI18n()
-const offer = computed(() => benefitOffer(props.item, locale.value, t))
+const copy = computed(() => invitationCopy(props.item, locale.value, t))
 const full = computed(() => !props.mode || props.mode === 'discover')
 const timeLabel = computed(() => {
   const { phase, starts_at, ends_at } = props.item
@@ -69,13 +69,18 @@ const timeLabel = computed(() => {
   background: url('./invitation.svg') no-repeat 96% center / min(49%, 475px) auto;
 }
 .copy { position: relative; z-index: 1; padding: clamp(24px, 4.6cqw, 52px); width: 61%; overflow-wrap: anywhere; }
-h2 { font-weight: 600; font-size: 1.02rem; letter-spacing: .05em; }
+h2 { text-wrap: balance; font-weight: 600; font-size: 1.02rem; letter-spacing: .05em; }
 .status { display: inline-flex; flex-shrink: 0; border: 1px solid #f7d89270; border-radius: 20px; padding: 3px 10px; font-size: .75rem; color: var(--gold); }
 .headline {
-  color: var(--gold); margin: .95rem 0 .7rem; font-size: clamp(1.75rem, 4.4cqw, 3.7rem);
+  color: var(--gold); margin: .95rem 0 .7rem; font-size: clamp(1.75rem, 3.7cqw, 3.2rem);
   font-family: Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", serif;
-  font-weight: 700; line-height: 1.15; text-wrap: balance;
+  font-weight: 700; line-height: 1.15; text-wrap: balance; word-break: keep-all;
 }
+.split { font-weight: 600; }
+.split, .cap { text-wrap: balance; word-break: keep-all; }
+.cap { margin: .3rem 0 .55rem; color: #ffe5ac; font-size: .94rem; }
+.row .cap { color: inherit; margin-bottom: 0; }
+.row .split, .row .cap, .member .split, .member .cap { font-size: .84rem; }
 .brief,.reward { font-size: .92rem; line-height: 1.75; color: #fffdfac9; }
 .reward { color: #ffe5ac; }
 footer {
@@ -89,7 +94,8 @@ footer span { display: inline-flex; align-items: center; gap: .5rem; }
   .copy { width: 100%; padding: 22px; }
   .heading { width: calc(100% - 115px); align-items: flex-start; flex-direction: column; gap: 8px; }
   .headline { margin-top: 2.8rem; font-size: clamp(1.5rem, 7.3cqw, 2.375rem); }
-  .brief,.reward { font-size: .85rem; text-wrap: balance; }
+  .split { font-size: .875rem; }
+  .cap, .brief, .reward { font-size: .825rem; text-wrap: balance; }
   footer { padding: 14px 22px; }
 }
 
@@ -142,6 +148,10 @@ footer span { display: inline-flex; align-items: center; gap: .5rem; }
   .row .sky::before { width: 64px; }
   .row .copy { flex-basis: 60%; }
   .row .heading h2 { font-size: .95rem; }
+}
+@container (max-width: 325px) {
+  .copy, .discover .copy { padding-inline: 14px; }
+  .split, .member .split, .row .split, .cap, .member .cap, .row .cap { font-size: .8125rem; }
 }
 @container (max-width: 350px) {
   .member .copy, .row .sky { padding-inline: 14px; }

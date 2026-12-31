@@ -10,7 +10,7 @@
       </button>
     </header>
     <p v-if="history" class="group-name muted">{{ entry.group_name }}</p>
-    <p v-if="history && entry.metering_changed_at" class="mt-2 text-sm">
+    <p v-if="entry.metering_changed_at" class="mt-2 text-sm">
       {{ t('activities.meterUpdated', { time: displayTime(entry.metering_changed_at) }) }}
       {{ meteringText(entry.metering, t) }}
     </p>

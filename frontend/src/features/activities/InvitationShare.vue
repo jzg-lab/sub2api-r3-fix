@@ -9,7 +9,7 @@
     <div class="min-w-0 space-y-4">
       <div>
         <h3 class="text-lg font-semibold">{{ t('activities.code', { code }) }}</h3>
-        <p class="mt-2 text-sm leading-6 text-gray-600 dark:text-dark-300">{{ message }}</p>
+        <p class="mt-2 whitespace-pre-line text-sm leading-6 text-gray-600 dark:text-dark-300">{{ message }}</p>
       </div>
       <input class="input text-sm" :aria-label="t('activities.copyLink')" :value="link" readonly @focus="($event.target as HTMLInputElement).select()" />
       <div class="grid gap-2">
@@ -31,25 +31,18 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
 import Icon from '@/components/icons/Icon.vue'
 import type { Activity } from '@/api/activities'
-import { benefitOffer, displayTime, inviteURL, meteringText, tokens, total } from './format'
+import { invitationCopy, inviteURL } from './format'
 import { renderPoster } from './poster'
 
 const props = defineProps<{ item: Activity; code: string }>()
 const app = useAppStore()
 const { t, locale } = useI18n()
 const link = computed(() => inviteURL(props.item.id, props.code))
-const terms = computed(() => ({
-  title: props.item.title,
-  amount: tokens(props.item.rules.newcomer.tokens, locale.value),
-  hours: props.item.rules.newcomer.hours,
-  count: props.item.rules.inviter.length,
-  total: tokens(total(props.item.rules.inviter), locale.value),
-  end: displayTime(props.item.ends_at)
-}))
-const offer = computed(() => benefitOffer(props.item, locale.value, t))
-const rateLine = computed(() => offer.value || (props.item.metering ? meteringText(props.item.metering, t) : ''))
-const message = computed(() => [t('activities.shareText', terms.value), rateLine.value,
-  offer.value && t('activities.meter.terms')].filter(Boolean).join('\n'))
+const promo = computed(() => invitationCopy(props.item, locale.value, t))
+const message = computed(() => {
+  const { headline, split, cap, models, pool, terms, ends } = promo.value
+  return [`🎁 ${headline}`, split, cap, props.item.title, models, pool, terms, ends].filter(Boolean).join('\n')
+})
 const supportsImage = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write
 const image = ref('')
 const failed = ref(false)
@@ -64,17 +57,14 @@ function clear() {
   image.value = ''
   picture = undefined
 }
-watch([terms, link, rateLine, () => app.siteName], async () => {
+watch([promo, link, () => props.item.title, () => props.item.theme, () => app.siteName], async () => {
   clear()
   failed.value = false
   const current = sequence
   try {
     const blob = await renderPoster({
-      site: app.siteName, title: props.item.title, total: terms.value.total + ' Token',
-      welcome: t('activities.posterNew', terms.value), tier: t('activities.posterTier', terms.value),
-      ends: t('activities.ends', { time: terms.value.end }), scan: t('activities.scan'),
-      code: t('activities.code', { code: props.code }), terms: t('activities.posterTerms'),
-      theme: props.item.theme, url: link.value, offer: rateLine.value
+      ...promo.value, site: app.siteName, title: props.item.title, scan: t('activities.scan'),
+      code: t('activities.code', { code: props.code }), theme: props.item.theme, url: link.value
     })
     if (sequence !== current) return
     picture = blob

@@ -5,6 +5,10 @@ import { reactive } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Activity, ActivityConfig, ActivityList, ActivityProgress, ActivityReport, ActivityRewardSummary } from '@/api/activities'
 import RewardProgress from '../RewardProgress.vue'
+import InvitationShare from '../InvitationShare.vue'
+import * as poster from '../poster'
+import RewardRules from '../RewardRules.vue'
+import en from '@/i18n/locales/en/activities'
 import ActivityCard from '../ActivityCard.vue'
 import BenefitSubscription from '../BenefitSubscription.vue'
 import AdminBenefitList from '../AdminBenefitList.vue'
@@ -120,7 +124,7 @@ it('filters, shows the real reward table and keeps both daily shortcuts', async 
   vi.spyOn(activityAPI, 'list').mockResolvedValue({ items: [item, { ...item, id: 13, title: '未来', starts_at: '2027-01-06T00:00:00Z' }], now })
   const wrapper = mount(Activities, { global })
   await flushPromises()
-  expect(wrapper.text()).toContain('最高领 1 亿 Token')
+  expect(wrapper.text()).toContain('个人累计最高领 1 亿 Token')
   expect(wrapper.findAll('a').map(a => a.attributes('href'))).toEqual(['/activities/checkin', '/activities/checkin#gift-box'])
   await wrapper.findAll('.filter')[2].trigger('click')
   expect(wrapper.text()).toContain('未来')
@@ -547,23 +551,70 @@ it('uses the current invitation cap and the cache rate for a qualified theoretic
     ...item.rules, inviter: [{ tokens: 500_000_000, hours: 72 }]
   } }
   const wrapper = mount(ActivityCard, { props: { item: config }, global })
-  expect(wrapper.text()).toContain('最高免费领 5 亿 Token')
-  expect(wrapper.text()).toContain('缓存读取享五折，全为缓存读取时理论最高可用 10 亿 Token')
+  expect(wrapper.get('.headline').text()).toBe('邀请好友，共领 5.1 亿 Token')
+  expect(wrapper.text()).toContain('首邀成功，你领 5 亿，好友领 1000 万')
+  expect(wrapper.text()).toContain('个人累计最高领 5 亿 Token')
+  expect(wrapper.text()).not.toContain('缓存')
   await wrapper.setProps({ mode: 'member' })
-  expect(wrapper.text()).toContain('缓存读取享五折')
-  expect(wrapper.text()).not.toContain('理论最高')
-  await wrapper.setProps({ mode: 'discover' })
+  expect(wrapper.text()).not.toContain('缓存')
+  await wrapper.setProps({ item: draft, mode: 'discover' })
+  expect(wrapper.get('.headline').text()).toBe('邀请好友，共领 2000 万 Token')
+  await wrapper.setProps({ item: { ...draft, rules: { ...draft.rules, inviter: [] } } })
+  expect(wrapper.find('.headline').exists()).toBe(false)
+  wrapper.unmount()
+  const rules = mount(RewardRules, { props: { item: config }, global })
+  expect(rules.text()).toContain('缓存读取享五折，全为缓存读取时理论最高可用 10 亿 Token')
   const copy = copySettings(config)
   if (!copy.metering || !('cache_read' in copy.metering)) throw new Error('expected weighted rates')
   copy.metering.cache_read = 8000
   expect(config.metering.cache_read).toBe(5000)
-  await wrapper.setProps({ item: { ...config, ...copy } })
-  expect(wrapper.text()).toContain('6.25 亿 Token')
-  await wrapper.setProps({ item: { ...config, metering: { ...config.metering, input: 4000 } } })
-  expect(wrapper.text()).not.toContain('理论最高')
-  await wrapper.setProps({ item })
-  expect(wrapper.text()).not.toContain('五折')
-  wrapper.unmount()
+  await rules.setProps({ item: { ...config, ...copy } })
+  expect(rules.text()).toContain('6.25 亿 Token')
+  await rules.setProps({ item: { ...config, metering: { ...config.metering, input: 4000 } } })
+  expect(rules.text()).not.toContain('理论最高')
+  await rules.setProps({ item })
+  expect(rules.text()).not.toContain('五折')
+  rules.unmount()
+})
+
+it('keeps the first pair, personal cap and model list in sync across the card, PNG and clipboard', async () => {
+  const newcomer = { tokens: 50_000_000, hours: 24 }
+  const inviter = Array.from({ length: 15 }, (_, i) => ({
+    tokens: (i === 14 ? 200 : i % 5 === 4 ? 100 : 50) * 1e6, hours: 72
+  }))
+  const campaign = { ...item, budget: 100_000_000_000, rules: { newcomer, inviter },
+    title: '元旦算力盛典 · GPT Sol 系列', description: '支持 GPT-6.2 Sol、GPT-6.1 Sol、GPT-6 Sol。首邀成功，双方各领 5000 万 Token！',
+    metering_changed_at: now, metering: { cache_tiers: [{ threshold: 9000, rate: 10000 }], below_rate: 50000 } }
+  const code = 'ABC123456789'
+  const render = vi.spyOn(poster, 'renderPoster').mockRejectedValue(new Error('no canvas'))
+  const writeText = vi.fn()
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  try {
+    const share = mount(InvitationShare, { global, props: { item: campaign, code } })
+    const card = mount(ActivityCard, { global, props: { item: campaign } })
+    const { headline, split, cap, models, pool, terms, url } = render.mock.calls[0][0]
+    expect(headline).toBe('邀请好友，共领 1 亿 Token')
+    expect(split).toBe('首邀成功，你领 5000 万，好友领 5000 万')
+    expect(cap).toBe('成功邀请 15 人，个人累计最高领 10 亿 Token')
+    expect(models).toBe('GPT-6.2 Sol · GPT-6.1 Sol · GPT-6 Sol')
+    expect(terms).toContain('24 小时')
+    expect(url).toBe(inviteURL(item.id, code))
+    expect(card.get('.headline').text()).toBe(headline)
+    expect(card.text()).not.toMatch(/扣量|缓存|×5/)
+    expect(JSON.stringify(render.mock.calls[0][0])).not.toMatch(/扣量|缓存|×5/)
+    await share.findAll('button').find(b => b.text() === activities.copyText)!.trigger('click')
+    const text = writeText.mock.calls[0][0]
+    expect(text.split('\n')).toEqual(['🎁 ' + headline, split, cap, campaign.title, models, pool, terms, '2027-01-08 00:00 截止（北京时间）', url])
+    expect(text).not.toMatch(/扣量|缓存|×5/)
+    card.unmount()
+    share.unmount()
+  } finally { vi.unstubAllGlobals() }
+  const english = mount(ActivityCard, { props: { item: campaign }, global: {
+    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { activities: en } } })]
+  } })
+  expect(english.get('.headline').text()).toContain('100M tokens')
+  expect(english.get('.cap').text()).toContain('1B tokens')
+  english.unmount()
 })
 
 it('adjusts a published threshold in place without mutating the previous snapshot', async () => {
@@ -576,7 +627,7 @@ it('adjusts a published threshold in place without mutating the previous snapsho
   await wrapper.findAll('button').find(b => b.text() === activities.adjust)!.trigger('click')
   expect(wrapper.get('[data-rate="cache_threshold"]').element.closest('fieldset')?.disabled).toBe(false)
   expect(wrapper.text()).toContain('新请求使用新规则')
-  expect(wrapper.text()).toContain('最高免费领 10 亿 Token')
+  expect(wrapper.text()).toContain('个人累计最高领 10 亿 Token')
   expect(wrapper.text()).toContain('单次缓存命中率 ≥ 80% 扣 1 倍，否则扣 2 倍')
   expect(wrapper.text()).not.toContain('理论最高')
   const field = (name: string) => wrapper.get<HTMLInputElement>(`[data-rate="${name}"]`)
@@ -742,7 +793,7 @@ it('allows full preview changes until the scheduled start and displays new rates
   expect(wrapper.text()).not.toContain(activities.publish)
   expect(wrapper.text()).toContain(activities.save)
   wrapper.unmount()
-  const card = mount(ActivityCard, { global, props: { item: { ...item, metering_changed_at: now, metering: { cache_threshold: 9500, below_rate: 20000, hit_rate: 10000 } } } })
+  const card = mount(RewardRules, { global, props: { item: { ...item, metering_changed_at: now, metering: { cache_threshold: 9500, below_rate: 20000, hit_rate: 10000 } } } })
   expect(card.text()).toContain('仅适用于新请求')
   expect(card.text()).toContain('95%')
   card.unmount()

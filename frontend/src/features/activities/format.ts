@@ -32,6 +32,24 @@ export function total(steps: Step[]) {
 
 export const baseRates = { input: 10000, output: 10000, cache_write: 10000, cache_read: 10000 }
 type Translate = (key: string, values: Record<string, number | string>) => string
+export function invitationCopy(item: ActivityConfig, locale: string, t: Translate) {
+  const { newcomer, inviter } = item.rules
+  const first = inviter[0]
+  const ready = first?.tokens && newcomer.tokens
+  const amount = (n: number) => tokens(n, locale)
+  // Published templates already include a first-invite amount after the model list.
+  const models = item.description.match(/^支持 ([^。\n]+)。首邀成功，双方各领 [\d.]+ [万亿] Token！$/)?.[1].replace(/、/g, ' · ') ?? ''
+  return {
+    models,
+    headline: ready ? t('activities.jointReward', { amount: amount(total([first, newcomer])) }) : '',
+    split: ready ? t('activities.firstInvite', { inviter: amount(first.tokens), newcomer: amount(newcomer.tokens) }) : '',
+    cap: t('activities.inviteCap', { count: inviter.length, amount: amount(total(inviter)) }),
+    pool: t('activities.invitePool', { budget: amount(item.budget) }),
+    terms: t('activities.posterTerms', { hours: newcomer.hours }),
+    ends: t('activities.ends', { time: displayTime(item.ends_at) })
+  }
+}
+
 function readDiscount(r: typeof baseRates) {
   return r.input === 10000 && r.output === 10000 && r.cache_write === 10000 && r.cache_read > 0 && r.cache_read < 10000
 }

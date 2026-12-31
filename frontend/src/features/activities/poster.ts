@@ -3,12 +3,13 @@ import type { Activity } from '@/api/activities'
 import artwork from './invitation.svg?url'
 
 export interface PosterCopy {
-  offer?: string
+  models: string
+  pool: string
   site: string
   title: string
-  total: string
-  tier: string
-  welcome: string
+  headline: string
+  split: string
+  cap: string
   ends: string
   scan: string
   code: string
@@ -74,11 +75,12 @@ export async function renderPoster(copy: PosterCopy): Promise<Blob> {
   label(copy.site, 300, 60, 19, 400, '#ffe5b2', 600)
   label('P E R S O N A L    I N V I T A T I O N', 300, 88, 10, 426, '#d4b479')
   label(copy.title, 300, 135, 36, 502, '#fff6df', 600, true)
-  ctx.drawImage(envelope, 85, 160, 430, 287)
-  label(copy.tier, 300, 469, 17, 506, '#fff3d9')
-  label(copy.total, 300, 518, 51, 500, gold, 700, true)
-  label(copy.welcome, 300, copy.offer ? 555 : 570, 19, 505, '#fff4da', 600)
-  if (copy.offer) label(copy.offer, 300, 583, 15, 510, '#ffe5b2', 600)
+  label(copy.models, 300, 178, 18, 510, '#ffe5b2')
+  ctx.drawImage(envelope, 110, 189, 380, 254)
+  label(copy.headline, 300, 466, 39, 516, gold, 700, true)
+  label(copy.split, 300, 514, 23, 510, '#fff4da', 600)
+  label(copy.cap, 300, 549, 20, 510, '#ffe5b2', 600)
+  label(copy.pool, 300, 581, 16, 510, '#fff3d9')
   ctx.fillStyle = '#fff4d9'
   ctx.fillRect(40, 606, 520, 181)
   ctx.drawImage(qr, 386, 611, 170, 170)
