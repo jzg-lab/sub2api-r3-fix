@@ -1019,3 +1019,32 @@ it('surfaces high-volume inviters in the admin report for manual review', async 
   expect(fetch).toHaveBeenLastCalledWith(item.id, 1, '', 326)
   wrapper.unmount()
 })
+
+it('previews and edits five cache tiers without mutating the live campaign', async () => {
+  const inviter = Array.from({ length: 15 }, (_, i) => ({
+    tokens: (i === 14 ? 200 : i % 5 === 4 ? 100 : 50) * 1e6, hours: 72
+  }))
+  expect(milestones(inviter).map(s => [s.to, s.sum / 1e6])).toEqual([[2, 100], [5, 300], [10, 600], [15, 1000]])
+  const config = { ...item, budget: 100_000_000_000, rules: { ...item.rules, inviter }, metering: {
+    cache_tiers: [9000, 8000, 7000, 6000].map((threshold, i) => ({ threshold, rate: (i + 1) * 10000 })), below_rate: 50000
+  } }
+  vi.mocked(activityAPI.admin).mockResolvedValue({ items: [config], template: copySettings(config), now })
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(draft)
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === activities.adjust)!.trigger('click')
+  expect(wrapper.text()).toContain('≥90% ×1')
+  expect(wrapper.text()).toContain('<60% ×5')
+  const threshold = wrapper.get<HTMLInputElement>('[data-rate="threshold-1"]')
+  await threshold.setValue('90')
+  expect(threshold.element.validity.valid).toBe(false)
+  await threshold.setValue('82.25')
+  await wrapper.get('[data-rate="rate-1"]').setValue('2.5')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(change.mock.calls[0][3]?.metering).toMatchObject({ cache_tiers: [
+    config.metering.cache_tiers[0], { threshold: 8225, rate: 25000 }, ...config.metering.cache_tiers.slice(2)
+  ] })
+  expect(config.metering.cache_tiers[1]).toEqual({ threshold: 8000, rate: 20000 })
+  wrapper.unmount()
+})

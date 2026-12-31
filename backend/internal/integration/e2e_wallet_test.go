@@ -100,9 +100,9 @@ func (app *application) walletFlow(t *testing.T) {
 	app.invoke(t, subKey)
 	check(2, 14.994, 0.006, 5, 0)
 	app.invoke(t, activity.Get("key").String())
-	check(3, 14.994, 0.006, 5, 2400)
+	check(3, 14.994, 0.006, 5, 6000)
 	app.invoke(t, teamKey)
-	check(4, 14.994, 0.006, 4.994, 2400)
+	check(4, 14.994, 0.006, 4.994, 6000)
 
 	// All four keys have been used already. A cached authorization must not
 	// bypass a later revocation or silently charge the personal wallet.
@@ -120,14 +120,14 @@ func (app *application) walletFlow(t *testing.T) {
 		"user_id": user.id, "grant_id": grant, "decision": "freeze", "reason": "test freeze",
 	})
 	denied(activity.Get("key").String(), "ACTIVITY_ALLOWANCE_UNAVAILABLE")
-	check(4, 14.994, 0.006, 4.994, 2400)
+	check(4, 14.994, 0.006, 4.994, 6000)
 	app.api(t, "POST", teamPath+"/wallet", user.token, map[string]any{
 		"password": user.password, "amount": 4.994, "ref_id": uuid.NewString(), "action": "withdraw",
 	})
 	denied(teamKey, "TEAM_UNAVAILABLE")
-	check(4, 19.988, 0.006, 0, 2400)
+	check(4, 19.988, 0.006, 0, 6000)
 	app.invoke(t, balanceKey)
-	check(5, 19.982, 0.006, 0, 2400)
+	check(5, 19.982, 0.006, 0, 6000)
 }
 
 func (app *application) adminWriteFlow(t *testing.T) {

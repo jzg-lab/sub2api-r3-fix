@@ -33,7 +33,7 @@ func TestActivityMeteringUsesProviderCounters(t *testing.T) {
 		require.Equal(t, 80, logs.lastLog.CacheReadTokens)
 		charge, err := ActivityTemplate().Metering.Charge(billing.lastCmd)
 		require.NoError(t, err)
-		require.Equal(t, int64(214), charge.Due)
+		require.Equal(t, int64(321), charge.Due)
 	}
 
 	openai := newOpenAIRecordUsageServiceForTest(logs, nil, nil, nil)
@@ -100,8 +100,7 @@ func TestActivityTokenMetering(t *testing.T) {
 }
 
 func TestActivityCacheThreshold(t *testing.T) {
-	r := ActivityTemplate().Metering
-	require.Equal(t, ActivityTokenRates{CacheThreshold: 9000, BelowRate: 20000, HitRate: 10000}, *r)
+	r := &ActivityTokenRates{CacheThreshold: 9000, BelowRate: 20000, HitRate: 10000}
 	for _, tt := range []struct{ input, write, read, output, due int }{
 		{10, 0, 90, 100, 200}, {10, 1, 89, 100, 400}, {1, 0, 99, 0, 100},
 		{10001, 0, 89999, 0, 200000}, {9999, 0, 90001, 0, 100000}, {0, 0, 0, 1, 2}, {0, 0, 1, 0, 1},
@@ -133,5 +132,35 @@ func TestActivityCacheThreshold(t *testing.T) {
 		{CacheThreshold: 8000, BelowRate: 20000, HitRate: 10000, Input: 1},
 	} {
 		require.False(t, bad.valid())
+	}
+}
+
+func TestActivityCacheTiers(t *testing.T) {
+	r := ActivityTemplate().Metering
+	for _, tt := range []struct {
+		read int
+		rate int64
+	}{
+		{90000, 1}, {89999, 2}, {80000, 2}, {79999, 3}, {70000, 3}, {69999, 4}, {60000, 4}, {59999, 5}, {0, 5},
+	} {
+		c, err := r.Charge(&UsageBillingCommand{InputTokens: 99000 - tt.read, CacheCreationTokens: 1000, CacheReadTokens: tt.read, OutputTokens: 7})
+		require.NoError(t, err)
+		require.Equal(t, 100007*tt.rate, c.Due)
+	}
+	c, err := r.Charge(&UsageBillingCommand{OutputTokens: 3})
+	require.NoError(t, err)
+	require.Equal(t, int64(15), c.Due)
+	for _, change := range []func(*ActivityTokenRates){
+		func(r *ActivityTokenRates) { r.CacheTiers = r.CacheTiers[:3] },
+		func(r *ActivityTokenRates) { r.CacheTiers[1].Threshold = 9000 },
+		func(r *ActivityTokenRates) { r.CacheTiers[2].Rate = 19999 },
+		func(r *ActivityTokenRates) { r.BelowRate = 39999 },
+		func(r *ActivityTokenRates) { r.HitRate = 10000 },
+		func(r *ActivityTokenRates) { r.Input = 10000 },
+	} {
+		bad := ActivityTemplate().Metering
+		change(bad)
+		_, err := bad.Charge(&UsageBillingCommand{InputTokens: 1})
+		require.ErrorIs(t, err, ErrUsageBillingRequestConflict)
 	}
 }

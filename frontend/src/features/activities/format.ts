@@ -38,6 +38,12 @@ function readDiscount(r: typeof baseRates) {
 
 export function meteringText(rates: ActivityTokenRates | null | undefined, t: Translate) {
   const r = rates ?? baseRates
+  if ('cache_tiers' in r) {
+    const parts = r.cache_tiers.map(({ threshold, rate }, i) =>
+      (i === 0 ? '≥' : '') + threshold / 100 + (i === 0 ? '%' : '–<' + r.cache_tiers[i - 1].threshold / 100 + '%') + ' ×' + rate / 10000)
+    parts.push('<' + r.cache_tiers[r.cache_tiers.length - 1].threshold / 100 + '% ×' + r.below_rate / 10000)
+    return t('activities.meter.tierRule', { bands: parts.join(' · ') })
+  }
   if ('cache_threshold' in r) {
     return t('activities.meter.thresholdRule', {
       percent: r.cache_threshold / 100, below: r.below_rate / 10000, hit: r.hit_rate / 10000
@@ -55,7 +61,7 @@ export function meteringText(rates: ActivityTokenRates | null | undefined, t: Tr
 // Only the per-counter cache discount has an all-cache theoretical limit.
 export function benefitOffer(item: ActivityConfig, locale: string, t: Translate) {
   const rates = item.metering
-  if (rates && 'cache_threshold' in rates) return meteringText(rates, t)
+  if (rates && 'below_rate' in rates) return meteringText(rates, t)
   if (!rates || !readDiscount(rates) || !Number.isSafeInteger(rates.cache_read)) return ''
   const amount = total(item.rules.inviter)
   if (!Number.isSafeInteger(amount) || amount <= 0) return ''
@@ -83,10 +89,15 @@ export function rewardBands(steps: Step[]) {
 }
 
 export function milestones(steps: Step[]) {
-  if (steps.length <= 16) return []
+  if (steps.length < 5) return []
   const bands = rewardBands(steps)
   const last = bands[bands.length - 1]
   const peaks = bands.filter((band, i) => i + 1 < bands.length && band.tokens > bands[i + 1].tokens)
+  if (steps.length <= 16) {
+    if (!peaks.length) return []
+    const first = bands.find(b => b.sum >= 100_000_000)
+    return [...(first && first.to < peaks[0].to ? [first] : []), ...peaks.slice(0, 2), last]
+  }
   if (peaks.length) return [...peaks.slice(0, 3), last]
   const base = last.from > 1 && last.to > last.from ? bands[bands.length - 2] : undefined
   return base ? [base, last] : [last]
@@ -127,7 +138,7 @@ export function copySettings(item: ActivityConfig): ActivityConfig {
     title, description, theme, group_id, starts_at, ends_at, budget,
     ...(item.claim_aliyun && item.preview_user_id ? { preview_user_id: item.preview_user_id } : {}),
     ...(item.claim_aliyun ? { claim_aliyun: true } : {}),
-    ...(item.metering ? { metering: { ...item.metering } } : {}),
+    ...(item.metering ? { metering: 'cache_tiers' in item.metering ? { ...item.metering, cache_tiers: item.metering.cache_tiers.map(tier => ({ ...tier })) } : { ...item.metering } } : {}),
     ...(item.daily_budget ? { daily_budget: item.daily_budget } : {}),
     rules: { newcomer: { ...rules.newcomer }, inviter: rules.inviter.map(step => ({ ...step })) }
   }

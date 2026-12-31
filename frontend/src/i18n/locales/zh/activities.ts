@@ -1,5 +1,7 @@
 export default {
   meter: {
+    tiers: '五档缓存扣量', tierRule: '单次缓存命中率 {bands}', tierRate: '本档倍率', fallback: '低于最低门槛或无输入',
+    tierHint: '门槛从高到低填写，命中第一档后按该档倍率扣除整笔用量。命中率越低，倍率不得降低。',
     extra: '额外扣量', threshold: '按缓存命中率扣量', cache_threshold: '命中率门槛 (%)', below_rate: '未达标倍率', hit_rate: '达标倍率',
     thresholdRule: '单次缓存命中率 ≥ {percent}% 扣 {hit} 倍，否则扣 {below} 倍',
     ratio: '命中率 = 缓存读取 ÷（普通输入 + 缓存写入 + 缓存读取）。按每次请求的原始比例判断，输出只计入扣量。没有输入时按未达标计算。',
@@ -9,7 +11,7 @@ export default {
     cache: '缓存读取按 {percent}% 扣量', rule: '输入 ×{input} · 输出 ×{output} · 缓存写入 ×{write} · 读取 ×{read}',
     input: '输入', output: '输出', cache_write: '缓存写入', cache_read: '缓存读取',
     preview: '输入 10,000、输出 2,000、缓存读取 80,000，实际用量 92,000 Token，福利扣除 {n} Token。',
-    pool: '首档双方合计占用奖池 {n} Token。使用折扣不改变发放面额。发布后倍率锁定。',
+    pool: '首档双方合计占用奖池 {n} Token。使用折扣不改变发放面额。',
     headline: '最高免费领 {amount} Token', offer: '{discount}，全为缓存读取时理论最高可用 {limit} Token',
     terms: '邀请奖励上限按到账面额计算。实际可用量受缓存占比、有效期和调用限制影响。每次请求合计后向上取整。',
     stop: '用完或到期即停，不扣其他额度。', saved: '优惠', due: '应扣', debited: '实扣', shortfall: '并发尾差',

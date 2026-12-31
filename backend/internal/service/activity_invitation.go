@@ -18,27 +18,17 @@ type ActivityInvitationRules struct {
 }
 
 func NewYearInvitationRules() ActivityInvitationRules {
-	rules := ActivityInvitationRules{
-		Newcomer: ActivityInvitationStep{Tokens: 20_000_000, Hours: 24},
-		Inviter: []ActivityInvitationStep{
-			{Tokens: 20_000_000, Hours: 24},
-			{Tokens: 20_000_000, Hours: 32},
-			{Tokens: 20_000_000, Hours: 40},
-			{Tokens: 30_000_000, Hours: 48},
-			{Tokens: 30_000_000, Hours: 54},
-			{Tokens: 40_000_000, Hours: 60},
-			{Tokens: 40_000_000, Hours: 66},
-			{Tokens: 40_000_000, Hours: 72},
-			{Tokens: 40_000_000, Hours: 72},
-			{Tokens: 60_000_000, Hours: 72},
-		},
-	}
-	for n := 11; n <= 40; n++ {
-		tokens := int64(20_000_000)
-		if n%10 == 0 {
-			tokens = 40_000_000
+	const base = 50_000_000
+	rules := ActivityInvitationRules{Newcomer: ActivityInvitationStep{Tokens: base, Hours: 24}}
+	for i, hours := range []int{24, 32, 40, 48, 54, 60, 66, 72, 72, 72, 72, 72, 72, 72, 72} {
+		tokens := int64(base)
+		switch i + 1 {
+		case 5, 10:
+			tokens = 2 * base
+		case 15:
+			tokens = 4 * base
 		}
-		rules.Inviter = append(rules.Inviter, ActivityInvitationStep{Tokens: tokens, Hours: 72})
+		rules.Inviter = append(rules.Inviter, ActivityInvitationStep{Tokens: tokens, Hours: hours})
 	}
 	return rules
 }

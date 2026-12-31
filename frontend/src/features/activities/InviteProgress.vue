@@ -19,7 +19,7 @@
         </template>
         <span v-else><i class="earned" :style="{ width: tier / steps.length * 100 + '%' }" /></span>
       </div>
-      <div v-if="steps.length > 16" class="milestones flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs tabular-nums">
+      <div v-if="milestones(steps).length" class="milestones flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs tabular-nums">
         <span v-for="point in milestones(steps)" :key="point.to" :class="tier >= point.to ? 'text-emerald-700 dark:text-emerald-300' : 'muted'">
           {{ t('activities.milestone', { count: point.to, amount: tokens(point.sum, locale) }) }}
         </span>

@@ -766,6 +766,9 @@ export interface CompositeRouteDecision {
 }
 
 export type ActivityTokenRates = {
+  cache_tiers: { threshold: number; rate: number }[]
+  below_rate: number
+} | {
   cache_threshold: number
   below_rate: number
   hit_rate: number

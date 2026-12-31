@@ -70,9 +70,9 @@ func TestCallRiskReviewQueueAndEscalation(t *testing.T) {
 	// groups spend identical amounts. Only one of them uses a single model.
 	exec(`INSERT INTO pg_temp.usage_logs
  (user_id,api_key_id,group_id,call_source,created_at,billing_type,input_tokens,output_tokens,cache_creation_tokens,cache_read_tokens,model)
- SELECT n*10+u,n*10+u,1,convert_to('office'||n,'UTF8'),now()-(25-u*6-k)*interval '1 minute',0,
+ SELECT $1::bigint+n*10+u,1000+n*10+u,1,convert_to('office'||n,'UTF8'),now()-(25-u*6-k)*interval '1 minute',0,
  CASE WHEN n<=120 THEN 100 ELSE 100000 END,0,0,0,CASE WHEN n=122 AND u=3 AND k=5 THEN 'other' ELSE 'common' END
- FROM generate_series(1,122)n,generate_series(1,3)u,generate_series(1,5)k`)
+ FROM generate_series(1,122)n,generate_series(1,3)u,generate_series(1,5)k`, second)
 	filter := service.CallRiskFilter{Scope: "daily", ReviewerID: f.actor, Queue: "focus"}
 	read := func(queue string) service.CallRiskReport {
 		t.Helper()
@@ -136,7 +136,7 @@ func TestCallRiskReviewQueueAndEscalation(t *testing.T) {
 	require.WithinDuration(t, time.Now().Add(7*24*time.Hour), handled.Signals[0].Review.ExpiresAt, time.Minute)
 	// More traffic from the same members does not reset a review. A stronger
 	// pattern on the same origin or any roster change must return to the inbox.
-	exec(`UPDATE pg_temp.usage_logs SET input_tokens=input_tokens+1000 WHERE user_id>=1221`)
+	exec(`UPDATE pg_temp.usage_logs SET input_tokens=input_tokens+1000 WHERE user_id>=$1::bigint+1221`, second)
 	require.Equal(t, 1, read("focus").Queue.Handled)
 	exec(`UPDATE pg_temp.usage_logs SET created_at=now()-interval '1 minute' WHERE api_key_id=92`)
 	updated := read("focus")

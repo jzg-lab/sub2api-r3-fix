@@ -805,8 +805,10 @@ const formatCacheHitRate = (row: AdminUsageLog): string => {
   const rounded = rate.toFixed(2)
   const rule = row.activity_charge?.rates
   // Don't show a rounded-up threshold as reached on a below-threshold debit.
-  if (rule && 'cache_threshold' in rule && Number(rounded) === rule.cache_threshold / 100 &&
-    BigInt(row.cache_read_tokens) * 10000n < BigInt(total) * BigInt(rule.cache_threshold)) return `<${rounded}%`
+  const thresholds = rule && 'cache_tiers' in rule ? rule.cache_tiers.map(t => t.threshold)
+    : rule && 'cache_threshold' in rule ? [rule.cache_threshold] : []
+  if (thresholds.some(n => Number(rounded) === n / 100 &&
+    BigInt(row.cache_read_tokens) * 10000n < BigInt(total) * BigInt(n))) return `<${rounded}%`
   if (rate > 0 && rounded === '0.00') return '<0.01%'
   if (rate < 100 && rounded === '100.00') return '>99.99%'
   return `${rounded}%`

@@ -87,7 +87,7 @@ func TestActivityClockAndLiveAdjustments(t *testing.T) {
 	changed := cfg
 	changed.Title, changed.Description, changed.Theme = "edited", "new", "jade"
 	changed.Metering = &ActivityTokenRates{CacheThreshold: 8000, BelowRate: 15000, HitRate: 7500}
-	changed.DailyBudget, changed.Budget, changed.PreviewUserID, changed.GroupID = 80_000_000, cfg.Budget-1, 2, 124
+	changed.DailyBudget, changed.Budget, changed.PreviewUserID, changed.GroupID = 250_000_000, cfg.Budget-1, 2, 124
 	live := a
 	require.NoError(t, live.apply(ActivityChange{Revision: 2, Action: "save", Config: changed}, now))
 	require.Equal(t, &now, live.MeteringChangedAt)
@@ -135,11 +135,11 @@ func TestActivityDailyLimitOptionalAndEditable(t *testing.T) {
 	require.Zero(t, c.DailyBudget)
 	now := time.Now()
 	c.GroupID, c.StartsAt, c.EndsAt = 1, now, now.Add(time.Hour)
-	for _, limit := range []int64{-1, 79_999_999, c.Budget + 1} {
+	for _, limit := range []int64{-1, 249_999_999, c.Budget + 1} {
 		c.DailyBudget = limit
 		require.ErrorIs(t, c.validate(false), ErrActivityInvalid)
 	}
-	c.DailyBudget = 80_000_000
+	c.DailyBudget = 250_000_000
 	a := Activity{State: "draft"}
 	require.NoError(t, a.apply(ActivityChange{Action: "publish", Config: c}, now))
 	c.DailyBudget = 0

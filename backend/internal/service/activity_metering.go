@@ -7,6 +7,12 @@ import (
 
 const tokenRateBase = 10_000
 
+// Thresholds run from highest to lowest. BelowRate covers all remaining requests.
+type ActivityCacheTier struct {
+	Threshold int64 `json:"threshold"`
+	Rate      int64 `json:"rate"`
+}
+
 // Nil is the original, unweighted rule, including all already-issued campaigns.
 type ActivityTokenRates struct {
 	Input      int64 `json:"input,omitempty"`
@@ -15,9 +21,10 @@ type ActivityTokenRates struct {
 	CacheRead  int64 `json:"cache_read,omitempty"`
 
 	// Mutually exclusive with per-counter weights. All three fields use basis points.
-	CacheThreshold int64 `json:"cache_threshold,omitempty"`
-	BelowRate      int64 `json:"below_rate,omitempty"`
-	HitRate        int64 `json:"hit_rate,omitempty"`
+	CacheThreshold int64               `json:"cache_threshold,omitempty"`
+	BelowRate      int64               `json:"below_rate,omitempty"`
+	HitRate        int64               `json:"hit_rate,omitempty"`
+	CacheTiers     []ActivityCacheTier `json:"cache_tiers,omitempty"`
 }
 
 func (r *ActivityTokenRates) Effective() ActivityTokenRates {
@@ -29,6 +36,19 @@ func (r *ActivityTokenRates) Effective() ActivityTokenRates {
 
 func (r *ActivityTokenRates) valid() bool {
 	v := r.Effective()
+	if v.CacheTiers != nil {
+		if len(v.CacheTiers) != 4 || v.CacheThreshold != 0 || v.HitRate != 0 || v.Input != 0 || v.Output != 0 || v.CacheWrite != 0 || v.CacheRead != 0 {
+			return false
+		}
+		prev := ActivityCacheTier{Threshold: tokenRateBase + 1, Rate: 1}
+		for _, tier := range v.CacheTiers {
+			if tier.Threshold <= 0 || tier.Threshold >= prev.Threshold || tier.Rate < prev.Rate {
+				return false
+			}
+			prev = tier
+		}
+		return v.BelowRate >= prev.Rate && v.BelowRate <= 100*tokenRateBase
+	}
 	if v.CacheThreshold != 0 || v.BelowRate != 0 || v.HitRate != 0 {
 		return v.CacheThreshold > 0 && v.CacheThreshold <= tokenRateBase &&
 			v.HitRate > 0 && v.HitRate <= v.BelowRate && v.BelowRate <= 100*tokenRateBase &&
@@ -82,13 +102,20 @@ func (r *ActivityTokenRates) Charge(cmd *UsageBillingCommand) (ActivityTokenChar
 		}
 		c.Raw += n
 	}
-	if threshold := c.Rates.CacheThreshold; threshold > 0 {
+	if c.Rates.BelowRate > 0 {
+		tiers := c.Rates.CacheTiers
+		if tiers == nil {
+			tiers = []ActivityCacheTier{{c.Rates.CacheThreshold, c.Rates.HitRate}}
+		}
 		// Use the unrounded input-side hit ratio. Split before multiplying to avoid overflow.
 		contextTokens := c.Raw - int64(cmd.OutputTokens)
-		minRead := contextTokens/tokenRateBase*threshold + (contextTokens%tokenRateBase*threshold+tokenRateBase-1)/tokenRateBase
 		rate := c.Rates.BelowRate
-		if contextTokens > 0 && int64(cmd.CacheReadTokens) >= minRead {
-			rate = c.Rates.HitRate
+		for _, tier := range tiers {
+			minRead := contextTokens/tokenRateBase*tier.Threshold + (contextTokens%tokenRateBase*tier.Threshold+tokenRateBase-1)/tokenRateBase
+			if contextTokens > 0 && int64(cmd.CacheReadTokens) >= minRead {
+				rate = tier.Rate
+				break
+			}
 		}
 		rates = [4]int64{rate, rate, rate, rate}
 	}

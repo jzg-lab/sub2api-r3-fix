@@ -143,7 +143,7 @@
               <button v-if="!started" type="button" class="btn btn-secondary btn-sm" @click="startBatch">{{ t('activities.batch') }}</button>
             </div>
             <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.ladderHint') }}</p>
-            <div v-if="draft.rules.inviter.length > 16" class="flex flex-wrap gap-2">
+            <div v-if="milestones(draft.rules.inviter).length" class="flex flex-wrap gap-2">
               <span v-for="point of milestones(draft.rules.inviter)" :key="point.to" class="badge badge-gray">
                 {{ t('activities.milestone', { count: point.to, amount: tokens(point.sum, locale) }) }}
               </span>

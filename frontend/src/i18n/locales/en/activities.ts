@@ -1,5 +1,7 @@
 export default {
   meter: {
+    tiers: 'Five cache tiers', tierRule: 'Cache hit rate per request {bands}', tierRate: 'Multiplier', fallback: 'Below all tiers or no input',
+    tierHint: 'Enter thresholds in descending order. The first match applies to the entire request. Rates cannot decrease as hit rates fall.',
     extra: 'Extra debit', threshold: 'By cache hit rate', cache_threshold: 'Hit rate threshold (%)', below_rate: 'Below threshold', hit_rate: 'At or above threshold',
     thresholdRule: 'Per request, cache hits ≥ {percent}% cost {hit}×, otherwise {below}×',
     ratio: 'Hit rate = cache reads ÷ (uncached input + cache writes + cache reads). Each request uses the unrounded ratio. Output counts toward the debit only. No input counts as below threshold.',
@@ -9,7 +11,7 @@ export default {
     cache: 'Cache reads charged at {percent}%', rule: 'Input ×{input} · Output ×{output} · Cache writes ×{write} · Reads ×{read}',
     input: 'Input', output: 'Output', cache_write: 'Cache write', cache_read: 'Cache read',
     preview: '10,000 input, 2,000 output and 80,000 cache reads use 92,000 tokens. The pack is charged {n} tokens.',
-    pool: 'The first referral reserves {n} tokens for both participants. Discounts leave the pool grant unchanged. Rates lock at publication.',
+    pool: 'The first referral reserves {n} tokens for both participants. Discounts leave the pool grant unchanged.',
     headline: 'Earn up to {amount} tokens free', offer: '{discount} · Up to {limit} tokens if all are cache reads',
     terms: 'The reward cap is the amount granted. Actual usage depends on cache hits, expiry and request limits. Each request is rounded up once.',
     stop: 'Stops at expiry or exhaustion without charging other sources.', saved: 'Saved', due: 'Due', debited: 'Debited', shortfall: 'Shortfall',

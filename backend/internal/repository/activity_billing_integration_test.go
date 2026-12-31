@@ -522,12 +522,12 @@ func TestActivityThresholdDebitsFixedPack(t *testing.T) {
 	require.NoError(t, err)
 	uid := f.earn(2)
 	key := f.create(uid)
-	require.Equal(t, int64(20_000_000), key.Activity.Remaining)
+	require.Equal(t, int64(50_000_000), key.Activity.Remaining)
 	require.Equal(t, service.ActivityTemplate().Metering, key.Activity.Metering)
 	for _, tt := range []struct {
 		read int
 		due  int64
-	}{{89, 240}, {90, 120}} {
+	}{{59, 600}, {60, 480}, {70, 360}, {80, 240}, {89, 240}, {90, 120}} {
 		cmd := activityCmd(key, 100-tt.read)
 		cmd.CacheReadTokens, cmd.OutputTokens = tt.read, 20
 		cmd.Activity.Metering = nil // Settlement uses the published campaign, never a caller's rates.
@@ -543,8 +543,8 @@ func TestActivityThresholdDebitsFixedPack(t *testing.T) {
 		require.Equal(t, int64(120), raw)
 		require.Equal(t, tt.due, due)
 	}
-	require.Equal(t, int64(20_000_000-360), f.summary(uid).Usable)
-	require.Equal(t, int64(20_000_000), f.summary(f.inviter).Usable)
+	require.Equal(t, int64(50_000_000-2040), f.summary(uid).Usable)
+	require.Equal(t, int64(50_000_000), f.summary(f.inviter).Usable)
 }
 
 func TestActivityAdjustmentPreservesAdmissionRatesAndDailySpend(t *testing.T) {
@@ -575,7 +575,7 @@ func TestActivityAdjustmentPreservesAdmissionRatesAndDailySpend(t *testing.T) {
 		cmd   *service.UsageBillingCommand
 		debit int64
 	}{
-		{activityCmd(fresh, 100), 200}, {late, 100},
+		{activityCmd(fresh, 100), 500}, {late, 100},
 	} {
 		res, err := f.usage.Apply(ctx, tc.cmd)
 		require.NoError(t, err)
@@ -583,7 +583,7 @@ func TestActivityAdjustmentPreservesAdmissionRatesAndDailySpend(t *testing.T) {
 	}
 	_, err = f.usage.Apply(ctx, late)
 	require.NoError(t, err)
-	require.Equal(t, int64(10_000_000-300), f.summary(uid).Usable)
+	require.Equal(t, int64(10_000_000-600), f.summary(uid).Usable)
 	history, err := f.List(ctx, uid, false)
 	require.NoError(t, err)
 	require.NotNil(t, history.Rewards[0].MeteringChangedAt)

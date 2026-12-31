@@ -13,26 +13,23 @@ import (
 func TestActivityInvitationNewYearLadder(t *testing.T) {
 	rules := NewYearInvitationRules()
 	const million = 1_000_000
-	totals := []int64{20, 40, 60, 90, 120, 160, 200, 240, 280, 340,
-		360, 380, 400, 420, 440, 460, 480, 500, 520, 560,
-		580, 600, 620, 640, 660, 680, 700, 720, 740, 780,
-		800, 820, 840, 860, 880, 900, 920, 940, 960, 1000}
+	totals := []int64{50, 100, 150, 200, 300, 350, 400, 450, 500, 600, 650, 700, 750, 800, 1000}
 	hours := []int{24, 32, 40, 48, 54, 60, 66, 72}
 	var earned int64
-	pool := int64(1800 * million)
+	pool := int64(1750 * million)
 	for i, total := range totals {
 		q, err := rules.Quote(i, pool)
 		require.NoError(t, err)
-		require.Equal(t, ActivityInvitationStep{Tokens: 20 * million, Hours: 24}, q.Newcomer)
+		require.Equal(t, ActivityInvitationStep{Tokens: 50 * million, Hours: 24}, q.Newcomer)
 		require.Equal(t, hours[min(i, 7)], q.Inviter.Hours)
 		earned += q.Inviter.Tokens
 		require.Equal(t, total*million, earned)
 		pool -= q.Inviter.Tokens + q.Newcomer.Tokens
 	}
-	require.Len(t, rules.Inviter, 40)
+	require.Len(t, rules.Inviter, 15)
 	require.Zero(t, pool)
 	require.Equal(t, int64(1000*million), earned)
-	q, err := rules.Quote(40, 20*million)
+	q, err := rules.Quote(15, 50*million)
 	require.NoError(t, err)
 	require.Zero(t, q.Inviter)
 	require.Equal(t, rules.Newcomer, q.Newcomer)
@@ -43,7 +40,7 @@ func TestActivityInvitationPoolAllOrNothing(t *testing.T) {
 	for _, tt := range []struct {
 		before int
 		need   int64
-	}{{0, 40_000_000}, {3, 50_000_000}, {5, 60_000_000}, {9, 80_000_000}, {10, 40_000_000}, {19, 60_000_000}, {29, 60_000_000}, {39, 60_000_000}, {40, 20_000_000}} {
+	}{{0, 100_000_000}, {4, 150_000_000}, {9, 150_000_000}, {14, 250_000_000}, {15, 50_000_000}} {
 		q, err := rules.Quote(tt.before, tt.need-1)
 		require.ErrorIs(t, err, ErrActivityPoolInsufficient)
 		require.Zero(t, q)
@@ -73,7 +70,7 @@ func TestActivityInvitationExpiry(t *testing.T) {
 	capped := last.ExtendExpiry(start, extended, extended.Add(-time.Second))
 	require.Equal(t, start.Add(72*time.Hour), capped)
 	require.Equal(t, capped, second.ExtendExpiry(start, capped, now))
-	afterCap, err := rules.Quote(40, math.MaxInt64)
+	afterCap, err := rules.Quote(15, math.MaxInt64)
 	require.NoError(t, err)
 	require.Equal(t, firstEnd, afterCap.ExtendExpiry(start, firstEnd, now))
 }

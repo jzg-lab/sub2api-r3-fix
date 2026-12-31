@@ -147,24 +147,24 @@ func TestActivityAliyunRequiredForBothSides(t *testing.T) {
 	require.Equal(t, "pending", f.progress(uid).State)
 	require.NoError(t, f.Unlock(ctx, f.id, uid, activityBrowser(2), true))
 	require.True(t, f.summary(f.inviter).CanUnlock)
-	require.Equal(t, int64(20_000_000), f.summary(uid).Usable)
+	require.Equal(t, int64(50_000_000), f.summary(uid).Usable)
 	require.ErrorIs(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), false), service.ErrAliyunCaptchaVerificationFailed)
 	require.Zero(t, f.summary(f.inviter).Usable)
 	require.NoError(t, f.Unlock(ctx, f.id, f.inviter, activityBrowser(1), true))
-	require.Equal(t, int64(20_000_000), f.summary(f.inviter).Usable)
-	for n := 2; n <= 41; n++ {
+	require.Equal(t, int64(50_000_000), f.summary(f.inviter).Usable)
+	for n := 2; n <= 16; n++ {
 		client := activityBrowser(n + 1)
 		friend := f.register(client)
 		require.NoError(t, f.Unlock(ctx, f.id, friend, client, true))
-		if n%10 == 0 {
-			want := []int64{340, 560, 780, 1000}[n/10-1] * 1_000_000
+		if n%5 == 0 {
+			want := []int64{300, 600, 1000}[n/5-1] * 1_000_000
 			require.Equal(t, want, f.summary(f.inviter).Usable)
-			f.budget(want+int64(n)*20_000_000, 0)
+			f.budget(want+int64(n)*50_000_000, 0)
 		}
-		if n == 41 {
-			require.Equal(t, int64(20_000_000), f.summary(friend).Usable)
-			require.Len(t, f.progress(f.inviter).Grants, 40)
-			f.budget(1_820_000_000, 0)
+		if n == 16 {
+			require.Equal(t, int64(50_000_000), f.summary(friend).Usable)
+			require.Len(t, f.progress(f.inviter).Grants, 15)
+			f.budget(1_800_000_000, 0)
 		}
 	}
 }

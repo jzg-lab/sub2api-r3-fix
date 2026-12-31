@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -80,12 +81,14 @@ type ActivityChange struct {
 
 func ActivityTemplate() ActivityConfig {
 	return ActivityConfig{
-		Budget: 10_000_000_000,
+		Budget: 100_000_000_000,
 		ActivitySettings: ActivitySettings{
-			Title: "元旦算力盛典", Theme: "midnight", Description: "邀请好友，解锁限时专属算力。邀请奖励逐档累加，到账后限时使用。",
+			Title: "元旦算力盛典 · GPT Sol 系列", Theme: "midnight", Description: "支持 GPT-6.2 Sol、GPT-6.1 Sol、GPT-6 Sol。首邀成功，双方各领 5000 万 Token！",
 			ClaimAliyun: true,
 			Rules:       NewYearInvitationRules(),
-			Metering:    &ActivityTokenRates{CacheThreshold: 9000, BelowRate: 2 * tokenRateBase, HitRate: tokenRateBase},
+			Metering: &ActivityTokenRates{CacheTiers: []ActivityCacheTier{
+				{9000, 10000}, {8000, 20000}, {7000, 30000}, {6000, 40000},
+			}, BelowRate: 50000},
 		},
 	}
 }
@@ -187,7 +190,7 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 			if err := a.checkAdjustment(c, now); err != nil {
 				return err
 			}
-			if c.Metering.Effective() != a.Metering.Effective() {
+			if !reflect.DeepEqual(c.Metering.Effective(), a.Metering.Effective()) {
 				c.MeteringChangedAt = &now
 			}
 		}
