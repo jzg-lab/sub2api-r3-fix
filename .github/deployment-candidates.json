@@ -807,5 +807,19 @@
     "official_version": "0.2.30",
     "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
     "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/52917870059"
+  },
+  {
+    "id": "r17-61",
+    "source": "bdbedbc76e62be125bf4a08e493a2bf3a3b5c97a",
+    "previous_source": "007ea75e644b796fc890c53e9cc6bfebdf9f4df7",
+    "version": "v0.2.30+r17.61",
+    "channel": "ordinary",
+    "summary": "活动阿里云领奖仅保留一个入口，服务端确认后反馈验证结果。开场后可调整新发时长，前置缓存倍率与奖励时长入口。保存不重算已有批次，面额、档数、开场与领奖方式继续锁定。",
+    "review": "核对 320 条生产差异路径。make test-full 含 4163 项前端测试、Go 单测与集成、真实 PostgreSQL 修改时长和扣量后的回读及原权益校验、Nginx race 和浏览器均通过。两次构建 330 份文件一致。embed、Linux amd64、Go 可达漏洞和前端高危检查通过。无新迁移、插件、运行依赖或配置格式变化。独立授权的本期延期已执行，不随代码重放。r17.60 识别相同配置，可回退。",
+    "reviewed_by": "Codex，按站长确认的领奖修复和后台时间、扣量调整范围核对 r17.60 至本次源码。",
+    "input_source": "a703ae5f950e87840120921ecf14cb693d59841d",
+    "official_version": "0.2.30",
+    "official_source": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+    "ci_run": "https://github.com/jzg-lab/sub2api-r3-fix/actions/runs/53256942888"
   }
 ]
