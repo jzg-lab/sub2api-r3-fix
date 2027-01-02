@@ -161,7 +161,10 @@ func (a Activity) checkAdjustment(c ActivityConfig, now time.Time) error {
 		return nil
 	}
 	if !c.StartsAt.Equal(a.StartsAt) || c.EndsAt.Before(a.EndsAt) || c.ClaimAliyun != a.ClaimAliyun ||
-		c.Rules.Newcomer != a.Rules.Newcomer || !slices.Equal(c.Rules.Inviter, a.Rules.Inviter) {
+		c.Rules.Newcomer.Tokens != a.Rules.Newcomer.Tokens ||
+		!slices.EqualFunc(c.Rules.Inviter, a.Rules.Inviter, func(x, y ActivityInvitationStep) bool {
+			return x.Tokens == y.Tokens
+		}) {
 		return ErrActivityLocked
 	}
 	return nil

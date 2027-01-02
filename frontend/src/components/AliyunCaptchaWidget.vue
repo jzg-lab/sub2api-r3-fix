@@ -1,6 +1,7 @@
 <template>
   <div v-if="sceneId && prefix" class="aliyun-captcha-wrapper">
     <button
+      v-show="!actionOnly"
       :id="buttonId"
       type="button"
       class="aliyun-captcha-button"
@@ -72,6 +73,7 @@ declare global {
 
 const props = withDefaults(
   defineProps<{
+    actionOnly?: boolean
     sceneId: string
     prefix: string
     region?: 'cn' | 'sgp'
@@ -116,6 +118,7 @@ const POPUP_WATCH_INTERVAL_MS = 300
 // captchaVerifyParam 是一次性参数：verified 后缓存于此，提交失败需 reset 后重新验证
 let cachedParam: string | null = null
 let pending: { resolve: (value: string | null) => void } | null = null
+let finishAction: ((result: AliyunCaptchaVerifyResult) => void) | undefined
 let popupWatchTimer: number | null = null
 let readyPromise: Promise<void> | null = null
 
@@ -159,9 +162,16 @@ function initCaptcha(): void {
     mode: 'popup',
     element: `#${elementId}`,
     button: `#${buttonId}`,
-    // 这里不发业务请求，只把 captchaVerifyParam 当 token 交给页面，随登录/注册等
-    // 业务请求的 turnstile_token 字段提交，由后端在业务接口内调阿里云校验。
     captchaVerifyCallback: (captchaVerifyParam: string) => {
+      // Claims consume the proof immediately and wait for the server verdict.
+      if (props.actionOnly) {
+        if (!pending || !captchaVerifyParam) return { captchaResult: false }
+        stopPopupWatch()
+        return new Promise<AliyunCaptchaVerifyResult>(resolve => {
+          finishAction = resolve
+          settlePending(captchaVerifyParam)
+        })
+      }
       onCaptchaParam(captchaVerifyParam)
       return { captchaResult: true }
     },
@@ -266,7 +276,9 @@ async function verify(): Promise<string | null> {
 }
 
 // 重置为未验证态；captchaVerifyParam 是一次性参数，服务端校验失败后需用户重新验证
-function reset(): void {
+function reset(success = false): void {
+  finishAction?.({ captchaResult: success, bizResult: success })
+  finishAction = undefined
   stopPopupWatch()
   settlePending(null)
   cachedParam = null
@@ -291,8 +303,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   document.getElementById(buttonId)?.removeEventListener('click', handleTriggerClick)
-  stopPopupWatch()
-  settlePending(null)
+  reset()
   // SDK 不会自清理弹窗 DOM，残留会导致下次挂载时回调重复触发
   document.getElementById(MASK_ID)?.remove()
   document.getElementById(POPUP_ID)?.remove()

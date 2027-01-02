@@ -823,7 +823,7 @@ it('allows full preview changes until the scheduled start and displays new rates
   card.unmount()
 })
 
-it('locks started rewards, submits the revision and keeps edits on a conflict', async () => {
+it('locks started reward amounts, submits the revision and keeps edits on a conflict', async () => {
   const change = vi.spyOn(activityAPI, 'change').mockRejectedValue({ reason: 'ACTIVITY_STALE' })
   const wrapper = mount(Admin, { global })
   await flushPromises()
@@ -1064,19 +1064,38 @@ it('requires an Aliyun proof for claims while ordinary verification stays disabl
   expect(missing.get('button').attributes('disabled')).toBeDefined()
   missing.unmount()
   claimSettings.prefix = 'prefix'
-  const wrapper = mount(RewardProgress, { props: { item, progress }, global: { ...global, stubs: {
-    ...global.stubs, CaptchaChallenge: { props: ['aliyunEnabled'], template: '<span v-if="aliyunEnabled">Aliyun</span>',
-      methods: { verifyAction: () => ({ token: 'proof' }), reset: () => {} } }
-  } } })
+  let sdk!: Parameters<NonNullable<typeof window.initAliyunCaptcha>>[0]
+  window.initAliyunCaptcha = options => { sdk = options }
+  const wrapper = mount(RewardProgress, { props: { item, progress }, global, attachTo: document.body })
   try {
     await flushPromises()
-    expect(wrapper.text()).toContain('Aliyun')
+    expect(wrapper.findAll('button').filter(b => b.isVisible()).map(b => b.text())).toEqual([activities.unlock])
+    expect((await sdk.captchaVerifyCallback('unsolicited')).captchaResult).toBe(false)
     expect(unlock).not.toHaveBeenCalled()
-    await wrapper.get('button').trigger('click')
+    const claim = wrapper.get('button.btn-primary')
+    unlock.mockRejectedValueOnce({ reason: 'ALIYUN_CAPTCHA_VERIFICATION_FAILED' })
+    await claim.trigger('click')
+    await claim.trigger('click')
     await flushPromises()
-    expect(unlock).toHaveBeenCalledWith(item.id, { turnstile_token: 'proof' })
+    const first = sdk.captchaVerifyCallback('first')
+    expect((await sdk.captchaVerifyCallback('duplicate')).captchaResult).toBe(false)
+    expect((await first).captchaResult).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe(activities.captchaRejected)
+    expect(wrapper.emitted('updated')).toBeUndefined()
+    expect(unlock).toHaveBeenCalledTimes(1)
+    await claim.trigger('click')
+    await flushPromises()
+    expect(unlock).toHaveBeenCalledTimes(1)
+    expect((await sdk.captchaVerifyCallback('fresh')).captchaResult).toBe(true)
+    expect(unlock).toHaveBeenLastCalledWith(item.id, { turnstile_token: 'fresh' })
+    expect(wrapper.emitted('updated')).toHaveLength(1)
     expect(copySettings({ ...item, claim_aliyun: true }).claim_aliyun).toBe(true)
-  } finally { claimSettings.prefix = ''; wrapper.unmount() }
+  } finally {
+    claimSettings.prefix = ''
+    wrapper.unmount()
+    delete window.initAliyunCaptcha
+    delete window.AliyunCaptchaConfig
+  }
 })
 
 it('surfaces high-volume inviters in the admin report for manual review', async () => {
@@ -1115,7 +1134,19 @@ it('previews and edits five cache tiers without mutating the live campaign', asy
   expect(threshold.element.validity.valid).toBe(false)
   await threshold.setValue('82.25')
   await wrapper.get('[data-rate="rate-1"]').setValue('2.5')
-  await wrapper.get('form').trigger('submit')
+  const rewardInputs = wrapper.get('fieldset[tabindex="-1"]').findAll('input')
+  expect(rewardInputs[0].element.disabled).toBe(true)
+  expect(rewardInputs[2].element.disabled).toBe(true)
+  await rewardInputs[1].setValue('48')
+  await rewardInputs[3].setValue('56')
+  await wrapper.findAll('input[type=datetime-local]')[1].setValue('2027-01-09T00:00')
+  const form = wrapper.get<HTMLFormElement>('form').element
+  expect(form.checkValidity()).toBe(true)
+  form.requestSubmit()
+  await flushPromises()
+  expect(change.mock.calls[0][3]?.rules.newcomer.hours).toBe(48)
+  expect(change.mock.calls[0][3]?.rules.inviter[0].hours).toBe(56)
+  expect(change.mock.calls[0][3]?.ends_at).toBe('2027-01-08T16:00:00.000Z')
   await flushPromises()
   expect(change.mock.calls[0][3]?.metering).toMatchObject({ cache_tiers: [
     config.metering.cache_tiers[0], { threshold: 8225, rate: 25000 }, ...config.metering.cache_tiers.slice(2)

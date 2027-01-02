@@ -547,6 +547,36 @@ func TestActivityThresholdDebitsFixedPack(t *testing.T) {
 	require.Equal(t, int64(50_000_000), f.summary(f.inviter).Usable)
 }
 
+func TestActivityDurationEditOnlyChangesFutureGrants(t *testing.T) {
+	f := newActivityKeyFixture(t)
+	ctx := t.Context()
+	uid := f.earn(2)
+	previous, inviter := f.progress(uid).Grants, f.progress(f.inviter).Grants
+	before, err := f.Public(ctx, f.id)
+	require.NoError(t, err)
+	cfg := before.ActivityConfig
+	cfg.EndsAt = cfg.EndsAt.Add(24 * time.Hour)
+	cfg.Rules.Newcomer.Hours = 48
+	cfg.Rules.Inviter[1].Hours = 36
+	cfg.Metering = service.ActivityTemplate().Metering
+	cfg.Metering.CacheTiers[1].Threshold = 8225
+	cfg.Metering.CacheTiers[1].Rate = 25000
+	_, err = f.Change(ctx, f.actor, f.id, service.ActivityChange{Action: "save", Revision: before.Revision, Config: cfg})
+	require.NoError(t, err)
+	after, err := f.Public(ctx, f.id)
+	require.NoError(t, err)
+	require.Equal(t, cfg.Metering, after.Metering)
+	require.True(t, cfg.EndsAt.Equal(after.EndsAt))
+	require.Equal(t, previous, f.progress(uid).Grants)
+	require.Equal(t, inviter, f.progress(f.inviter).Grants)
+	next := f.earn(3)
+	require.Equal(t, 48, f.progress(next).Grants[0].Hours)
+	require.Equal(t, previous, f.progress(uid).Grants)
+	for _, grant := range f.progress(f.inviter).Grants {
+		require.Equal(t, 36, grant.Hours)
+	}
+}
+
 func TestActivityAdjustmentPreservesAdmissionRatesAndDailySpend(t *testing.T) {
 	f := newActivityKeyFixture(t)
 	ctx := t.Context()

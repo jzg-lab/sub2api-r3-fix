@@ -16,6 +16,7 @@
   <AliyunCaptchaWidget
     v-else-if="aliyunEnabled && aliyunSceneId && aliyunPrefix"
     ref="aliyunRef"
+    :action-only="aliyunActionOnly"
     :scene-id="aliyunSceneId"
     :prefix="aliyunPrefix"
     :region="aliyunRegion === 'sgp' ? 'sgp' : 'cn'"
@@ -45,6 +46,7 @@ const props = defineProps<{
   tencentEnabled: boolean
   tencentAppId: string
   tencentRegion?: string
+  aliyunActionOnly?: boolean
   aliyunEnabled?: boolean
   aliyunSceneId?: string
   aliyunPrefix?: string
@@ -61,10 +63,10 @@ const turnstileRef = ref<InstanceType<typeof TurnstileWidget> | null>(null)
 const tencentRef = ref<InstanceType<typeof TencentCaptchaGate> | null>(null)
 const aliyunRef = ref<InstanceType<typeof AliyunCaptchaWidget> | null>(null)
 
-function reset(): void {
+function reset(success = false): void {
   turnstileRef.value?.reset()
   tencentRef.value?.reset()
-  aliyunRef.value?.reset()
+  aliyunRef.value?.reset(success)
 }
 
 // verifyAction 弹出当前启用的动作触发式验证码（腾讯/阿里云）并等待结果；

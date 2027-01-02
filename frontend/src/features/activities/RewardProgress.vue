@@ -38,7 +38,7 @@
         v-if="settings && hasCaptcha" ref="captcha" :turnstile-enabled="settings.turnstile_enabled"
         :turnstile-site-key="settings.turnstile_site_key || ''" :tencent-enabled="!!settings.tencent_captcha_enabled"
         :tencent-app-id="settings.tencent_captcha_app_id || ''" :tencent-region="settings.tencent_captcha_region"
-        :aliyun-enabled="settings.aliyun_captcha_enabled" :aliyun-prefix="settings.aliyun_captcha_prefix"
+        aliyun-action-only :aliyun-enabled="settings.aliyun_captcha_enabled" :aliyun-prefix="settings.aliyun_captcha_prefix"
         :aliyun-scene-id="settings.aliyun_captcha_scene_id" :aliyun-region="settings.aliyun_captcha_region"
         @verify="token = $event" @expire="token = ''" @error="challengeError"
       />
@@ -108,6 +108,7 @@ async function unlock() {
   if (busy.value || !settings.value) return
   busy.value = true
   problem.value = ''
+  let success = false
   try {
     let proof: ActionCaptchaRequestProof = {}
     if (settings.value.tencent_captcha_enabled || settings.value.aliyun_captcha_enabled) {
@@ -117,14 +118,17 @@ async function unlock() {
         ? { tencent_captcha_ticket: result.token, tencent_captcha_randstr: result.randstr }
         : { turnstile_token: result.token }
     } else if (settings.value.turnstile_enabled) proof = { turnstile_token: token.value }
-    emit('updated', await activityAPI.unlock(props.item.id, proof))
+    const updated = await activityAPI.unlock(props.item.id, proof)
+    success = true
+    emit('updated', updated)
   } catch (e) {
     const err = e as { reason?: string; message?: string }
-    problem.value = err.reason === 'ACTIVITY_DAILY_LIMIT' ? t('activities.dailyFull') : err.message || t('activities.evidenceError')
+    if (err.reason === 'ALIYUN_CAPTCHA_VERIFICATION_FAILED') problem.value = t('activities.captchaRejected')
+    else problem.value = err.reason === 'ACTIVITY_DAILY_LIMIT' ? t('activities.dailyFull') : err.message || t('activities.evidenceError')
   } finally {
     busy.value = false
     token.value = ''
-    captcha.value?.reset()
+    captcha.value?.reset(success)
   }
 }
 </script>

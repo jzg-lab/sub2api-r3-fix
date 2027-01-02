@@ -97,17 +97,24 @@ func TestActivityClockAndLiveAdjustments(t *testing.T) {
 	changed.Budget = 39_999_999
 	require.Error(t, live.apply(ActivityChange{Revision: 3, Action: "save", Config: changed}, now))
 	changed.Budget = 40_000_000
+	changed.Rules = NewYearInvitationRules()
+	changed.Rules.Newcomer.Hours = 48
+	changed.Rules.Inviter[0].Hours = 33
+	require.ErrorIs(t, live.apply(ActivityChange{Revision: 3, Action: "save", Config: changed}, now), ErrActivityInvalid)
+	changed.Rules.Inviter[0].Hours = 30
 	changed.GroupID++
 	require.ErrorIs(t, live.apply(ActivityChange{Revision: 3, Action: "save", Config: changed}, now), ErrActivityLocked)
 	changed.GroupID--
 	require.NoError(t, live.apply(ActivityChange{Revision: 3, Action: "save", Config: changed}, now.Add(time.Second)))
 	require.Equal(t, &now, live.MeteringChangedAt)
+	require.Equal(t, changed.Rules, live.Rules)
 	for _, mutate := range []func(*ActivityConfig){
 		func(c *ActivityConfig) { c.ClaimAliyun = false },
 		func(c *ActivityConfig) { c.EndsAt = c.EndsAt.Add(-time.Minute) },
 		func(c *ActivityConfig) { c.StartsAt = c.StartsAt.Add(-time.Hour) },
 		func(c *ActivityConfig) { c.Rules.Inviter[0].Tokens++ },
-		func(c *ActivityConfig) { c.Rules.Newcomer.Hours++ },
+		func(c *ActivityConfig) { c.Rules.Newcomer.Tokens++ },
+		func(c *ActivityConfig) { c.Rules.Inviter = c.Rules.Inviter[:1] },
 	} {
 		changed := cfg
 		changed.Metering = ActivityTemplate().Metering

@@ -8,6 +8,10 @@
           <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-dark-300">{{ t('activities.' + (published ? (started ? 'liveHint' : 'upcomingHint') : 'adminHint')) }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <template v-if="published">
+            <button class="btn btn-secondary" @click="meterSection?.focus()">{{ t('activities.meter.title') }}</button>
+            <button class="btn btn-secondary" @click="rewardSection?.focus()">{{ t('activities.rewardHours') }}</button>
+          </template>
           <button v-if="draft" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('activities.back') }}</button>
           <template v-else>
             <RouterLink class="btn btn-secondary" to="/admin/risk-control/calls">
@@ -127,15 +131,16 @@
               <span class="font-normal text-gray-500 dark:text-dark-300">{{ t('activities.dailyHint', { n: tokens(largestPair, locale) }) }}</span>
             </label>
           </section>
-          <p v-if="published" class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <p v-if="published" ref="meterSection" tabindex="-1" class="scroll-mt-24 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
             {{ t('activities.currentMeter', { rule: meteringText(source?.metering, t) }) }}
           </p>
           <ActivityMeteringEditor v-model="draft.metering"
             :pair="Number(draft.rules.newcomer.tokens) + Number(draft.rules.inviter[0]?.tokens || 0)" />
-          <fieldset :disabled="started" class="card min-w-0 space-y-4 p-5">
+          <fieldset ref="rewardSection" tabindex="-1" class="card min-w-0 scroll-mt-24 space-y-4 p-5">
+            <p v-if="started" class="input-hint">{{ t('activities.durationHint') }}</p>
             <h2>{{ t('activities.newcomerReward') }}</h2>
             <div class="grid grid-cols-2 gap-3">
-              <label>{{ t('activities.tokenCount') }}<input v-model.number="draft.rules.newcomer.tokens" required class="input" type="number" min="1" step="1" /></label>
+              <label>{{ t('activities.tokenCount') }}<input v-model.number="draft.rules.newcomer.tokens" :disabled="started" required class="input" type="number" min="1" step="1" /></label>
               <label>{{ t('activities.validity') }}<input v-model.number="draft.rules.newcomer.hours" required class="input" type="number" min="1" step="1" /></label>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -154,7 +159,7 @@
               </div>
               <div v-for="(step, i) of draft.rules.inviter" :key="i" class="step-row text-sm">
                 <span>{{ i + 1 }}</span>
-                <input v-model.number="step.tokens" class="input" type="number" min="1" step="1" required :aria-label="t('activities.gain') + (i + 1)" />
+                <input v-model.number="step.tokens" :disabled="started" class="input" type="number" min="1" step="1" required :aria-label="t('activities.gain') + (i + 1)" />
                 <input v-model.number="step.hours" class="input" type="number" :min="i ? draft.rules.inviter[i-1].hours : 1" step="1" required :aria-label="t('activities.validity') + (i + 1)" />
                 <span class="tabular-nums">{{ tokens(total(draft.rules.inviter.slice(0, i + 1)), locale) }}</span>
               </div>
@@ -296,6 +301,8 @@ const publishing = ref(false)
 const notice = ref('')
 const problem = ref('')
 const stepUp = useStepUp()
+const meterSection = ref<HTMLElement>()
+const rewardSection = ref<HTMLElement>()
 const published = computed(() => !!source.value && source.value.state !== 'draft')
 const started = computed(() => published.value && !!source.value && now.value >= Date.parse(source.value.starts_at))
 const committed = computed(() => source.value ? source.value.issued + source.value.reserved : 0)
