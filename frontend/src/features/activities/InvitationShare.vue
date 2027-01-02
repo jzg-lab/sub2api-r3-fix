@@ -1,12 +1,12 @@
 <template>
-  <div class="grid min-w-0 items-center gap-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+  <div :class="code && 'grid min-w-0 items-center gap-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'">
     <div class="mx-auto w-full max-w-[300px] overflow-hidden rounded-xl bg-slate-900 shadow-lg">
       <img v-if="image" :src="image" :alt="t('activities.invitation')" class="w-full" width="600" height="860" />
       <div v-else class="grid aspect-[30/43] place-content-center p-6 text-sm text-amber-100" role="status">
         {{ t('activities.' + (failed ? 'pictureFailed' : 'preparing')) }}
       </div>
     </div>
-    <div class="min-w-0 space-y-4">
+    <div v-if="code" class="min-w-0 space-y-4">
       <div>
         <h3 class="text-lg font-semibold">{{ t('activities.code', { code }) }}</h3>
         <p class="mt-2 whitespace-pre-line text-sm leading-6 text-gray-600 dark:text-dark-300">{{ message }}</p>
@@ -34,14 +34,14 @@ import type { Activity } from '@/api/activities'
 import { invitationCopy, inviteURL } from './format'
 import { renderPoster } from './poster'
 
-const props = defineProps<{ item: Activity; code: string }>()
+const props = defineProps<{ item: Activity; code?: string }>()
 const app = useAppStore()
 const { t, locale } = useI18n()
-const link = computed(() => inviteURL(props.item.id, props.code))
-const promo = computed(() => invitationCopy(props.item, locale.value, t))
+const link = computed(() => props.code ? inviteURL(props.item.id, props.code) : '')
+const promo = computed(() => ({ ...invitationCopy(props.item, locale.value, t), ...props.item.invitation }))
 const message = computed(() => {
   const { headline, split, cap, models, pool, terms, ends } = promo.value
-  return [`🎁 ${headline}`, split, cap, props.item.title, models, pool, terms, ends].filter(Boolean).join('\n')
+  return [`🎁 ${headline}`, split, cap, promo.value.title, models, pool, terms, ends].filter(Boolean).join('\n')
 })
 const supportsImage = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write
 const image = ref('')
@@ -57,14 +57,14 @@ function clear() {
   image.value = ''
   picture = undefined
 }
-watch([promo, link, () => props.item.title, () => props.item.theme, () => app.siteName], async () => {
+watch([promo, link, () => props.item.theme, () => app.siteName], async () => {
   clear()
   failed.value = false
   const current = sequence
   try {
     const blob = await renderPoster({
-      ...promo.value, site: app.siteName, title: props.item.title, scan: t('activities.scan'),
-      code: t('activities.code', { code: props.code }), theme: props.item.theme, url: link.value
+      ...promo.value, site: app.siteName,
+      code: props.code ? t('activities.code', { code: props.code }) : t('activities.invitationPreview'), theme: props.item.theme, url: link.value
     })
     if (sequence !== current) return
     picture = blob

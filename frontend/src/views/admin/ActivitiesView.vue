@@ -8,6 +8,7 @@
           <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-dark-300">{{ t('activities.' + (published ? (started ? 'liveHint' : 'upcomingHint') : 'adminHint')) }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <button v-if="draft" class="btn btn-secondary" @click="editInvitation">{{ t('activities.letter.edit') }}</button>
           <template v-if="published">
             <button class="btn btn-secondary" @click="meterSection?.focus()">{{ t('activities.meter.title') }}</button>
             <button class="btn btn-secondary" @click="rewardSection?.focus()">{{ t('activities.rewardHours') }}</button>
@@ -131,6 +132,26 @@
               <span class="font-normal text-gray-500 dark:text-dark-300">{{ t('activities.dailyHint', { n: tokens(largestPair, locale) }) }}</span>
             </label>
           </section>
+          <section ref="letterSection" tabindex="-1" class="card scroll-mt-24 space-y-3 p-5">
+            <button type="button" class="flex w-full items-center justify-between font-semibold" :aria-expanded="showLetter" @click="showLetter = !showLetter">
+              {{ t('activities.letter.edit') }}
+              <Icon :name="showLetter ? 'chevronUp' : 'chevronDown'" size="sm" />
+            </button>
+            <template v-if="showLetter && preview && letterDefaults">
+              <p class="input-hint">{{ t('activities.letter.hint') }}</p>
+              <div class="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_40%]">
+                <div class="min-w-0 space-y-3">
+                  <label v-for="(limit, key) in invitationLimits" :key="key">
+                    {{ t('activities.letter.' + key) }}
+                    <input class="input" :data-letter="key" :maxlength="limit" :placeholder="letterDefaults[key]"
+                      :value="draft.invitation?.[key]" @input="setLetter(key, ($event.target as HTMLInputElement).value)" />
+                  </label>
+                  <button type="button" class="btn btn-secondary btn-sm" @click="draft.invitation = {}">{{ t('activities.letter.reset') }}</button>
+                </div>
+                <InvitationShare :item="preview" class="sticky top-24" />
+              </div>
+            </template>
+          </section>
           <p v-if="published" ref="meterSection" tabindex="-1" class="scroll-mt-24 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
             {{ t('activities.currentMeter', { rule: meteringText(source?.metering, t) }) }}
           </p>
@@ -240,16 +261,17 @@ import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
+import InvitationShare from '@/features/activities/InvitationShare.vue'
 import ActivityCard from '@/features/activities/ActivityCard.vue'
 import ActivityCaptchaStatus from '@/features/activities/ActivityCaptchaStatus.vue'
 import ActivityReport from '@/features/activities/ActivityReport.vue'
 import ActivityMeteringEditor from '@/features/activities/ActivityMeteringEditor.vue'
 import EarlyEndDialog from '@/features/activities/EarlyEndDialog.vue'
 import RewardRules from '@/features/activities/RewardRules.vue'
-import { activityAPI, type Action, type ActivityConfig, type Activity } from '@/api/activities'
+import { activityAPI, invitationLimits, type Action, type ActivityConfig, type Activity } from '@/api/activities'
 import { getAll } from '@/api/admin/groups'
 import { useAdminComplianceStore } from '@/stores/adminCompliance'
-import { beijing, copySettings, currentPhase, displayTime, fromBeijing, meteringText, milestones, rewardBands, tokens, total } from '@/features/activities/format'
+import { beijing, copySettings, currentPhase, displayTime, fromBeijing, invitationCopy, meteringText, milestones, rewardBands, tokens, total } from '@/features/activities/format'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -301,6 +323,20 @@ const publishing = ref(false)
 const notice = ref('')
 const problem = ref('')
 const stepUp = useStepUp()
+const letterSection = ref<HTMLElement>()
+const showLetter = ref(false)
+const letterDefaults = computed(() => draft.value && invitationCopy(draft.value, locale.value, t))
+function editInvitation() {
+  showLetter.value = true
+  letterSection.value?.focus({ preventScroll: true })
+  letterSection.value?.scrollIntoView?.({ block: 'start' })
+}
+function setLetter(key: keyof typeof invitationLimits, value: string) {
+  if (!draft.value) return
+  const fields = draft.value.invitation ??= {}
+  if (value.trim()) fields[key] = value
+  else delete fields[key]
+}
 const meterSection = ref<HTMLElement>()
 const rewardSection = ref<HTMLElement>()
 const published = computed(() => !!source.value && source.value.state !== 'draft')
@@ -357,7 +393,7 @@ function open(item?: Activity, copy = false) {
 }
 function close() {
   draft.value = source.value = undefined
-  showRules.value = publishing.value = false
+  showLetter.value = showRules.value = publishing.value = false
   problem.value = ''
 }
 function closeReport() {

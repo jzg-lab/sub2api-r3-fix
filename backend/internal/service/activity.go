@@ -38,6 +38,7 @@ func (s *ActivityService) Enabled() bool {
 }
 
 type ActivitySettings struct {
+	Invitation        map[string]string       `json:"invitation,omitempty"`
 	MeteringChangedAt *time.Time              `json:"metering_changed_at,omitempty"`
 	PreviewUserID     int64                   `json:"preview_user_id,omitempty"`
 	ClaimAliyun       bool                    `json:"claim_aliyun,omitempty"`
@@ -185,6 +186,22 @@ func (a *Activity) apply(change ActivityChange, now time.Time) error {
 	c.EndsAt = c.EndsAt.UTC().Truncate(time.Microsecond)
 	switch change.Action {
 	case "save", "publish", "publish_hidden":
+		limits := map[string]int{"title": 22, "models": 44, "headline": 20, "split": 32, "cap": 36, "pool": 44, "scan": 20}
+		for key, text := range c.Invitation {
+			limit := limits[key]
+			if limit == 0 || utf8.RuneCountInString(text) > limit || strings.ContainsAny(text, "\r\n") {
+				return ErrActivityInvalid
+			}
+			if text = strings.TrimSpace(text); text == "" {
+				delete(c.Invitation, key)
+			} else {
+				c.Invitation[key] = text
+			}
+		}
+		// Older editors omit the field. An explicit empty object restores defaults.
+		if c.Invitation == nil {
+			c.Invitation = a.Invitation
+		}
 		c.MeteringChangedAt = a.MeteringChangedAt
 		if a.State != "draft" {
 			if change.Action != "save" {

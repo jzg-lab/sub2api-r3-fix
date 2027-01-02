@@ -40,7 +40,7 @@ export function invitationCopy(item: ActivityConfig, locale: string, t: Translat
   // Published templates already include a first-invite amount after the model list.
   const models = item.description.match(/^支持 ([^。\n]+)。首邀成功，双方各领 [\d.]+ [万亿] Token！$/)?.[1].replace(/、/g, ' · ') ?? ''
   return {
-    models,
+    title: item.title, models, scan: t('activities.scan', {}),
     headline: ready ? t('activities.jointReward', { amount: amount(total([first, newcomer])) }) : '',
     split: ready ? t('activities.firstInvite', { inviter: amount(first.tokens), newcomer: amount(newcomer.tokens) }) : '',
     cap: t('activities.inviteCap', { count: inviter.length, amount: amount(total(inviter)) }),
@@ -154,6 +154,7 @@ export function copySettings(item: ActivityConfig): ActivityConfig {
   const { title, description, theme, group_id, starts_at, ends_at, budget, rules } = item
   return {
     title, description, theme, group_id, starts_at, ends_at, budget,
+    ...(item.invitation && { invitation: { ...item.invitation } }),
     ...(item.claim_aliyun && item.preview_user_id ? { preview_user_id: item.preview_user_id } : {}),
     ...(item.claim_aliyun ? { claim_aliyun: true } : {}),
     ...(item.metering ? { metering: 'cache_tiers' in item.metering ? { ...item.metering, cache_tiers: item.metering.cache_tiers.map(tier => ({ ...tier })) } : { ...item.metering } } : {}),

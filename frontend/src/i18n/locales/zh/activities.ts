@@ -1,4 +1,10 @@
 export default {
+  invitationPreview: '预览 · 活动码自动生成',
+  letter: {
+    edit: '邀请函文案', reset: '恢复默认文案', title: '主标题', models: '副标题 / 型号', headline: '主宣传语',
+    split: '双方奖励', cap: '累计上限', pool: '奖池说明', scan: '扫码提示',
+    hint: '留空按活动规则自动生成。自定义文字仅用于邀请图片和复制文案，不会改变奖励。改规则后请核对手填数字，长文本可能缩小或截断。'
+  },
   meter: {
     tiers: '五档缓存扣量', tierRule: '单次缓存命中率 {bands}', tierRate: '本档倍率', fallback: '低于最低门槛或无输入',
     tierHint: '门槛从高到低填写，命中第一档后按该档倍率扣除整笔用量。命中率越低，倍率不得降低。',
@@ -157,7 +163,7 @@ export default {
   noHistory: '你还没有参与活动。参加后，可以在这里查看审核进度和奖励。',
   pendingReward: '完成核验后，待解锁的奖励才开始计时。', pendingReview: '申请已提交，审核通过后自动到账。',
   create: '新建活动', edit: '编辑活动', back: '返回', noCampaigns: '从元旦模板开始，定制本期的邀请奖励和有效期。',
-  useTemplate: '使用元旦模板', copy: '复制', pause: '暂停', resume: '恢复', editPublish: '编辑与发布', adjust: '调整时间与扣量',
+  useTemplate: '使用元旦模板', copy: '复制', pause: '暂停', resume: '恢复', editPublish: '编辑与发布', adjust: '调整时间、扣量与邀请函',
   basics: '基本信息', theme: '邀请函主题', themes: { midnight: '午夜金', ruby: '石榴红', jade: '松石青' },
   group: '福利分组', noGroup: '待选择分组', start: '开始时间（北京时间）', end: '结束时间（北京时间）',
   budget: '总奖池（Token）', newcomerReward: '新人奖励', tokenCount: '奖励数量（Token）', ladder: '邀请人奖励阶梯',

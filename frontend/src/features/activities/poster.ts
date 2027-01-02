@@ -36,7 +36,7 @@ export async function renderPoster(copy: PosterCopy): Promise<Blob> {
   envelope.src = artwork
   await Promise.all([
     envelope.decode(),
-    QRCode.toCanvas(qr, copy.url, { width: 340, margin: 4, errorCorrectionLevel: 'M' })
+    copy.url && QRCode.toCanvas(qr, copy.url, { width: 340, margin: 4, errorCorrectionLevel: 'M' })
   ])
   ctx.scale(2, 2)
   const [base, light] = themes[copy.theme]
@@ -83,7 +83,12 @@ export async function renderPoster(copy: PosterCopy): Promise<Blob> {
   label(copy.pool, 300, 581, 16, 510, '#fff3d9')
   ctx.fillStyle = '#fff4d9'
   ctx.fillRect(40, 606, 520, 181)
-  ctx.drawImage(qr, 386, 611, 170, 170)
+  if (copy.url) ctx.drawImage(qr, 386, 611, 170, 170)
+  else {
+    ctx.strokeStyle = '#c69952'
+    ctx.strokeRect(402, 627, 138, 138)
+    label('QR', 471, 696, 24, 120, '#815826')
+  }
   label(copy.scan, 212, 647, 21, 308, base, 600)
   label(copy.code, 212, 691, 19, 300, '#815826', 600)
   label(copy.ends, 212, 734, 15, 304, base)

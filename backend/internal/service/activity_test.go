@@ -70,6 +70,28 @@ func TestActivityChallengePolicy(t *testing.T) {
 	require.Equal(t, 1, verifier.calls)
 }
 
+func TestActivityInvitationCopy(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	cfg := ActivityTemplate()
+	cfg.StartsAt, cfg.EndsAt, cfg.GroupID = now, now.Add(time.Hour), 1
+	a := Activity{State: "published", ActivityConfig: cfg}
+	save := func(fields map[string]string) error {
+		cfg.Invitation = fields
+		return a.apply(ActivityChange{Revision: a.Revision, Action: "save", Config: cfg}, now)
+	}
+	require.NoError(t, save(map[string]string{"title": " 元旦 ", "models": " ", "headline": "新年快乐"}))
+	require.NoError(t, save(nil))
+	require.Equal(t, map[string]string{"title": "元旦", "headline": "新年快乐"}, a.Invitation)
+	for _, bad := range []map[string]string{{"url": "link"}, {"ends": "later"}, {"title": "first\nsecond"}, {"headline": "012345678901234567890"}} {
+		require.ErrorIs(t, save(bad), ErrActivityInvalid)
+	}
+	require.Equal(t, int64(2), a.Revision)
+	require.NoError(t, save(map[string]string{}))
+	require.Empty(t, a.Invitation)
+	require.Equal(t, cfg.Rules, a.Rules)
+	require.Nil(t, a.MeteringChangedAt)
+}
+
 func TestActivityClockAndLiveAdjustments(t *testing.T) {
 	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	cfg := ActivityTemplate()

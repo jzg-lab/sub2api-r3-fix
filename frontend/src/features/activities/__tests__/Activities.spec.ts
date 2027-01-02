@@ -641,6 +641,37 @@ it('keeps the first pair, personal cap and model list in sync across the card, P
   english.unmount()
 })
 
+it('previews invitation-only edits without a live code and shares saved copy with the real link', async () => {
+  const campaign = { ...item, invitation: { title: '旧标题', models: '原副标题' } }
+  vi.mocked(activityAPI.admin).mockResolvedValue({ items: [campaign], now })
+  const change = vi.spyOn(activityAPI, 'change').mockResolvedValue(campaign)
+  const render = vi.spyOn(poster, 'renderPoster').mockRejectedValue(new Error('no canvas'))
+  const wrapper = mount(Admin, { global })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === activities.adjust)!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === activities.letter.edit)!.trigger('click')
+  await wrapper.get('[data-letter=title]').setValue('新年礼遇')
+  await wrapper.get('[data-letter=models]').setValue('')
+  await wrapper.get('[data-letter=headline]').setValue('送好友一份新年礼物')
+  expect(render.mock.calls.at(-1)?.[0]).toMatchObject({ title: '新年礼遇', models: '', headline: '送好友一份新年礼物', url: '' })
+  expect(wrapper.text()).not.toContain(activities.copyLink)
+  expect(campaign.invitation.title).toBe('旧标题')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  const saved = change.mock.calls[0][3]!
+  expect(saved.invitation).toEqual({ title: '新年礼遇', headline: '送好友一份新年礼物' })
+  expect(saved.title).toBe(item.title)
+  expect(saved.rules).toEqual(item.rules)
+  wrapper.unmount()
+  const code = 'ABC123456789'
+  const share = mount(InvitationShare, { global, props: { item: { ...item, ...saved }, code } })
+  expect(render.mock.calls.at(-1)?.[0]).toMatchObject({ title: '新年礼遇', url: inviteURL(item.id, code) })
+  expect(share.text()).toContain('送好友一份新年礼物')
+  expect(share.text()).toContain('新年礼遇')
+  expect(share.text()).toContain('24 小时')
+  share.unmount()
+})
+
 it('adjusts a published threshold in place without mutating the previous snapshot', async () => {
   const config = { ...item, metering: { cache_threshold: 8000, below_rate: 20000, hit_rate: 10000 },
     rules: { ...item.rules, inviter: [{ tokens: 1_000_000_000, hours: 72 }] } }

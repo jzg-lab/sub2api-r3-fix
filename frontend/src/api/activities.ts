@@ -3,7 +3,9 @@ import type { ActionCaptchaRequestProof, ActivityBenefitState, ActivityTokenRate
 
 export type Phase = 'draft' | 'upcoming' | 'active' | 'paused' | 'ended' | 'exhausted'
 export interface Step { tokens: number; hours: number }
+export const invitationLimits = { title: 22, models: 44, headline: 20, split: 32, cap: 36, pool: 44, scan: 20 }
 export interface ActivityConfig {
+  invitation?: Partial<Record<keyof typeof invitationLimits, string>>
   preview_user_id?: number
   claim_aliyun?: boolean
   metering?: ActivityTokenRates

@@ -1,4 +1,10 @@
 export default {
+  invitationPreview: 'Preview · Code generated on share',
+  letter: {
+    edit: 'Invitation copy', reset: 'Restore defaults', title: 'Title', models: 'Subtitle / models', headline: 'Headline',
+    split: 'Rewards for both', cap: 'Total limit', pool: 'Pool description', scan: 'Scan prompt',
+    hint: 'Leave blank to use campaign defaults. Custom text affects invitation images and shared messages only. Check custom amounts when rules change. Long text may shrink or be truncated.'
+  },
   meter: {
     tiers: 'Five cache tiers', tierRule: 'Cache hit rate per request {bands}', tierRate: 'Multiplier', fallback: 'Below all tiers or no input',
     tierHint: 'Enter thresholds in descending order. The first match applies to the entire request. Rates cannot decrease as hit rates fall.',
@@ -157,7 +163,7 @@ export default {
   noHistory: 'You haven’t joined any activities yet. Your review progress and rewards will appear here.',
   pendingReward: 'Locked rewards start counting down after verification.', pendingReview: 'Your request is under review. Rewards are credited on approval.',
   create: 'New campaign', edit: 'Edit campaign', back: 'Back', noCampaigns: 'Customize rewards and expiration with the New Year template.',
-  useTemplate: 'Use New Year template', copy: 'Duplicate', pause: 'Pause', resume: 'Resume', editPublish: 'Edit and publish', adjust: 'Edit timing and metering',
+  useTemplate: 'Use New Year template', copy: 'Duplicate', pause: 'Pause', resume: 'Resume', editPublish: 'Edit and publish', adjust: 'Edit timing, metering and invitation',
   basics: 'Basics', theme: 'Invitation theme', themes: { midnight: 'Midnight gold', ruby: 'Ruby red', jade: 'Jade green' },
   group: 'Reward group', noGroup: 'Choose a group', start: 'Starts (UTC+8)', end: 'Ends (UTC+8)',
   budget: 'Total pool (tokens)', newcomerReward: 'Newcomer reward', tokenCount: 'Tokens', ladder: 'Inviter tiers',
